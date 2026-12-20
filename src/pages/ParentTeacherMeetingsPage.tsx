@@ -15,6 +15,7 @@ import type { ParentTeacherMeetingSlot } from '../types';
 export const ParentTeacherMeetingsPage: React.FC = () => {
   const [slots, setSlots] = useState<ParentTeacherMeetingSlot[]>([]);
   const [showModal, setShowModal] = useState(false);
+  const [ptmNotice, setPtmNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Slot creation
   const [teacherName, setTeacherName] = useState('Tr. Sarah Akello');
@@ -63,10 +64,11 @@ export const ParentTeacherMeetingsPage: React.FC = () => {
         '+256772123456',
         'Mugisha Emmanuel'
       );
-      alert('PTM Slot Booked! Auto-SMS confirmation dispatched to parent.');
+      setPtmNotice({ type: 'success', text: 'Meeting slot booked. SMS confirmation sent to the parent.' });
       await loadSlots();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setPtmNotice({ type: 'error', text: err?.message || 'Could not book meeting slot.' });
     }
   };
 
@@ -90,6 +92,21 @@ export const ParentTeacherMeetingsPage: React.FC = () => {
           <Plus className="w-4 h-4" /> Add Teacher Time Slot
         </button>
       </div>
+
+      {ptmNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            ptmNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{ptmNotice.text}</span>
+          <button type="button" onClick={() => setPtmNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Slots Matrix */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -134,13 +134,14 @@ export const SchoolHelpCentrePage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => window.open('/api/docs/user-guide/open', '_blank', 'noopener,noreferrer')}
+          <a
+            href="/api/docs/user-guide/open"
+            target="_blank"
+            rel="noopener noreferrer"
             className="flex-1 sm:flex-initial px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow"
           >
             <ExternalLink className="w-3.5 h-3.5" /> Open Guide PDF
-          </button>
+          </a>
           <a
             href="/api/docs/user-guide/download"
             download="SchoolSoul_OS_User_Guideline_Book_2026.1.0.pdf"

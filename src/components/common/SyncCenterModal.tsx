@@ -270,7 +270,7 @@ export const SyncCenterModal: React.FC<SyncCenterModalProps> = ({ isOpen, onClos
               Offline-First Guarantee
             </h5>
             <p className="text-blue-900/80 dark:text-blue-200/80 leading-relaxed">
-              SchoolSoul OS never loses data when power or internet fails. Any attendance entered, fees receipted, or student edits made offline are cryptographically staged in browser storage and will automatically push the moment a server connection is established.
+              SchoolSoul OS never loses data when power or internet fails. Any attendance entered, fees receipted, or student edits made offline are safely saved in browser storage and will automatically send once internet returns.
             </p>
           </div>
         </div>

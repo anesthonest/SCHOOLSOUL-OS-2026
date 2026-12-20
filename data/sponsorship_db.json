@@ -1,0 +1,1856 @@
+{
+  "school-acceptance-1796468424301": {
+    "sponsors": [
+      {
+        "id": "spon-afri-tech-foundation",
+        "name": "AfriTech Educational Foundation",
+        "organizationType": "FOUNDATION",
+        "country": "Uganda",
+        "website": "https://afritech-foundation.org",
+        "officialContactEmail": "partnerships@afritech-foundation.org",
+        "officialContactPhone": "+256 772 100 200",
+        "purpose": "Advancing secondary school STEM, robotics labs, and renewable energy education across East Africa.",
+        "supportCategories": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-09T19:21:18.751Z",
+        "verificationNotes": "Verified via NGO registration certificate & official university partner endorsement.",
+        "riskScore": 2,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-09T19:21:18.751Z",
+        "createdAt": "2026-11-09T19:21:18.751Z",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      },
+      {
+        "id": "spon-innovate-uganda-csr",
+        "name": "Nexus Telecom & Innovation CSR",
+        "organizationType": "CORPORATE_CSR",
+        "country": "Uganda",
+        "website": "https://nexustelecom.co.ug/csr",
+        "officialContactEmail": "community-csr@nexustelecom.co.ug",
+        "officialContactPhone": "+256 701 450 900",
+        "purpose": "Bridging digital divide through high-speed connectivity, computer lab grants, and student coding scholarships.",
+        "supportCategories": [
+          "FEES_SUPPORT",
+          "EQUIPMENT",
+          "SCHOOL_PROGRAM",
+          "TRAINING",
+          "INTERNSHIP"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-19T19:21:18.751Z",
+        "verificationNotes": "Registered corporate entity. CSR agreement vetted by school board.",
+        "riskScore": 5,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-19T19:21:18.751Z",
+        "createdAt": "2026-11-19T19:21:18.751Z",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      },
+      {
+        "id": "spon-green-future-trust",
+        "name": "Green Horizon Environmental Trust",
+        "organizationType": "NGO",
+        "country": "Kenya",
+        "website": "https://greenhorizon-trust.org",
+        "officialContactEmail": "grants@greenhorizon-trust.org",
+        "purpose": "Supporting student ecological inventions, agroforestry projects, and clean community water systems.",
+        "supportCategories": [
+          "PROJECT_FUNDING",
+          "COMPETITION_FUNDING",
+          "CLUB_SUPPORT",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "UNDER_REVIEW",
+        "riskScore": 12,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-12-06T19:21:18.751Z",
+        "createdAt": "2026-12-06T19:21:18.751Z",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      }
+    ],
+    "opportunityProfiles": [
+      {
+        "id": "opp-prof-student-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "studentId": "usr-student-1",
+        "candidateId": "SS-CANDIDATE-2048",
+        "ageGradeBand": "Senior Secondary (16-18)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Clean Water Technology",
+          "Python Automation",
+          "IoT Microcontrollers",
+          "Sustainable Agriculture"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Environmental Science & Sustainability",
+            "category": "Research",
+            "level": "PROFICIENT",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Python Programming & Automation",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Collaborative Team Leadership",
+            "category": "Leadership",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Student Enterprise & Financial Literacy",
+            "category": "Entrepreneurship",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 3,
+        "verifiedAchievementsCount": 2,
+        "missionsCompletedCount": 2,
+        "scorecard": {
+          "innovation": 9,
+          "technicalSkills": 8,
+          "leadership": 8,
+          "communication": 7,
+          "projectExperience": 9
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "SCHOLARSHIP"
+        ],
+        "goals": [
+          "Deploy multi-stage solar water filtration unit in sub-county health center",
+          "Acquire programmable microcontroller development kit",
+          "Compete in National Secondary STEM Olympiad"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-11-24T19:21:18.751Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-11-25T19:21:18.751Z",
+        "parentNotes": "Parent John Ssekandi approved student opportunity profile for STEM and university scholarship bridge.",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      },
+      {
+        "id": "opp-prof-student-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "studentId": "usr-student-2",
+        "candidateId": "SS-CANDIDATE-4112",
+        "ageGradeBand": "Senior Secondary (15-17)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Solar Irrigation Systems",
+          "Embedded Robotics",
+          "Data Science",
+          "Debate & Public Speaking"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Robotics & Microcontroller Engineering",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 4
+          },
+          {
+            "skillName": "Renewable Energy Systems",
+            "category": "Technical",
+            "level": "PROFICIENT",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Public Debate & Oratory",
+            "category": "Communication",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          }
+        ],
+        "verifiedProjectsCount": 2,
+        "verifiedAchievementsCount": 3,
+        "missionsCompletedCount": 3,
+        "scorecard": {
+          "innovation": 8,
+          "technicalSkills": 9,
+          "leadership": 9,
+          "communication": 9,
+          "projectExperience": 8
+        },
+        "seekingSupportTypes": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Attain engineering scholarship",
+          "Build autonomous soil moisture telemetry mesh"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-11-29T19:21:18.751Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-11-30T19:21:18.751Z",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      },
+      {
+        "id": "opp-prof-student-3",
+        "schoolId": "school-acceptance-1796468424301",
+        "studentId": "usr-student-3",
+        "candidateId": "SS-CANDIDATE-8094",
+        "ageGradeBand": "Junior Secondary (13-15)",
+        "visibility": "ELIGIBLE_FOR_OPPORTUNITIES",
+        "approvedInterests": [
+          "Creative Writing",
+          "Community Journalism",
+          "Web Design"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Literary & Technical Writing",
+            "category": "Communication",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Basic Web Development",
+            "category": "Digital",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 1,
+        "verifiedAchievementsCount": 1,
+        "missionsCompletedCount": 1,
+        "scorecard": {
+          "innovation": 7,
+          "technicalSkills": 6,
+          "leadership": 6,
+          "communication": 8,
+          "projectExperience": 6
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "CLUB_SUPPORT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Publish student science digest magazine",
+          "Acquire tablet for digital layout design"
+        ],
+        "schoolApprovalStatus": "PENDING",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "PENDING",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      }
+    ],
+    "projectRequests": [
+      {
+        "id": "proj-req-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "projectId": "proj-water-filter",
+        "projectTitle": "Solar-Powered Biological Water Column Filtration",
+        "projectCategory": "Clean Technology & Health",
+        "teamLeadCandidateId": "SS-CANDIDATE-2048",
+        "teamName": "HydroPure Innovation Team",
+        "memberCount": 4,
+        "summary": "A triple-stage solar-assisted gravity water column purifying contaminated river runoff for rural clinics.",
+        "materialsNeeded": [
+          "12V Solar Panel (50W)",
+          "Submersible Micro-Pump",
+          "Optical UV Sterilization Tube",
+          "Quartz Sand & Active Charcoal"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP"
+        ],
+        "estimatedBudget": 350,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 2,
+        "status": "OPEN",
+        "createdAt": "2026-11-29T19:21:18.751Z"
+      },
+      {
+        "id": "proj-req-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "projectId": "proj-smart-farm",
+        "projectTitle": "Autonomous Soil Moisture & Drip Irrigation Telemetry",
+        "projectCategory": "Agro-Tech & IoT",
+        "teamLeadCandidateId": "SS-CANDIDATE-4112",
+        "teamName": "GreenGrid Robotics Club",
+        "memberCount": 3,
+        "summary": "LoRa/GSM-connected sensors measuring soil hydration and opening solenoid drip valves to conserve 40% water.",
+        "materialsNeeded": [
+          "ESP32 Microcontrollers (x4)",
+          "Capacitive Soil Moisture Sensors",
+          "12V Solenoid Valves",
+          "Lithium Battery Packs"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "INNOVATION_GRANT"
+        ],
+        "estimatedBudget": 420,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 1,
+        "status": "OPEN",
+        "createdAt": "2026-12-02T19:21:18.751Z"
+      }
+    ],
+    "schoolPrograms": [
+      {
+        "id": "prog-robotics-lab",
+        "schoolId": "school-acceptance-1796468424301",
+        "programName": "Secondary STEM & Robotics Innovation Center",
+        "category": "ROBOTICS",
+        "description": "Equipping 120 students with hands-on electronics, robotics kits, and 3D prototyping tools for regional competitions.",
+        "targetStudentsCount": 120,
+        "equipmentNeeded": [
+          "10 Arduino Robotics Starter Kits",
+          "2 Multi-Filament 3D Printers",
+          "5 Soldering Stations",
+          "Oscilloscope"
+        ],
+        "targetBudget": 3200,
+        "currentFunding": 1800,
+        "currency": "USD",
+        "status": "ACTIVE_SUPPORTED",
+        "sponsorIds": [
+          "spon-afri-tech-foundation",
+          "spon-innovate-uganda-csr"
+        ],
+        "createdAt": "2026-10-30T19:21:18.751Z"
+      },
+      {
+        "id": "prog-clean-tech-nursery",
+        "schoolId": "school-acceptance-1796468424301",
+        "programName": "School Agroforestry & Solar Irrigation Lab",
+        "category": "AGRICULTURE",
+        "description": "Establishing sustainable tree seedling propagation and solar drip irrigation for practical biology & agriculture curriculum.",
+        "targetStudentsCount": 85,
+        "equipmentNeeded": [
+          "Solar Pumping Unit",
+          "Shade Netting (500sqm)",
+          "Soil Testing Kits",
+          "Seedling Trays"
+        ],
+        "targetBudget": 1500,
+        "currentFunding": 600,
+        "currency": "USD",
+        "status": "APPROVED_SEEKING_SPONSORS",
+        "sponsorIds": [
+          "spon-green-future-trust"
+        ],
+        "createdAt": "2026-11-24T19:21:18.751Z"
+      }
+    ],
+    "scholarships": [
+      {
+        "id": "sch-stem-2026",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "title": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "description": "Covers full tuition, lab fees, and annual innovation stipend for high-performing secondary students in physics, coding, or biology.",
+        "supportType": "FULL_TUITION",
+        "amountValue": 1200,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Form 2 to Form 4 students",
+          "Minimum 2 verified STEM skills",
+          "Active participation in school projects or missions"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Research",
+          "Digital"
+        ],
+        "deadline": "2027-01-23T19:21:18.751Z",
+        "startDate": "2026-11-29T19:21:18.751Z",
+        "expiryDate": "2027-01-28T19:21:18.751Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 8,
+        "createdAt": "2026-11-29T19:21:18.751Z"
+      },
+      {
+        "id": "sch-digital-future",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "title": "Future Tech Leaders Coding & Device Grant",
+        "description": "Provides a new dedicated coding laptop, 4G mobile broadband router for 1 year, and mentorship from senior software engineers.",
+        "supportType": "EQUIPMENT_GRANT",
+        "amountValue": 800,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Demonstrated proficiency in Python/JS or Robotics",
+          "Parental consent completed",
+          "School recommendation"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Digital"
+        ],
+        "deadline": "2027-01-08T19:21:18.751Z",
+        "startDate": "2026-12-04T19:21:18.751Z",
+        "expiryDate": "2027-01-13T19:21:18.751Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 5,
+        "createdAt": "2026-12-04T19:21:18.751Z"
+      }
+    ],
+    "interestRequests": [
+      {
+        "id": "int-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "targetType": "PROJECT_REQUEST",
+        "targetId": "proj-req-1",
+        "targetTitle": "Solar-Powered Biological Water Column Filtration",
+        "offeredSupportType": "PROJECT_FUNDING",
+        "offeredDetails": "Pledging $350 grant for water purification hardware components and remote mentorship from our senior chemical engineer.",
+        "offeredValue": 350,
+        "currency": "USD",
+        "status": "APPROVED",
+        "schoolReviewNotes": "Vetted and approved. Safe educational project with high community impact.",
+        "reviewedByAdminId": "usr-admin-1",
+        "reviewedAt": "2026-12-05T19:21:18.751Z",
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-12-06T19:21:18.751Z",
+        "studentAcceptanceStatus": "ACCEPTED",
+        "createdAt": "2026-12-04T19:21:18.751Z"
+      },
+      {
+        "id": "int-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "targetType": "CANDIDATE_PROFILE",
+        "targetId": "SS-CANDIDATE-2048",
+        "targetTitle": "Candidate SS-CANDIDATE-2048 (STEM & Automation)",
+        "offeredSupportType": "EQUIPMENT",
+        "offeredDetails": "Offering 1 ThinkPad Developer Laptop with preloaded Linux/Python toolchains and LoRa telemetry kit.",
+        "offeredValue": 750,
+        "currency": "USD",
+        "status": "SCHOOL_REVIEW",
+        "schoolReviewNotes": "Reviewing hardware specifications with DOS and ICT Head.",
+        "reviewedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-08T19:21:18.752Z"
+      }
+    ],
+    "applications": [
+      {
+        "id": "app-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "opportunityId": "sch-stem-2026",
+        "opportunityTitle": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "candidateId": "SS-CANDIDATE-2048",
+        "studentId": "usr-student-1",
+        "studentName": "Allan Ssekandi",
+        "gradeBand": "Senior Secondary (16-18)",
+        "statementOfPurpose": "I aim to complete my secondary physics and applied chemistry studies while finalizing our community water purification column.",
+        "supportingEvidenceSummary": [
+          "3 verified STEM skill endorsements (Dr. Nabakooza)",
+          "Completed Clean Water Community Mission",
+          "Lead developer of Solar Biological Column project"
+        ],
+        "teacherRecommendationId": "usr-teacher-1",
+        "teacherRecommendationNote": "Allan demonstrates exceptional problem-solving capability, ethical leadership, and consistent academic diligence.",
+        "status": "SPONSOR_REVIEW",
+        "schoolReviewDecision": "APPROVED_FOR_SPONSOR",
+        "schoolReviewedBy": "usr-admin-1",
+        "schoolReviewedAt": "2026-12-06T19:21:18.752Z",
+        "parentApprovedAt": "2026-12-07T19:21:18.752Z",
+        "createdAt": "2026-12-03T19:21:18.752Z",
+        "updatedAt": "2026-12-09T19:21:18.751Z"
+      }
+    ],
+    "equipmentRecords": [
+      {
+        "id": "eq-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "itemCategory": "ROBOTICS_KIT",
+        "itemName": "Arduino Mega & IoT Sensor Master Kit (x5)",
+        "serialNumberOrBatch": "AF-ARD-2026-B88",
+        "quantity": 5,
+        "recipientType": "STUDENT_TEAM",
+        "recipientTeamOrLabName": "Robotics & STEM Lab (Team HydroPure / GreenGrid)",
+        "status": "ASSIGNED_TO_STUDENT",
+        "estimatedValue": 450,
+        "currency": "USD",
+        "deliveredAt": "2026-12-01T19:21:18.752Z",
+        "inspectedByStaffId": "usr-teacher-2",
+        "assignedAt": "2026-12-03T19:21:18.752Z",
+        "notes": "Inspected by Eng. David Ouma. Registered in SchoolSoul asset registry.",
+        "createdAt": "2026-11-27T19:21:18.752Z"
+      },
+      {
+        "id": "eq-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "itemCategory": "LAPTOP",
+        "itemName": "Lenovo ThinkPad Core i5 16GB SSD Coding Laptop",
+        "serialNumberOrBatch": "NX-TP-UG-9921",
+        "quantity": 1,
+        "recipientType": "INDIVIDUAL_STUDENT",
+        "recipientCandidateId": "SS-CANDIDATE-2048",
+        "status": "DELIVERED_TO_SCHOOL",
+        "estimatedValue": 650,
+        "currency": "USD",
+        "deliveredAt": "2026-12-08T19:21:18.752Z",
+        "inspectedByStaffId": "usr-admin-1",
+        "notes": "Delivered to Principal Office. Scheduled for student assignment upon final parent sign-off.",
+        "createdAt": "2026-12-05T19:21:18.752Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SPONSOR",
+        "senderName": "Dr. Clara Mutono (AfriTech Grants Chair)",
+        "recipientDescription": "Supervised Project Team (HydroPure / SS-CANDIDATE-2048)",
+        "subject": "Grant Approval & Technical Mentorship Protocol",
+        "content": "Greetings SchoolSoul Academic Leadership. We are thrilled to approve the $350 grant for the Solar Water Column. Our chemical engineer Eng. Brenda will schedule bi-weekly supervised project reviews through SchoolSoul.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-05T19:21:18.752Z"
+      },
+      {
+        "id": "msg-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SCHOOL_ADMIN",
+        "senderName": "Sister Beatrice (Headteacher / School Administrator)",
+        "recipientDescription": "AfriTech Educational Foundation",
+        "subject": "RE: Grant Approval & Technical Mentorship Protocol",
+        "content": "Thank you AfriTech. The funds will be booked through the School Bursary Account with project disbursement codes. The teacher mentor Dr. Sarah Nabakooza will supervise all lab sessions.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-06T19:21:18.752Z"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": "aud-1",
+        "schoolId": "school-acceptance-1796468424301",
+        "action": "SPONSOR_VERIFIED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "SPONSOR",
+        "targetEntityId": "spon-afri-tech-foundation",
+        "details": "Approved AfriTech Educational Foundation after NGO accreditation verification.",
+        "timestamp": "2026-11-09T19:21:18.752Z"
+      },
+      {
+        "id": "aud-2",
+        "schoolId": "school-acceptance-1796468424301",
+        "action": "OPPORTUNITY_PROFILE_APPROVED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "OPPORTUNITY_PROFILE",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Approved candidate profile for verified STEM opportunity discovery.",
+        "timestamp": "2026-11-24T19:21:18.752Z"
+      },
+      {
+        "id": "aud-3",
+        "schoolId": "school-acceptance-1796468424301",
+        "action": "PARENT_CONSENT_RECORDED",
+        "performedByUserId": "usr-parent-1",
+        "performedByName": "John Ssekandi (Parent)",
+        "performedByRole": "Parent",
+        "targetEntityType": "PARENT_CONSENT",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Parent signed digital authorization for student scholarship and equipment support.",
+        "timestamp": "2026-11-25T19:21:18.752Z"
+      }
+    ],
+    "safeguardingReports": []
+  },
+  "school-acceptance-1796844702413": {
+    "sponsors": [
+      {
+        "id": "spon-afri-tech-foundation",
+        "name": "AfriTech Educational Foundation",
+        "organizationType": "FOUNDATION",
+        "country": "Uganda",
+        "website": "https://afritech-foundation.org",
+        "officialContactEmail": "partnerships@afritech-foundation.org",
+        "officialContactPhone": "+256 772 100 200",
+        "purpose": "Advancing secondary school STEM, robotics labs, and renewable energy education across East Africa.",
+        "supportCategories": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-09T19:31:49.618Z",
+        "verificationNotes": "Verified via NGO registration certificate & official university partner endorsement.",
+        "riskScore": 2,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-09T19:31:49.618Z",
+        "createdAt": "2026-11-09T19:31:49.618Z",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      },
+      {
+        "id": "spon-innovate-uganda-csr",
+        "name": "Nexus Telecom & Innovation CSR",
+        "organizationType": "CORPORATE_CSR",
+        "country": "Uganda",
+        "website": "https://nexustelecom.co.ug/csr",
+        "officialContactEmail": "community-csr@nexustelecom.co.ug",
+        "officialContactPhone": "+256 701 450 900",
+        "purpose": "Bridging digital divide through high-speed connectivity, computer lab grants, and student coding scholarships.",
+        "supportCategories": [
+          "FEES_SUPPORT",
+          "EQUIPMENT",
+          "SCHOOL_PROGRAM",
+          "TRAINING",
+          "INTERNSHIP"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-19T19:31:49.618Z",
+        "verificationNotes": "Registered corporate entity. CSR agreement vetted by school board.",
+        "riskScore": 5,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-19T19:31:49.618Z",
+        "createdAt": "2026-11-19T19:31:49.618Z",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      },
+      {
+        "id": "spon-green-future-trust",
+        "name": "Green Horizon Environmental Trust",
+        "organizationType": "NGO",
+        "country": "Kenya",
+        "website": "https://greenhorizon-trust.org",
+        "officialContactEmail": "grants@greenhorizon-trust.org",
+        "purpose": "Supporting student ecological inventions, agroforestry projects, and clean community water systems.",
+        "supportCategories": [
+          "PROJECT_FUNDING",
+          "COMPETITION_FUNDING",
+          "CLUB_SUPPORT",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "UNDER_REVIEW",
+        "riskScore": 12,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-12-06T19:31:49.618Z",
+        "createdAt": "2026-12-06T19:31:49.618Z",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      }
+    ],
+    "opportunityProfiles": [
+      {
+        "id": "opp-prof-student-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "studentId": "usr-student-1",
+        "candidateId": "SS-CANDIDATE-2048",
+        "ageGradeBand": "Senior Secondary (16-18)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Clean Water Technology",
+          "Python Automation",
+          "IoT Microcontrollers",
+          "Sustainable Agriculture"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Environmental Science & Sustainability",
+            "category": "Research",
+            "level": "PROFICIENT",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Python Programming & Automation",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Collaborative Team Leadership",
+            "category": "Leadership",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Student Enterprise & Financial Literacy",
+            "category": "Entrepreneurship",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 3,
+        "verifiedAchievementsCount": 2,
+        "missionsCompletedCount": 2,
+        "scorecard": {
+          "innovation": 9,
+          "technicalSkills": 8,
+          "leadership": 8,
+          "communication": 7,
+          "projectExperience": 9
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "SCHOLARSHIP"
+        ],
+        "goals": [
+          "Deploy multi-stage solar water filtration unit in sub-county health center",
+          "Acquire programmable microcontroller development kit",
+          "Compete in National Secondary STEM Olympiad"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-11-24T19:31:49.618Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-11-25T19:31:49.618Z",
+        "parentNotes": "Parent John Ssekandi approved student opportunity profile for STEM and university scholarship bridge.",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      },
+      {
+        "id": "opp-prof-student-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "studentId": "usr-student-2",
+        "candidateId": "SS-CANDIDATE-4112",
+        "ageGradeBand": "Senior Secondary (15-17)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Solar Irrigation Systems",
+          "Embedded Robotics",
+          "Data Science",
+          "Debate & Public Speaking"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Robotics & Microcontroller Engineering",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 4
+          },
+          {
+            "skillName": "Renewable Energy Systems",
+            "category": "Technical",
+            "level": "PROFICIENT",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Public Debate & Oratory",
+            "category": "Communication",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          }
+        ],
+        "verifiedProjectsCount": 2,
+        "verifiedAchievementsCount": 3,
+        "missionsCompletedCount": 3,
+        "scorecard": {
+          "innovation": 8,
+          "technicalSkills": 9,
+          "leadership": 9,
+          "communication": 9,
+          "projectExperience": 8
+        },
+        "seekingSupportTypes": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Attain engineering scholarship",
+          "Build autonomous soil moisture telemetry mesh"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-11-29T19:31:49.618Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-11-30T19:31:49.618Z",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      },
+      {
+        "id": "opp-prof-student-3",
+        "schoolId": "school-acceptance-1796844702413",
+        "studentId": "usr-student-3",
+        "candidateId": "SS-CANDIDATE-8094",
+        "ageGradeBand": "Junior Secondary (13-15)",
+        "visibility": "ELIGIBLE_FOR_OPPORTUNITIES",
+        "approvedInterests": [
+          "Creative Writing",
+          "Community Journalism",
+          "Web Design"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Literary & Technical Writing",
+            "category": "Communication",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Basic Web Development",
+            "category": "Digital",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 1,
+        "verifiedAchievementsCount": 1,
+        "missionsCompletedCount": 1,
+        "scorecard": {
+          "innovation": 7,
+          "technicalSkills": 6,
+          "leadership": 6,
+          "communication": 8,
+          "projectExperience": 6
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "CLUB_SUPPORT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Publish student science digest magazine",
+          "Acquire tablet for digital layout design"
+        ],
+        "schoolApprovalStatus": "PENDING",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "PENDING",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      }
+    ],
+    "projectRequests": [
+      {
+        "id": "proj-req-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "projectId": "proj-water-filter",
+        "projectTitle": "Solar-Powered Biological Water Column Filtration",
+        "projectCategory": "Clean Technology & Health",
+        "teamLeadCandidateId": "SS-CANDIDATE-2048",
+        "teamName": "HydroPure Innovation Team",
+        "memberCount": 4,
+        "summary": "A triple-stage solar-assisted gravity water column purifying contaminated river runoff for rural clinics.",
+        "materialsNeeded": [
+          "12V Solar Panel (50W)",
+          "Submersible Micro-Pump",
+          "Optical UV Sterilization Tube",
+          "Quartz Sand & Active Charcoal"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP"
+        ],
+        "estimatedBudget": 350,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 2,
+        "status": "OPEN",
+        "createdAt": "2026-11-29T19:31:49.618Z"
+      },
+      {
+        "id": "proj-req-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "projectId": "proj-smart-farm",
+        "projectTitle": "Autonomous Soil Moisture & Drip Irrigation Telemetry",
+        "projectCategory": "Agro-Tech & IoT",
+        "teamLeadCandidateId": "SS-CANDIDATE-4112",
+        "teamName": "GreenGrid Robotics Club",
+        "memberCount": 3,
+        "summary": "LoRa/GSM-connected sensors measuring soil hydration and opening solenoid drip valves to conserve 40% water.",
+        "materialsNeeded": [
+          "ESP32 Microcontrollers (x4)",
+          "Capacitive Soil Moisture Sensors",
+          "12V Solenoid Valves",
+          "Lithium Battery Packs"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "INNOVATION_GRANT"
+        ],
+        "estimatedBudget": 420,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 1,
+        "status": "OPEN",
+        "createdAt": "2026-12-02T19:31:49.618Z"
+      }
+    ],
+    "schoolPrograms": [
+      {
+        "id": "prog-robotics-lab",
+        "schoolId": "school-acceptance-1796844702413",
+        "programName": "Secondary STEM & Robotics Innovation Center",
+        "category": "ROBOTICS",
+        "description": "Equipping 120 students with hands-on electronics, robotics kits, and 3D prototyping tools for regional competitions.",
+        "targetStudentsCount": 120,
+        "equipmentNeeded": [
+          "10 Arduino Robotics Starter Kits",
+          "2 Multi-Filament 3D Printers",
+          "5 Soldering Stations",
+          "Oscilloscope"
+        ],
+        "targetBudget": 3200,
+        "currentFunding": 1800,
+        "currency": "USD",
+        "status": "ACTIVE_SUPPORTED",
+        "sponsorIds": [
+          "spon-afri-tech-foundation",
+          "spon-innovate-uganda-csr"
+        ],
+        "createdAt": "2026-10-30T19:31:49.618Z"
+      },
+      {
+        "id": "prog-clean-tech-nursery",
+        "schoolId": "school-acceptance-1796844702413",
+        "programName": "School Agroforestry & Solar Irrigation Lab",
+        "category": "AGRICULTURE",
+        "description": "Establishing sustainable tree seedling propagation and solar drip irrigation for practical biology & agriculture curriculum.",
+        "targetStudentsCount": 85,
+        "equipmentNeeded": [
+          "Solar Pumping Unit",
+          "Shade Netting (500sqm)",
+          "Soil Testing Kits",
+          "Seedling Trays"
+        ],
+        "targetBudget": 1500,
+        "currentFunding": 600,
+        "currency": "USD",
+        "status": "APPROVED_SEEKING_SPONSORS",
+        "sponsorIds": [
+          "spon-green-future-trust"
+        ],
+        "createdAt": "2026-11-24T19:31:49.618Z"
+      }
+    ],
+    "scholarships": [
+      {
+        "id": "sch-stem-2026",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "title": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "description": "Covers full tuition, lab fees, and annual innovation stipend for high-performing secondary students in physics, coding, or biology.",
+        "supportType": "FULL_TUITION",
+        "amountValue": 1200,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Form 2 to Form 4 students",
+          "Minimum 2 verified STEM skills",
+          "Active participation in school projects or missions"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Research",
+          "Digital"
+        ],
+        "deadline": "2027-01-23T19:31:49.618Z",
+        "startDate": "2026-11-29T19:31:49.618Z",
+        "expiryDate": "2027-01-28T19:31:49.618Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 8,
+        "createdAt": "2026-11-29T19:31:49.618Z"
+      },
+      {
+        "id": "sch-digital-future",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "title": "Future Tech Leaders Coding & Device Grant",
+        "description": "Provides a new dedicated coding laptop, 4G mobile broadband router for 1 year, and mentorship from senior software engineers.",
+        "supportType": "EQUIPMENT_GRANT",
+        "amountValue": 800,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Demonstrated proficiency in Python/JS or Robotics",
+          "Parental consent completed",
+          "School recommendation"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Digital"
+        ],
+        "deadline": "2027-01-08T19:31:49.618Z",
+        "startDate": "2026-12-04T19:31:49.618Z",
+        "expiryDate": "2027-01-13T19:31:49.618Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 5,
+        "createdAt": "2026-12-04T19:31:49.618Z"
+      }
+    ],
+    "interestRequests": [
+      {
+        "id": "int-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "targetType": "PROJECT_REQUEST",
+        "targetId": "proj-req-1",
+        "targetTitle": "Solar-Powered Biological Water Column Filtration",
+        "offeredSupportType": "PROJECT_FUNDING",
+        "offeredDetails": "Pledging $350 grant for water purification hardware components and remote mentorship from our senior chemical engineer.",
+        "offeredValue": 350,
+        "currency": "USD",
+        "status": "APPROVED",
+        "schoolReviewNotes": "Vetted and approved. Safe educational project with high community impact.",
+        "reviewedByAdminId": "usr-admin-1",
+        "reviewedAt": "2026-12-05T19:31:49.618Z",
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-12-06T19:31:49.618Z",
+        "studentAcceptanceStatus": "ACCEPTED",
+        "createdAt": "2026-12-04T19:31:49.618Z"
+      },
+      {
+        "id": "int-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "targetType": "CANDIDATE_PROFILE",
+        "targetId": "SS-CANDIDATE-2048",
+        "targetTitle": "Candidate SS-CANDIDATE-2048 (STEM & Automation)",
+        "offeredSupportType": "EQUIPMENT",
+        "offeredDetails": "Offering 1 ThinkPad Developer Laptop with preloaded Linux/Python toolchains and LoRa telemetry kit.",
+        "offeredValue": 750,
+        "currency": "USD",
+        "status": "SCHOOL_REVIEW",
+        "schoolReviewNotes": "Reviewing hardware specifications with DOS and ICT Head.",
+        "reviewedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-08T19:31:49.618Z"
+      }
+    ],
+    "applications": [
+      {
+        "id": "app-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "opportunityId": "sch-stem-2026",
+        "opportunityTitle": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "candidateId": "SS-CANDIDATE-2048",
+        "studentId": "usr-student-1",
+        "studentName": "Allan Ssekandi",
+        "gradeBand": "Senior Secondary (16-18)",
+        "statementOfPurpose": "I aim to complete my secondary physics and applied chemistry studies while finalizing our community water purification column.",
+        "supportingEvidenceSummary": [
+          "3 verified STEM skill endorsements (Dr. Nabakooza)",
+          "Completed Clean Water Community Mission",
+          "Lead developer of Solar Biological Column project"
+        ],
+        "teacherRecommendationId": "usr-teacher-1",
+        "teacherRecommendationNote": "Allan demonstrates exceptional problem-solving capability, ethical leadership, and consistent academic diligence.",
+        "status": "SPONSOR_REVIEW",
+        "schoolReviewDecision": "APPROVED_FOR_SPONSOR",
+        "schoolReviewedBy": "usr-admin-1",
+        "schoolReviewedAt": "2026-12-06T19:31:49.618Z",
+        "parentApprovedAt": "2026-12-07T19:31:49.618Z",
+        "createdAt": "2026-12-03T19:31:49.618Z",
+        "updatedAt": "2026-12-09T19:31:49.618Z"
+      }
+    ],
+    "equipmentRecords": [
+      {
+        "id": "eq-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "itemCategory": "ROBOTICS_KIT",
+        "itemName": "Arduino Mega & IoT Sensor Master Kit (x5)",
+        "serialNumberOrBatch": "AF-ARD-2026-B88",
+        "quantity": 5,
+        "recipientType": "STUDENT_TEAM",
+        "recipientTeamOrLabName": "Robotics & STEM Lab (Team HydroPure / GreenGrid)",
+        "status": "ASSIGNED_TO_STUDENT",
+        "estimatedValue": 450,
+        "currency": "USD",
+        "deliveredAt": "2026-12-01T19:31:49.618Z",
+        "inspectedByStaffId": "usr-teacher-2",
+        "assignedAt": "2026-12-03T19:31:49.618Z",
+        "notes": "Inspected by Eng. David Ouma. Registered in SchoolSoul asset registry.",
+        "createdAt": "2026-11-27T19:31:49.618Z"
+      },
+      {
+        "id": "eq-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "itemCategory": "LAPTOP",
+        "itemName": "Lenovo ThinkPad Core i5 16GB SSD Coding Laptop",
+        "serialNumberOrBatch": "NX-TP-UG-9921",
+        "quantity": 1,
+        "recipientType": "INDIVIDUAL_STUDENT",
+        "recipientCandidateId": "SS-CANDIDATE-2048",
+        "status": "DELIVERED_TO_SCHOOL",
+        "estimatedValue": 650,
+        "currency": "USD",
+        "deliveredAt": "2026-12-08T19:31:49.618Z",
+        "inspectedByStaffId": "usr-admin-1",
+        "notes": "Delivered to Principal Office. Scheduled for student assignment upon final parent sign-off.",
+        "createdAt": "2026-12-05T19:31:49.618Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SPONSOR",
+        "senderName": "Dr. Clara Mutono (AfriTech Grants Chair)",
+        "recipientDescription": "Supervised Project Team (HydroPure / SS-CANDIDATE-2048)",
+        "subject": "Grant Approval & Technical Mentorship Protocol",
+        "content": "Greetings SchoolSoul Academic Leadership. We are thrilled to approve the $350 grant for the Solar Water Column. Our chemical engineer Eng. Brenda will schedule bi-weekly supervised project reviews through SchoolSoul.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-05T19:31:49.618Z"
+      },
+      {
+        "id": "msg-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SCHOOL_ADMIN",
+        "senderName": "Sister Beatrice (Headteacher / School Administrator)",
+        "recipientDescription": "AfriTech Educational Foundation",
+        "subject": "RE: Grant Approval & Technical Mentorship Protocol",
+        "content": "Thank you AfriTech. The funds will be booked through the School Bursary Account with project disbursement codes. The teacher mentor Dr. Sarah Nabakooza will supervise all lab sessions.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-06T19:31:49.618Z"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": "aud-1",
+        "schoolId": "school-acceptance-1796844702413",
+        "action": "SPONSOR_VERIFIED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "SPONSOR",
+        "targetEntityId": "spon-afri-tech-foundation",
+        "details": "Approved AfriTech Educational Foundation after NGO accreditation verification.",
+        "timestamp": "2026-11-09T19:31:49.618Z"
+      },
+      {
+        "id": "aud-2",
+        "schoolId": "school-acceptance-1796844702413",
+        "action": "OPPORTUNITY_PROFILE_APPROVED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "OPPORTUNITY_PROFILE",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Approved candidate profile for verified STEM opportunity discovery.",
+        "timestamp": "2026-11-24T19:31:49.618Z"
+      },
+      {
+        "id": "aud-3",
+        "schoolId": "school-acceptance-1796844702413",
+        "action": "PARENT_CONSENT_RECORDED",
+        "performedByUserId": "usr-parent-1",
+        "performedByName": "John Ssekandi (Parent)",
+        "performedByRole": "Parent",
+        "targetEntityType": "PARENT_CONSENT",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Parent signed digital authorization for student scholarship and equipment support.",
+        "timestamp": "2026-11-25T19:31:49.618Z"
+      }
+    ],
+    "safeguardingReports": []
+  },
+  "temp-v13-secondary": {
+    "sponsors": [
+      {
+        "id": "spon-afri-tech-foundation",
+        "name": "AfriTech Educational Foundation",
+        "organizationType": "FOUNDATION",
+        "country": "Uganda",
+        "website": "https://afritech-foundation.org",
+        "officialContactEmail": "partnerships@afritech-foundation.org",
+        "officialContactPhone": "+256 772 100 200",
+        "purpose": "Advancing secondary school STEM, robotics labs, and renewable energy education across East Africa.",
+        "supportCategories": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-13T12:22:23.547Z",
+        "verificationNotes": "Verified via NGO registration certificate & official university partner endorsement.",
+        "riskScore": 2,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-13T12:22:23.547Z",
+        "createdAt": "2026-11-13T12:22:23.547Z",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      },
+      {
+        "id": "spon-innovate-uganda-csr",
+        "name": "Nexus Telecom & Innovation CSR",
+        "organizationType": "CORPORATE_CSR",
+        "country": "Uganda",
+        "website": "https://nexustelecom.co.ug/csr",
+        "officialContactEmail": "community-csr@nexustelecom.co.ug",
+        "officialContactPhone": "+256 701 450 900",
+        "purpose": "Bridging digital divide through high-speed connectivity, computer lab grants, and student coding scholarships.",
+        "supportCategories": [
+          "FEES_SUPPORT",
+          "EQUIPMENT",
+          "SCHOOL_PROGRAM",
+          "TRAINING",
+          "INTERNSHIP"
+        ],
+        "verificationStatus": "VERIFIED",
+        "verifiedByAdminId": "usr-admin-1",
+        "verifiedAt": "2026-11-23T12:22:23.547Z",
+        "verificationNotes": "Registered corporate entity. CSR agreement vetted by school board.",
+        "riskScore": 5,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-11-23T12:22:23.547Z",
+        "createdAt": "2026-11-23T12:22:23.547Z",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      },
+      {
+        "id": "spon-green-future-trust",
+        "name": "Green Horizon Environmental Trust",
+        "organizationType": "NGO",
+        "country": "Kenya",
+        "website": "https://greenhorizon-trust.org",
+        "officialContactEmail": "grants@greenhorizon-trust.org",
+        "purpose": "Supporting student ecological inventions, agroforestry projects, and clean community water systems.",
+        "supportCategories": [
+          "PROJECT_FUNDING",
+          "COMPETITION_FUNDING",
+          "CLUB_SUPPORT",
+          "INNOVATION_GRANT"
+        ],
+        "verificationStatus": "UNDER_REVIEW",
+        "riskScore": 12,
+        "isSafeguardTermsAccepted": true,
+        "termsAcceptedAt": "2026-12-10T12:22:23.547Z",
+        "createdAt": "2026-12-10T12:22:23.547Z",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      }
+    ],
+    "opportunityProfiles": [
+      {
+        "id": "opp-prof-student-1",
+        "schoolId": "temp-v13-secondary",
+        "studentId": "usr-student-1",
+        "candidateId": "SS-CANDIDATE-2048",
+        "ageGradeBand": "Senior Secondary (16-18)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Clean Water Technology",
+          "Python Automation",
+          "IoT Microcontrollers",
+          "Sustainable Agriculture"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Environmental Science & Sustainability",
+            "category": "Research",
+            "level": "PROFICIENT",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Python Programming & Automation",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          },
+          {
+            "skillName": "Collaborative Team Leadership",
+            "category": "Leadership",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Student Enterprise & Financial Literacy",
+            "category": "Entrepreneurship",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 3,
+        "verifiedAchievementsCount": 2,
+        "missionsCompletedCount": 2,
+        "scorecard": {
+          "innovation": 9,
+          "technicalSkills": 8,
+          "leadership": 8,
+          "communication": 7,
+          "projectExperience": 9
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP",
+          "SCHOLARSHIP"
+        ],
+        "goals": [
+          "Deploy multi-stage solar water filtration unit in sub-county health center",
+          "Acquire programmable microcontroller development kit",
+          "Compete in National Secondary STEM Olympiad"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-11-28T12:22:23.547Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-11-29T12:22:23.547Z",
+        "parentNotes": "Parent John Ssekandi approved student opportunity profile for STEM and university scholarship bridge.",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      },
+      {
+        "id": "opp-prof-student-2",
+        "schoolId": "temp-v13-secondary",
+        "studentId": "usr-student-2",
+        "candidateId": "SS-CANDIDATE-4112",
+        "ageGradeBand": "Senior Secondary (15-17)",
+        "visibility": "APPROVED_SPONSOR_DISCOVERY",
+        "approvedInterests": [
+          "Solar Irrigation Systems",
+          "Embedded Robotics",
+          "Data Science",
+          "Debate & Public Speaking"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Robotics & Microcontroller Engineering",
+            "category": "Technical",
+            "level": "ADVANCED",
+            "verifiedCount": 4
+          },
+          {
+            "skillName": "Renewable Energy Systems",
+            "category": "Technical",
+            "level": "PROFICIENT",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Public Debate & Oratory",
+            "category": "Communication",
+            "level": "ADVANCED",
+            "verifiedCount": 3
+          }
+        ],
+        "verifiedProjectsCount": 2,
+        "verifiedAchievementsCount": 3,
+        "missionsCompletedCount": 3,
+        "scorecard": {
+          "innovation": 8,
+          "technicalSkills": 9,
+          "leadership": 9,
+          "communication": 9,
+          "projectExperience": 8
+        },
+        "seekingSupportTypes": [
+          "SCHOLARSHIP",
+          "EQUIPMENT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Attain engineering scholarship",
+          "Build autonomous soil moisture telemetry mesh"
+        ],
+        "schoolApprovalStatus": "APPROVED",
+        "schoolApprovedBy": "usr-admin-1",
+        "schoolApprovedAt": "2026-12-03T12:22:23.547Z",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-12-04T12:22:23.547Z",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      },
+      {
+        "id": "opp-prof-student-3",
+        "schoolId": "temp-v13-secondary",
+        "studentId": "usr-student-3",
+        "candidateId": "SS-CANDIDATE-8094",
+        "ageGradeBand": "Junior Secondary (13-15)",
+        "visibility": "ELIGIBLE_FOR_OPPORTUNITIES",
+        "approvedInterests": [
+          "Creative Writing",
+          "Community Journalism",
+          "Web Design"
+        ],
+        "verifiedSkills": [
+          {
+            "skillName": "Literary & Technical Writing",
+            "category": "Communication",
+            "level": "CAPABLE",
+            "verifiedCount": 2
+          },
+          {
+            "skillName": "Basic Web Development",
+            "category": "Digital",
+            "level": "DEVELOPING",
+            "verifiedCount": 1
+          }
+        ],
+        "verifiedProjectsCount": 1,
+        "verifiedAchievementsCount": 1,
+        "missionsCompletedCount": 1,
+        "scorecard": {
+          "innovation": 7,
+          "technicalSkills": 6,
+          "leadership": 6,
+          "communication": 8,
+          "projectExperience": 6
+        },
+        "seekingSupportTypes": [
+          "EQUIPMENT",
+          "CLUB_SUPPORT",
+          "TRAINING"
+        ],
+        "goals": [
+          "Publish student science digest magazine",
+          "Acquire tablet for digital layout design"
+        ],
+        "schoolApprovalStatus": "PENDING",
+        "parentConsentRequired": true,
+        "parentConsentStatus": "PENDING",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      }
+    ],
+    "projectRequests": [
+      {
+        "id": "proj-req-1",
+        "schoolId": "temp-v13-secondary",
+        "projectId": "proj-water-filter",
+        "projectTitle": "Solar-Powered Biological Water Column Filtration",
+        "projectCategory": "Clean Technology & Health",
+        "teamLeadCandidateId": "SS-CANDIDATE-2048",
+        "teamName": "HydroPure Innovation Team",
+        "memberCount": 4,
+        "summary": "A triple-stage solar-assisted gravity water column purifying contaminated river runoff for rural clinics.",
+        "materialsNeeded": [
+          "12V Solar Panel (50W)",
+          "Submersible Micro-Pump",
+          "Optical UV Sterilization Tube",
+          "Quartz Sand & Active Charcoal"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "PROJECT_FUNDING",
+          "MENTORSHIP"
+        ],
+        "estimatedBudget": 350,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 2,
+        "status": "OPEN",
+        "createdAt": "2026-12-03T12:22:23.547Z"
+      },
+      {
+        "id": "proj-req-2",
+        "schoolId": "temp-v13-secondary",
+        "projectId": "proj-smart-farm",
+        "projectTitle": "Autonomous Soil Moisture & Drip Irrigation Telemetry",
+        "projectCategory": "Agro-Tech & IoT",
+        "teamLeadCandidateId": "SS-CANDIDATE-4112",
+        "teamName": "GreenGrid Robotics Club",
+        "memberCount": 3,
+        "summary": "LoRa/GSM-connected sensors measuring soil hydration and opening solenoid drip valves to conserve 40% water.",
+        "materialsNeeded": [
+          "ESP32 Microcontrollers (x4)",
+          "Capacitive Soil Moisture Sensors",
+          "12V Solenoid Valves",
+          "Lithium Battery Packs"
+        ],
+        "supportTypesNeeded": [
+          "EQUIPMENT",
+          "INNOVATION_GRANT"
+        ],
+        "estimatedBudget": 420,
+        "currency": "USD",
+        "schoolApprovalStatus": "APPROVED",
+        "approvedByAdminId": "usr-admin-1",
+        "activeSponsorInterestCount": 1,
+        "status": "OPEN",
+        "createdAt": "2026-12-06T12:22:23.547Z"
+      }
+    ],
+    "schoolPrograms": [
+      {
+        "id": "prog-robotics-lab",
+        "schoolId": "temp-v13-secondary",
+        "programName": "Secondary STEM & Robotics Innovation Center",
+        "category": "ROBOTICS",
+        "description": "Equipping 120 students with hands-on electronics, robotics kits, and 3D prototyping tools for regional competitions.",
+        "targetStudentsCount": 120,
+        "equipmentNeeded": [
+          "10 Arduino Robotics Starter Kits",
+          "2 Multi-Filament 3D Printers",
+          "5 Soldering Stations",
+          "Oscilloscope"
+        ],
+        "targetBudget": 3200,
+        "currentFunding": 1800,
+        "currency": "USD",
+        "status": "ACTIVE_SUPPORTED",
+        "sponsorIds": [
+          "spon-afri-tech-foundation",
+          "spon-innovate-uganda-csr"
+        ],
+        "createdAt": "2026-11-03T12:22:23.547Z"
+      },
+      {
+        "id": "prog-clean-tech-nursery",
+        "schoolId": "temp-v13-secondary",
+        "programName": "School Agroforestry & Solar Irrigation Lab",
+        "category": "AGRICULTURE",
+        "description": "Establishing sustainable tree seedling propagation and solar drip irrigation for practical biology & agriculture curriculum.",
+        "targetStudentsCount": 85,
+        "equipmentNeeded": [
+          "Solar Pumping Unit",
+          "Shade Netting (500sqm)",
+          "Soil Testing Kits",
+          "Seedling Trays"
+        ],
+        "targetBudget": 1500,
+        "currentFunding": 600,
+        "currency": "USD",
+        "status": "APPROVED_SEEKING_SPONSORS",
+        "sponsorIds": [
+          "spon-green-future-trust"
+        ],
+        "createdAt": "2026-11-28T12:22:23.547Z"
+      }
+    ],
+    "scholarships": [
+      {
+        "id": "sch-stem-2026",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "title": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "description": "Covers full tuition, lab fees, and annual innovation stipend for high-performing secondary students in physics, coding, or biology.",
+        "supportType": "FULL_TUITION",
+        "amountValue": 1200,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Form 2 to Form 4 students",
+          "Minimum 2 verified STEM skills",
+          "Active participation in school projects or missions"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Research",
+          "Digital"
+        ],
+        "deadline": "2027-01-27T12:22:23.547Z",
+        "startDate": "2026-12-03T12:22:23.547Z",
+        "expiryDate": "2027-02-01T12:22:23.547Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 8,
+        "createdAt": "2026-12-03T12:22:23.547Z"
+      },
+      {
+        "id": "sch-digital-future",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "title": "Future Tech Leaders Coding & Device Grant",
+        "description": "Provides a new dedicated coding laptop, 4G mobile broadband router for 1 year, and mentorship from senior software engineers.",
+        "supportType": "EQUIPMENT_GRANT",
+        "amountValue": 800,
+        "currency": "USD",
+        "eligibilityCriteria": [
+          "Demonstrated proficiency in Python/JS or Robotics",
+          "Parental consent completed",
+          "School recommendation"
+        ],
+        "eligibleGradeBands": [
+          "Senior Secondary (15-17)",
+          "Senior Secondary (16-18)"
+        ],
+        "targetSkillCategories": [
+          "Technical",
+          "Digital"
+        ],
+        "deadline": "2027-01-12T12:22:23.547Z",
+        "startDate": "2026-12-08T12:22:23.547Z",
+        "expiryDate": "2027-01-17T12:22:23.547Z",
+        "applicationMethod": "INTERNAL_SCHOOLSOUL_BRIDGE",
+        "verificationStatus": "VERIFIED_LEGITIMATE",
+        "isSchoolApproved": true,
+        "approvedByAdminId": "usr-admin-1",
+        "status": "OPEN",
+        "applicationsCount": 5,
+        "createdAt": "2026-12-08T12:22:23.547Z"
+      }
+    ],
+    "interestRequests": [
+      {
+        "id": "int-1",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "sponsorType": "FOUNDATION",
+        "targetType": "PROJECT_REQUEST",
+        "targetId": "proj-req-1",
+        "targetTitle": "Solar-Powered Biological Water Column Filtration",
+        "offeredSupportType": "PROJECT_FUNDING",
+        "offeredDetails": "Pledging $350 grant for water purification hardware components and remote mentorship from our senior chemical engineer.",
+        "offeredValue": 350,
+        "currency": "USD",
+        "status": "APPROVED",
+        "schoolReviewNotes": "Vetted and approved. Safe educational project with high community impact.",
+        "reviewedByAdminId": "usr-admin-1",
+        "reviewedAt": "2026-12-09T12:22:23.547Z",
+        "parentConsentStatus": "APPROVED",
+        "parentConsentGivenAt": "2026-12-10T12:22:23.547Z",
+        "studentAcceptanceStatus": "ACCEPTED",
+        "createdAt": "2026-12-08T12:22:23.547Z"
+      },
+      {
+        "id": "int-2",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "sponsorType": "CORPORATE_CSR",
+        "targetType": "CANDIDATE_PROFILE",
+        "targetId": "SS-CANDIDATE-2048",
+        "targetTitle": "Candidate SS-CANDIDATE-2048 (STEM & Automation)",
+        "offeredSupportType": "EQUIPMENT",
+        "offeredDetails": "Offering 1 ThinkPad Developer Laptop with preloaded Linux/Python toolchains and LoRa telemetry kit.",
+        "offeredValue": 750,
+        "currency": "USD",
+        "status": "SCHOOL_REVIEW",
+        "schoolReviewNotes": "Reviewing hardware specifications with DOS and ICT Head.",
+        "reviewedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-12T12:22:23.547Z"
+      }
+    ],
+    "applications": [
+      {
+        "id": "app-1",
+        "schoolId": "temp-v13-secondary",
+        "opportunityId": "sch-stem-2026",
+        "opportunityTitle": "East Africa Secondary STEM Excellence Scholarship 2026/2027",
+        "candidateId": "SS-CANDIDATE-2048",
+        "studentId": "usr-student-1",
+        "studentName": "Allan Ssekandi",
+        "gradeBand": "Senior Secondary (16-18)",
+        "statementOfPurpose": "I aim to complete my secondary physics and applied chemistry studies while finalizing our community water purification column.",
+        "supportingEvidenceSummary": [
+          "3 verified STEM skill endorsements (Dr. Nabakooza)",
+          "Completed Clean Water Community Mission",
+          "Lead developer of Solar Biological Column project"
+        ],
+        "teacherRecommendationId": "usr-teacher-1",
+        "teacherRecommendationNote": "Allan demonstrates exceptional problem-solving capability, ethical leadership, and consistent academic diligence.",
+        "status": "SPONSOR_REVIEW",
+        "schoolReviewDecision": "APPROVED_FOR_SPONSOR",
+        "schoolReviewedBy": "usr-admin-1",
+        "schoolReviewedAt": "2026-12-10T12:22:23.547Z",
+        "parentApprovedAt": "2026-12-11T12:22:23.547Z",
+        "createdAt": "2026-12-07T12:22:23.547Z",
+        "updatedAt": "2026-12-13T12:22:23.547Z"
+      }
+    ],
+    "equipmentRecords": [
+      {
+        "id": "eq-1",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "itemCategory": "ROBOTICS_KIT",
+        "itemName": "Arduino Mega & IoT Sensor Master Kit (x5)",
+        "serialNumberOrBatch": "AF-ARD-2026-B88",
+        "quantity": 5,
+        "recipientType": "STUDENT_TEAM",
+        "recipientTeamOrLabName": "Robotics & STEM Lab (Team HydroPure / GreenGrid)",
+        "status": "ASSIGNED_TO_STUDENT",
+        "estimatedValue": 450,
+        "currency": "USD",
+        "deliveredAt": "2026-12-05T12:22:23.547Z",
+        "inspectedByStaffId": "usr-teacher-2",
+        "assignedAt": "2026-12-07T12:22:23.547Z",
+        "notes": "Inspected by Eng. David Ouma. Registered in SchoolSoul asset registry.",
+        "createdAt": "2026-12-01T12:22:23.547Z"
+      },
+      {
+        "id": "eq-2",
+        "schoolId": "temp-v13-secondary",
+        "sponsorId": "spon-innovate-uganda-csr",
+        "sponsorName": "Nexus Telecom & Innovation CSR",
+        "itemCategory": "LAPTOP",
+        "itemName": "Lenovo ThinkPad Core i5 16GB SSD Coding Laptop",
+        "serialNumberOrBatch": "NX-TP-UG-9921",
+        "quantity": 1,
+        "recipientType": "INDIVIDUAL_STUDENT",
+        "recipientCandidateId": "SS-CANDIDATE-2048",
+        "status": "DELIVERED_TO_SCHOOL",
+        "estimatedValue": 650,
+        "currency": "USD",
+        "deliveredAt": "2026-12-12T12:22:23.547Z",
+        "inspectedByStaffId": "usr-admin-1",
+        "notes": "Delivered to Principal Office. Scheduled for student assignment upon final parent sign-off.",
+        "createdAt": "2026-12-09T12:22:23.547Z"
+      }
+    ],
+    "messages": [
+      {
+        "id": "msg-1",
+        "schoolId": "temp-v13-secondary",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SPONSOR",
+        "senderName": "Dr. Clara Mutono (AfriTech Grants Chair)",
+        "recipientDescription": "Supervised Project Team (HydroPure / SS-CANDIDATE-2048)",
+        "subject": "Grant Approval & Technical Mentorship Protocol",
+        "content": "Greetings SchoolSoul Academic Leadership. We are thrilled to approve the $350 grant for the Solar Water Column. Our chemical engineer Eng. Brenda will schedule bi-weekly supervised project reviews through SchoolSoul.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-09T12:22:23.547Z"
+      },
+      {
+        "id": "msg-2",
+        "schoolId": "temp-v13-secondary",
+        "threadId": "thread-int-1",
+        "sponsorId": "spon-afri-tech-foundation",
+        "sponsorName": "AfriTech Educational Foundation",
+        "senderType": "SCHOOL_ADMIN",
+        "senderName": "Sister Beatrice (Headteacher / School Administrator)",
+        "recipientDescription": "AfriTech Educational Foundation",
+        "subject": "RE: Grant Approval & Technical Mentorship Protocol",
+        "content": "Thank you AfriTech. The funds will be booked through the School Bursary Account with project disbursement codes. The teacher mentor Dr. Sarah Nabakooza will supervise all lab sessions.",
+        "moderationStatus": "APPROVED",
+        "moderatedByAdminId": "usr-admin-1",
+        "createdAt": "2026-12-10T12:22:23.547Z"
+      }
+    ],
+    "auditLogs": [
+      {
+        "id": "aud-1",
+        "schoolId": "temp-v13-secondary",
+        "action": "SPONSOR_VERIFIED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "SPONSOR",
+        "targetEntityId": "spon-afri-tech-foundation",
+        "details": "Approved AfriTech Educational Foundation after NGO accreditation verification.",
+        "timestamp": "2026-11-13T12:22:23.547Z"
+      },
+      {
+        "id": "aud-2",
+        "schoolId": "temp-v13-secondary",
+        "action": "OPPORTUNITY_PROFILE_APPROVED",
+        "performedByUserId": "usr-admin-1",
+        "performedByName": "Sister Beatrice (Administrator)",
+        "performedByRole": "Super Administrator",
+        "targetEntityType": "OPPORTUNITY_PROFILE",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Approved candidate profile for verified STEM opportunity discovery.",
+        "timestamp": "2026-11-28T12:22:23.547Z"
+      },
+      {
+        "id": "aud-3",
+        "schoolId": "temp-v13-secondary",
+        "action": "PARENT_CONSENT_RECORDED",
+        "performedByUserId": "usr-parent-1",
+        "performedByName": "John Ssekandi (Parent)",
+        "performedByRole": "Parent",
+        "targetEntityType": "PARENT_CONSENT",
+        "targetEntityId": "SS-CANDIDATE-2048",
+        "details": "Parent signed digital authorization for student scholarship and equipment support.",
+        "timestamp": "2026-11-29T12:22:23.547Z"
+      }
+    ],
+    "safeguardingReports": []
+  }
+}

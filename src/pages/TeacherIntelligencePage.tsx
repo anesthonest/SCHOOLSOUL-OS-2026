@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import type { TeacherInsightRecord } from '../types';
+import { V15WorkforceConflictsPanel } from '../components/v15/V15IntelligenceAndOpsPanels';
 
 export const TeacherIntelligencePage: React.FC = () => {
   const [teachers, setTeachers] = useState<TeacherInsightRecord[]>([]);
@@ -74,6 +75,8 @@ export const TeacherIntelligencePage: React.FC = () => {
           </select>
         </div>
       </div>
+
+      <V15WorkforceConflictsPanel />
 
       {/* Main Grid: Staff Roster (Left) & Teacher Intelligence Dashboard (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { runAcceptanceSuite } from './runAcceptanceSuite';
 import { runPesapalProductionAudit } from './testPesapalProduction';
 import { runMarketMediaSuite } from './testMarketMediaSuite';
@@ -13,8 +15,24 @@ import { runPWAMarketReadinessSuite } from './testPWAMarketReadinessSuite';
 import { runSubjectsAndQRInvitationSuite } from './testSubjectsAndQRInvitationSuite';
 import { runRegistrationPatchAndRenderBuildAudit } from './testRegistrationPatchAndRenderBuild';
 import { runEndToEndPaymentGatewayVerification } from './verifyPaymentGatewaysEndToEnd';
+import { runV7CompleteVerificationSuite } from './verifyV7CompleteSuite';
+import { runV8UnifiedWorkspaceSuite } from './verifyV8UnifiedWorkspaceSuite';
+import { runSchoolFeedback12Suite } from './verifySchoolFeedback12Suite';
+import { runV9ThreeSectorSuite } from './verifyV9ThreeSectorSuite';
+import { runThreeSectorArchitectureSuite } from './verifyThreeSectorArchitectureSuite';
+import { runV12UpgradeSuite } from './verifyV12UpgradeSuite';
+import { runV13UpgradeSuite } from './verifyV13UpgradeSuite';
+import { runV15EnterpriseSuite } from './verifyV15EnterpriseSuite';
+import { runV16AcademicSuite } from './verifyV16AcademicSuite';
+import { runV17SectorOnboardingVerification } from './verifyV17SectorOnboardingSuite';
+import { runV18EcosystemVerification } from './verifyV18EcosystemSuite';
+import { runV19GlobalVerification } from './verifyV19GlobalSuite';
 
 async function main() {
+  const dbPath = path.join(process.cwd(), 'data', 'schoolsoul_db.json');
+  const preSuiteDbRaw = fs.existsSync(dbPath) ? fs.readFileSync(dbPath, 'utf-8') : null;
+  let exitCode = 0;
+
   try {
     const results = await runAcceptanceSuite();
     
@@ -113,6 +131,78 @@ async function main() {
       console.log(`${icon} [${res.category} / ${res.id}] ${res.testName}: ${res.details}`);
     }
 
+    const v7Results = await runV7CompleteVerificationSuite();
+    for (const res of v7Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v8Results = await runV8UnifiedWorkspaceSuite();
+    for (const res of v8Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const fb12Results = await runSchoolFeedback12Suite();
+    for (const res of fb12Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v9Results = await runV9ThreeSectorSuite();
+    for (const res of v9Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const threeSector31Results = await runThreeSectorArchitectureSuite();
+    for (const res of threeSector31Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v12Results = await runV12UpgradeSuite();
+    for (const res of v12Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v13Results = await runV13UpgradeSuite();
+    for (const res of v13Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v15Results = await runV15EnterpriseSuite();
+    for (const res of v15Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v16Results = await runV16AcademicSuite();
+    for (const res of v16Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v17Results = await runV17SectorOnboardingVerification();
+    for (const res of v17Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v18Results = await runV18EcosystemVerification();
+    for (const res of v18Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
+    const v19Results = await runV19GlobalVerification();
+    for (const res of v19Results) {
+      const icon = res.status === 'PASS' ? '✅ [PASS]' : '❌ [FAIL]';
+      console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
+    }
+
     const failures = results
       .filter(r => r.status === 'FAIL')
       .concat(pesapalResults.filter(r => r.status === 'FAIL') as any)
@@ -128,18 +218,35 @@ async function main() {
       .concat(pwaResults.filter(r => r.status === 'FAIL') as any)
       .concat(subjectQRResults.filter(r => r.status === 'FAIL') as any)
       .concat(patchResults.filter(r => r.status === 'FAIL') as any)
-      .concat(paymentGatewayResults.results.filter(r => r.status === 'FAIL') as any);
+      .concat(paymentGatewayResults.results.filter(r => r.status === 'FAIL') as any)
+      .concat(v7Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v8Results.filter(r => r.status === 'FAIL') as any)
+      .concat(fb12Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v9Results.filter(r => r.status === 'FAIL') as any)
+      .concat(threeSector31Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v12Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v13Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v15Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v16Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v17Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v18Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v19Results.filter(r => r.status === 'FAIL') as any);
 
     if (failures.length > 0) {
       console.error(`\n❌ Suite failed with ${failures.length} test failures.`);
-      process.exit(1);
+      exitCode = 1;
     } else {
-      console.log('\n🎉 All acceptance, Pesapal production, MTN Mobile Money, Airtel Money, School Market Media, Universal Naming, Universal QR, Account Recovery, Independent Break-Tests, V5 Dual-Storage, V6 Production Candidate, and PWA Market Readiness Tests passed with 100% success rate (0 critical failures)!');
-      process.exit(0);
+      console.log('\n🎉 All acceptance, V7.0 School Operations, Pesapal production, MTN Mobile Money, Airtel Money, School Market Media, Universal Naming, Universal QR, Account Recovery, Independent Break-Tests, V5 Dual-Storage, V6 Production Candidate, and PWA Market Readiness Tests passed with 100% success rate (0 critical failures)!');
+      exitCode = 0;
     }
   } catch (err) {
     console.error('Fatal error during acceptance test run:', err);
-    process.exit(1);
+    exitCode = 1;
+  } finally {
+    if (preSuiteDbRaw !== null) {
+      fs.writeFileSync(dbPath, preSuiteDbRaw, 'utf-8');
+    }
+    process.exit(exitCode);
   }
 }
 

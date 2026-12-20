@@ -97,9 +97,24 @@ export const UserManagement: React.FC = () => {
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState<AccountRequest | null>(null);
   const [effectiveRole, setEffectiveRole] = useState<string>('Teacher');
+  const [effectiveSecondaryRoles, setEffectiveSecondaryRoles] = useState<string[]>([]);
   const [approvalComment, setApprovalComment] = useState<string>('');
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [actionLoading, setActionLoading] = useState(false);
+
+  // Notice & Confirmation Modal States (zero window.alert/confirm/prompt)
+  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    variant: 'danger' | 'warning';
+    requireReason?: boolean;
+    reasonPlaceholder?: string;
+    onConfirm: (reason?: string) => Promise<void>;
+  } | null>(null);
+  const [confirmReasonInput, setConfirmReasonInput] = useState('');
+  const [confirmSubmitting, setConfirmSubmitting] = useState(false);
 
   // Recovery Resolve Modal States
   const [showResolveRecoveryModal, setShowResolveRecoveryModal] = useState(false);
@@ -135,6 +150,7 @@ export const UserManagement: React.FC = () => {
     phone: '+256 ',
     employeeNumber: '',
     role: 'Teacher' as RoleType,
+    secondaryRoles: [] as string[],
     status: 'Active' as UserStatus,
     password: '',
   });
@@ -216,6 +232,7 @@ export const UserManagement: React.FC = () => {
   const handleOpenApproveModal = (req: AccountRequest) => {
     setSelectedRequest(req);
     setEffectiveRole(req.requestedRole || 'Teacher');
+    setEffectiveSecondaryRoles(Array.isArray((req as any).secondaryRoles) ? (req as any).secondaryRoles : []);
     setApprovalComment('');
     setShowApproveModal(true);
   };
@@ -224,7 +241,8 @@ export const UserManagement: React.FC = () => {
     if (!selectedRequest) return;
     setActionLoading(true);
     try {
-      await approveAccountRequest(selectedRequest.id, effectiveRole, approvalComment);
+      const cleanedSecondary = effectiveSecondaryRoles.filter((r) => r !== effectiveRole);
+      await approveAccountRequest(selectedRequest.id, effectiveRole, approvalComment, cleanedSecondary);
       await logAuditEvent(
         currentUser?.id || 'admin',
         currentUser?.username || 'Headteacher',
@@ -233,10 +251,11 @@ export const UserManagement: React.FC = () => {
         `Approved account request for ${selectedRequest.username} as ${effectiveRole}`
       );
       setShowApproveModal(false);
+      setNotice({ type: 'success', text: `Approved ${selectedRequest.fullName} as ${effectiveRole}.` });
       loadRequests();
       loadUsers();
     } catch (err: any) {
-      alert('Approval failed: ' + err.message);
+      setNotice({ type: 'error', text: 'Approval failed: ' + err.message });
     } finally {
       setActionLoading(false);
     }
@@ -262,10 +281,11 @@ export const UserManagement: React.FC = () => {
         `Rejected account request for ${selectedRequest.username}: ${rejectionReason}`
       );
       setShowRejectModal(false);
+      setNotice({ type: 'info', text: `Rejected account request for ${selectedRequest.fullName}.` });
       loadRequests();
       loadUsers();
     } catch (err: any) {
-      alert('Rejection failed: ' + err.message);
+      setNotice({ type: 'error', text: 'Rejection failed: ' + err.message });
     } finally {
       setActionLoading(false);
     }
@@ -304,10 +324,11 @@ export const UserManagement: React.FC = () => {
       );
 
       setShowResolveRecoveryModal(false);
+      setNotice({ type: 'success', text: `Recovery request resolved for ${selectedRecovery.fullName || selectedRecovery.identifier}.` });
       loadRecoveryRequests();
       loadUsers();
     } catch (err: any) {
-      alert('Action failed: ' + err.message);
+      setNotice({ type: 'error', text: 'Action failed: ' + err.message });
     } finally {
       setActionLoading(false);
     }
@@ -317,7 +338,7 @@ export const UserManagement: React.FC = () => {
   const handleSubmitSuccessionRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!successionForm.incomingFullName || !successionForm.incomingUsername || !successionForm.reasonForSuccession) {
-      alert('Please fill in incoming Headteacher Full Name, Username, and reason for succession.');
+      setNotice({ type: 'error', text: 'Please fill in incoming Headteacher Full Name, Username, and reason for handover.' });
       return;
     }
     setActionLoading(true);
@@ -336,9 +357,9 @@ export const UserManagement: React.FC = () => {
 
       setShowSuccessionModal(false);
       loadSuccessionData();
-      alert('Headteacher succession request registered successfully.');
+      setNotice({ type: 'success', text: 'Headteacher handover request registered successfully.' });
     } catch (err: any) {
-      alert('Succession submission failed: ' + err.message);
+      setNotice({ type: 'error', text: 'Handover submission failed: ' + err.message });
     } finally {
       setActionLoading(false);
     }
@@ -358,46 +379,62 @@ export const UserManagement: React.FC = () => {
       setShowApproveSuccessionModal(false);
       loadSuccessionData();
       loadUsers();
-      alert(res.message || 'Headteacher leadership successfully transitioned!');
+      setNotice({ type: 'success', text: res.message || 'Headteacher leadership successfully transitioned.' });
     } catch (err: any) {
-      alert('Succession approval failed: ' + err.message);
+      setNotice({ type: 'error', text: 'Handover approval failed: ' + err.message });
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleRejectSuccession = async (succ: HeadteacherSuccessionRequest) => {
-    const reason = prompt('Please enter the reason for rejecting this succession handover:');
-    if (!reason) return;
-    try {
-      await rejectHeadteacherSuccession(succ.id, reason);
-      loadSuccessionData();
-      alert('Succession request rejected.');
-    } catch (err: any) {
-      alert('Rejection failed: ' + err.message);
-    }
+  const handleRejectSuccession = (succ: HeadteacherSuccessionRequest) => {
+    setConfirmReasonInput('');
+    setConfirmDialog({
+      title: 'Reject Leadership Handover',
+      message: `Enter the reason for rejecting the handover request for ${succ.incomingFullName}:`,
+      confirmLabel: 'Reject Request',
+      variant: 'danger',
+      requireReason: true,
+      reasonPlaceholder: 'Enter rejection reason...',
+      onConfirm: async (reason) => {
+        if (!reason?.trim()) return;
+        await rejectHeadteacherSuccession(succ.id, reason.trim());
+        loadSuccessionData();
+        setNotice({ type: 'info', text: 'Handover request rejected.' });
+      },
+    });
   };
 
-  const handleSuspendRequest = async (req: AccountRequest) => {
-    if (!confirm(`Are you sure you want to suspend access for ${req.fullName || req.username}?`)) return;
-    try {
-      await suspendAccountRequest(req.id, 'Administrative suspension by Headteacher');
-      loadRequests();
-      loadUsers();
-    } catch (err: any) {
-      alert('Suspension failed: ' + err.message);
-    }
+  const handleSuspendRequest = (req: AccountRequest) => {
+    setConfirmReasonInput('');
+    setConfirmDialog({
+      title: 'Suspend User Access',
+      message: `Are you sure you want to suspend access for ${req.fullName || req.username}?`,
+      confirmLabel: 'Suspend Access',
+      variant: 'warning',
+      onConfirm: async () => {
+        await suspendAccountRequest(req.id, 'Administrative suspension by Headteacher');
+        loadRequests();
+        loadUsers();
+        setNotice({ type: 'info', text: `Suspended access for ${req.fullName || req.username}.` });
+      },
+    });
   };
 
-  const handleRevokeRequest = async (req: AccountRequest) => {
-    if (!confirm(`Are you sure you want to permanently revoke access for ${req.fullName || req.username}?`)) return;
-    try {
-      await revokeAccountRequest(req.id, 'Access revoked by Headteacher');
-      loadRequests();
-      loadUsers();
-    } catch (err: any) {
-      alert('Revocation failed: ' + err.message);
-    }
+  const handleRevokeRequest = (req: AccountRequest) => {
+    setConfirmReasonInput('');
+    setConfirmDialog({
+      title: 'Revoke User Access',
+      message: `Are you sure you want to permanently revoke access for ${req.fullName || req.username}?`,
+      confirmLabel: 'Revoke Access',
+      variant: 'danger',
+      onConfirm: async () => {
+        await revokeAccountRequest(req.id, 'Access revoked by Headteacher');
+        loadRequests();
+        loadUsers();
+        setNotice({ type: 'info', text: `Revoked access for ${req.fullName || req.username}.` });
+      },
+    });
   };
 
   // Filter Logic
@@ -408,7 +445,7 @@ export const UserManagement: React.FC = () => {
       u.employeeNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const matchesRole = roleFilter === 'ALL' || u.role === roleFilter;
+    const matchesRole = roleFilter === 'ALL' || u.role === roleFilter || (u.secondaryRoles || []).includes(roleFilter);
     const matchesStatus = statusFilter === 'ALL' || u.status === statusFilter;
 
     return matchesSearch && matchesRole && matchesStatus;
@@ -425,7 +462,10 @@ export const UserManagement: React.FC = () => {
 
     try {
       await createUser(
-        formData,
+        {
+          ...formData,
+          secondaryRoles: formData.secondaryRoles.filter((r) => r !== formData.role),
+        },
         currentUser?.id,
         currentUser?.username
       );
@@ -437,6 +477,7 @@ export const UserManagement: React.FC = () => {
         `Created new user ${formData.username} (${formData.role})`
       );
       setShowAddModal(false);
+      setNotice({ type: 'success', text: `Created user account for ${formData.fullName}.` });
       loadUsers();
       setFormData({
         fullName: '',
@@ -445,6 +486,7 @@ export const UserManagement: React.FC = () => {
         phone: '+256 ',
         employeeNumber: '',
         role: 'Teacher',
+        secondaryRoles: [],
         status: 'Active',
         password: '',
       });
@@ -468,12 +510,14 @@ export const UserManagement: React.FC = () => {
           phone: formData.phone,
           employeeNumber: formData.employeeNumber,
           role: formData.role,
+          secondaryRoles: formData.secondaryRoles.filter((r) => r !== formData.role),
           status: formData.status,
         },
         currentUser?.id,
         currentUser?.username
       );
       setShowEditModal(false);
+      setNotice({ type: 'success', text: `Updated account details and roles for ${formData.fullName}.` });
       loadUsers();
     } catch (err: any) {
       setModalError(err.message || 'Failed to update user');
@@ -485,9 +529,10 @@ export const UserManagement: React.FC = () => {
     const nextStatus: UserStatus = targetUser.status === 'Active' ? 'Suspended' : 'Active';
     try {
       await updateUserStatus(targetUser.id, nextStatus, currentUser?.id, currentUser?.username);
+      setNotice({ type: 'info', text: `${targetUser.fullName} is now ${nextStatus}.` });
       loadUsers();
     } catch (e: any) {
-      alert('Status change failed: ' + e.message);
+      setNotice({ type: 'error', text: 'Status change failed: ' + e.message });
     }
   };
 
@@ -567,7 +612,7 @@ export const UserManagement: React.FC = () => {
             User Management & Approval Engine
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Create, approve, manage, suspend, and configure school community accounts with Layer A identity & Layer B authorization.
+            Create, approve, manage, suspend, and configure school user accounts and roles.
           </p>
         </div>
 
@@ -588,6 +633,17 @@ export const UserManagement: React.FC = () => {
               id="open-add-user-modal-btn"
               onClick={() => {
                 setModalError('');
+                setFormData({
+                  fullName: '',
+                  username: '',
+                  email: '',
+                  phone: '+256 ',
+                  employeeNumber: '',
+                  role: 'Teacher',
+                  secondaryRoles: [],
+                  status: 'Active',
+                  password: '',
+                });
                 setShowAddModal(true);
               }}
               className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-xl transition-all shadow-md shadow-blue-600/30 flex items-center gap-1.5"
@@ -598,6 +654,23 @@ export const UserManagement: React.FC = () => {
           )}
         </div>
       </div>
+
+      {notice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            notice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+              : notice.type === 'info'
+              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-700 text-blue-900 dark:text-blue-200'
+              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-700 text-rose-900 dark:text-rose-200'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button onClick={() => setNotice(null)} className="font-bold">
+            &times;
+          </button>
+        </div>
+      )}
 
       {/* Tab Switcher: Active Users vs Account Approval Requests vs Recovery vs Succession */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
@@ -772,7 +845,14 @@ export const UserManagement: React.FC = () => {
                           </td>
 
                           <td className="p-3.5">
-                            <Badge variant={isHeadteacherAccount ? 'warning' : 'primary'}>{u.role}</Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge variant={isHeadteacherAccount ? 'warning' : 'primary'}>{u.role}</Badge>
+                              {(u.secondaryRoles || []).map((sr) => (
+                                <Badge key={sr} variant="neutral" size="sm">
+                                  +{sr}
+                                </Badge>
+                              ))}
+                            </div>
                           </td>
 
                           <td className="p-3.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
@@ -805,6 +885,7 @@ export const UserManagement: React.FC = () => {
                                       phone: u.phone || '',
                                       employeeNumber: u.employeeNumber || '',
                                       role: u.role,
+                                      secondaryRoles: Array.isArray(u.secondaryRoles) ? u.secondaryRoles : [],
                                       status: u.status,
                                       password: '',
                                     });
@@ -866,7 +947,7 @@ export const UserManagement: React.FC = () => {
                 School Registration & Identity Approval Queue
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Headteachers review Layer A registration submissions before granting Layer B operational dashboard access.
+                Headteachers and administrators review new registration submissions before granting dashboard access.
               </p>
             </div>
 
@@ -1445,11 +1526,15 @@ export const UserManagement: React.FC = () => {
 
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Effective System Role *
+              Primary System Role *
             </label>
             <select
               value={effectiveRole}
-              onChange={(e) => setEffectiveRole(e.target.value)}
+              onChange={(e) => {
+                const nextPrimary = e.target.value;
+                setEffectiveRole(nextPrimary);
+                setEffectiveSecondaryRoles((prev) => prev.filter((r) => r !== nextPrimary));
+              }}
               className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
             >
               {roles.map((r) => (
@@ -1459,8 +1544,39 @@ export const UserManagement: React.FC = () => {
               ))}
             </select>
             <p className="text-[10px] text-slate-500 mt-1">
-              You can adjust the granted role (e.g. from Teacher to DOS or Head of Department).
+              You can adjust the main role (e.g. Teacher, DOS, Class Teacher).
             </p>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Additional Roles (Optional — Multi-Role Access)
+            </label>
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              {roles
+                .filter((r) => r.name !== effectiveRole)
+                .map((r) => {
+                  const checked = effectiveSecondaryRoles.includes(r.name);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() =>
+                        setEffectiveSecondaryRoles((prev) =>
+                          prev.includes(r.name) ? prev.filter((x) => x !== r.name) : [...prev, r.name]
+                        )
+                      }
+                      className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                        checked
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
+            </div>
           </div>
 
           <div>
@@ -1633,6 +1749,40 @@ export const UserManagement: React.FC = () => {
             </div>
           </div>
 
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Additional Roles (Optional — Multi-Role Access)
+            </label>
+            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              {roles
+                .filter((r) => r.name !== formData.role)
+                .map((r) => {
+                  const checked = formData.secondaryRoles.includes(r.name);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          secondaryRoles: prev.secondaryRoles.includes(r.name)
+                            ? prev.secondaryRoles.filter((x) => x !== r.name)
+                            : [...prev.secondaryRoles, r.name],
+                        }))
+                      }
+                      className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                        checked
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Telephone</label>
@@ -1726,6 +1876,40 @@ export const UserManagement: React.FC = () => {
                 <option value="Inactive">Inactive</option>
                 <option value="Suspended">Suspended</option>
               </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Additional Roles (Optional — Multi-Role Access)
+            </label>
+            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              {roles
+                .filter((r) => r.name !== formData.role)
+                .map((r) => {
+                  const checked = formData.secondaryRoles.includes(r.name);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          secondaryRoles: prev.secondaryRoles.includes(r.name)
+                            ? prev.secondaryRoles.filter((x) => x !== r.name)
+                            : [...prev.secondaryRoles, r.name],
+                        }))
+                      }
+                      className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                        checked
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
             </div>
           </div>
 
@@ -2171,6 +2355,66 @@ export const UserManagement: React.FC = () => {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* CONFIRM / REASON DIALOG MODAL */}
+      <Modal
+        isOpen={Boolean(confirmDialog)}
+        onClose={() => {
+          if (!confirmSubmitting) setConfirmDialog(null);
+        }}
+        title={confirmDialog?.title || 'Confirm Action'}
+      >
+        {confirmDialog && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (confirmDialog.requireReason && !confirmReasonInput.trim()) return;
+              setConfirmSubmitting(true);
+              try {
+                await confirmDialog.onConfirm(confirmReasonInput.trim());
+                setConfirmDialog(null);
+              } catch (err: any) {
+                setNotice({ type: 'error', text: err?.message || 'Action failed.' });
+                setConfirmDialog(null);
+              } finally {
+                setConfirmSubmitting(false);
+              }
+            }}
+            className="space-y-4 text-xs"
+          >
+            <p className="text-slate-700 dark:text-slate-300">{confirmDialog.message}</p>
+            {confirmDialog.requireReason && (
+              <textarea
+                required
+                rows={3}
+                value={confirmReasonInput}
+                onChange={(e) => setConfirmReasonInput(e.target.value)}
+                placeholder={confirmDialog.reasonPlaceholder || 'Enter reason...'}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
+              />
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                disabled={confirmSubmitting}
+                className="px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={confirmSubmitting}
+                className={`px-4 py-2 text-white font-bold rounded-lg ${
+                  confirmDialog.variant === 'danger' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-amber-600 hover:bg-amber-500'
+                }`}
+              >
+                {confirmSubmitting ? 'Processing...' : confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

@@ -24,9 +24,16 @@ import {
   updateTimetableSlot,
   deleteTimetableSlot,
 } from '../services/academicsApi';
+import { useAuth } from '../context/AuthContext';
+import { getSectorTerminology, resolveInstitutionSector, getDefaultClassesForSector } from '../services/sectorConfig';
 import type { TimetableSlot, SchoolClass, Subject, AcademicYearConfig, AcademicTermConfig } from '../types';
 
 export const TimetableEnginePage: React.FC = () => {
+  const { schoolProfile } = useAuth();
+  const sectorInfo = resolveInstitutionSector(schoolProfile);
+  const sectorTerms = getSectorTerminology(schoolProfile);
+  const defaultSectorClasses = getDefaultClassesForSector(sectorInfo.sector, sectorInfo.subType, sectorInfo.supportedSectors);
+
   const [loading, setLoading] = useState(true);
   const [slots, setSlots] = useState<TimetableSlot[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -35,8 +42,8 @@ export const TimetableEnginePage: React.FC = () => {
   const [terms, setTerms] = useState<AcademicTermConfig[]>([]);
 
   const [selectedYear, setSelectedYear] = useState('2026');
-  const [selectedTerm, setSelectedTerm] = useState('Term 1');
-  const [selectedClass, setSelectedClass] = useState('Senior 1');
+  const [selectedTerm, setSelectedTerm] = useState(sectorTerms.isHigherEd ? 'Semester 1' : 'Term 1');
+  const [selectedClass, setSelectedClass] = useState(defaultSectorClasses[0] || (sectorTerms.isHigherEd ? 'Year 1 - Semester 1' : sectorTerms.isPrimary ? 'Primary 1' : 'Senior 1'));
   const [selectedStream, setSelectedStream] = useState('North');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -46,6 +53,7 @@ export const TimetableEnginePage: React.FC = () => {
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [teacherName, setTeacherName] = useState('Mr. Okello Patrick');
   const [roomName, setRoomName] = useState('Room 101');
+  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
 
   const days: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday')[] = useMemo(
     () => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
@@ -194,11 +202,16 @@ export const TimetableEnginePage: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: string, e?: React.MouseEvent) => {
+  const handleDelete = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!window.confirm('Remove this timetable slot?')) return;
+    setConfirmDeleteSlotId(id);
+  };
+
+  const confirmDeleteSlotAction = async () => {
+    if (!confirmDeleteSlotId) return;
     try {
-      await deleteTimetableSlot(id);
+      await deleteTimetableSlot(confirmDeleteSlotId);
+      setConfirmDeleteSlotId(null);
       await loadData();
     } catch (err) {
       console.error('Error deleting timetable slot:', err);
@@ -218,11 +231,11 @@ export const TimetableEnginePage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
-            <Clock className="w-5 h-5 text-purple-400" /> Timetable Engine & Schedule Matrix
+          <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <Clock className="w-5 h-5 text-purple-500 dark:text-purple-400" /> {sectorTerms.isHigherEd ? 'Lecture & Lab Timetable Matrix' : 'Timetable Engine & Schedule Matrix'}
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Live interactive timetable builder, class allocations, teacher schedule matrix, and conflict detector.
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            Live interactive timetable builder, {sectorTerms.cohortSingular.toLowerCase()} allocations, {sectorTerms.educatorSingular.toLowerCase()} schedule matrix, and conflict detector.
           </p>
         </div>
 
@@ -276,14 +289,14 @@ export const TimetableEnginePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Academic Term Selector */}
+          {/* Academic Term / Semester Selector */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-              Academic Term
+              {sectorTerms.isHigherEd ? `Academic ${sectorTerms.periodSingular}` : 'Academic Term'}
             </label>
             <div className="relative">
               <select
-                aria-label="Select Academic Term"
+                aria-label={sectorTerms.isHigherEd ? `Select Academic ${sectorTerms.periodSingular}` : 'Select Academic Term'}
                 value={selectedTerm}
                 onChange={(e) => setSelectedTerm(e.target.value)}
                 className="w-full min-h-[48px] appearance-none rounded-xl px-3.5 py-3 pr-10 text-xs font-bold bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 cursor-pointer transition-all"
@@ -294,6 +307,12 @@ export const TimetableEnginePage: React.FC = () => {
                       {t.termName} {t.isCurrent ? '(Active)' : ''}
                     </option>
                   ))
+                ) : sectorTerms.isHigherEd ? (
+                  <>
+                    <option value="Semester 1" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Semester 1 (Active)</option>
+                    <option value="Semester 2" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Semester 2</option>
+                    <option value="Recess / Summer" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Recess / Summer</option>
+                  </>
                 ) : (
                   <>
                     <option value="Term 1" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">Term 1 (Active)</option>
@@ -308,23 +327,31 @@ export const TimetableEnginePage: React.FC = () => {
             </div>
           </div>
 
-          {/* School Class Selector */}
+          {/* School Class / Cohort Selector */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-              Select Class
+              {sectorTerms.isHigherEd ? `Select ${sectorTerms.cohortSingular}` : 'Select Class'}
             </label>
             <div className="relative">
               <select
-                aria-label="Select Class"
+                aria-label={sectorTerms.isHigherEd ? `Select ${sectorTerms.cohortSingular}` : 'Select Class'}
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="w-full min-h-[48px] appearance-none rounded-xl px-3.5 py-3 pr-10 text-xs font-bold bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 cursor-pointer transition-all"
               >
-                {classes.map((c) => (
-                  <option key={c.id} value={c.className} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                    {c.className} ({c.classCode})
-                  </option>
-                ))}
+                {classes.length > 0 ? (
+                  classes.map((c) => (
+                    <option key={c.id} value={c.className} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                      {c.className} ({c.classCode})
+                    </option>
+                  ))
+                ) : (
+                  defaultSectorClasses.map((clsName) => (
+                    <option key={clsName} value={clsName} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                      {clsName}
+                    </option>
+                  ))
+                )}
               </select>
               <div className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none text-slate-600 dark:text-slate-300">
                 <ChevronDown className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
@@ -599,6 +626,34 @@ export const TimetableEnginePage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Slot Modal */}
+      {confirmDeleteSlotId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-white">Remove Timetable Slot?</h3>
+            <p className="text-xs text-slate-300">
+              Are you sure you want to remove this lesson from the timetable?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteSlotId(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSlotAction}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              >
+                Remove Slot
+              </button>
+            </div>
           </div>
         </div>
       )}

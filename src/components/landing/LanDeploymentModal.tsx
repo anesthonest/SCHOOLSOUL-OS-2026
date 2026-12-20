@@ -149,7 +149,7 @@ export const LanDeploymentModal: React.FC<LanDeploymentModalProps> = ({ isOpen, 
           <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
           <div className="text-xs text-blue-950 dark:text-blue-200">
             <span className="font-bold block">Need deployment assistance?</span>
-            VINEXSAH TECHNOLOGIES provides pre-configured school server hardware, on-site installation, and staff training across East Africa. Contact our technical team for institutional setups.
+            SchoolSoul OS Engineering provides pre-configured school server hardware, on-site installation, and staff training across East Africa. Contact our technical team for institutional setups.
           </div>
         </div>
 

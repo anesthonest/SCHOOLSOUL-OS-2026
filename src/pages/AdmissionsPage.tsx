@@ -25,19 +25,45 @@ import {
   updateAdmissionStatus,
   enrollAdmissionApplicant,
 } from '../services/studentApi';
-import type { AdmissionApplication, AdmissionStatus, ResidenceType } from '../types';
+import { getSchoolClasses } from '../services/academicsApi';
+import { fetchProgrammes, fetchCampuses, fetchFaculties } from '../services/higherEdApi';
+import {
+  getSectorTerminology,
+  getDefaultClassesForSector,
+  resolveInstitutionSector,
+} from '../services/sectorConfig';
+import type {
+  AdmissionApplication,
+  AdmissionStatus,
+  ResidenceType,
+  SchoolClass,
+  AcademicProgramme,
+  Campus,
+  Faculty,
+} from '../types';
 
 interface AdmissionsPageProps {
   onNavigateToStudent?: (studentId: string) => void;
 }
 
 export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStudent }) => {
-  const { user, hasPermission } = useAuth();
+  const { user, schoolProfile, hasPermission } = useAuth();
+  const terms = getSectorTerminology(schoolProfile);
+  const { sector, subType, supportedSectors } = resolveInstitutionSector(schoolProfile);
+  const defaultSectorGrades = getDefaultClassesForSector(sector, subType, supportedSectors);
+  const defaultAppliedGrade = defaultSectorGrades[0] || (terms.isHigherEd ? 'Year 1 - Semester 1' : terms.isPrimary ? 'Primary 1' : 'Senior 1');
+
   const [admissions, setAdmissions] = useState<AdmissionApplication[]>([]);
+  const [schoolClasses, setSchoolClasses] = useState<SchoolClass[]>([]);
+  const [programmes, setProgrammes] = useState<AcademicProgramme[]>([]);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
+  const [faculties, setFaculties] = useState<Faculty[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [gradeFilter, setGradeFilter] = useState('All');
+  const [intakeFilter, setIntakeFilter] = useState('All');
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Modal States
   const [showNewAppModal, setShowNewAppModal] = useState(false);
@@ -49,44 +75,75 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
     applicantFirstName: '',
     applicantMiddleName: '',
     applicantLastName: '',
-    dateOfBirth: '2014-01-01',
+    dateOfBirth: terms.isHigherEd ? '2004-01-01' : terms.isPrimary ? '2018-01-01' : '2012-01-01',
     gender: 'Male' as 'Male' | 'Female' | 'Other',
-    appliedGrade: 'Primary 1',
+    appliedGrade: defaultAppliedGrade,
     residenceType: 'Day' as ResidenceType,
     previousSchoolName: '',
     previousGrade: '',
     previousAggregate: '',
     guardianName: '',
     guardianPhone: '',
-    guardianRelationship: 'Parent',
+    guardianRelationship: terms.isHigherEd ? 'Sponsor' : 'Parent',
     guardianEmail: '',
     guardianAddress: '',
     medicalNotes: '',
     specialNeeds: '',
+    programmeId: '',
+    programmeName: '',
+    facultyName: '',
+    campusName: '',
+    studyMode: 'Full-Time' as 'Full-Time' | 'Part-Time' | 'Weekend' | 'Distance / Online',
+    academicIntake: terms.isHigherEd ? 'September' : '',
+    entryQualification: '',
+    status: 'Submitted' as AdmissionStatus,
   });
 
   // Enroll Form State
   const [enrollGrade, setEnrollGrade] = useState('');
   const [enrollStream, setEnrollStream] = useState('A');
-  const [enrollHouse, setEnrollHouse] = useState('Nyerere House');
+  const [enrollHouse, setEnrollHouse] = useState('Main Hall');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const showBanner = (type: 'success' | 'error', text: string) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 4500);
+  };
+
   useEffect(() => {
     loadAdmissions();
-  }, [activeTab, gradeFilter]);
+  }, [activeTab, gradeFilter, intakeFilter, sector]);
 
   const loadAdmissions = async () => {
     setLoading(true);
     try {
-      const data = await fetchAllAdmissions(activeTab, gradeFilter);
+      const [data, clsList, progList, campList, facList] = await Promise.all([
+        fetchAllAdmissions(activeTab, gradeFilter, intakeFilter),
+        getSchoolClasses().catch(() => [] as SchoolClass[]),
+        terms.isHigherEd ? fetchProgrammes().catch(() => [] as AcademicProgramme[]) : Promise.resolve([] as AcademicProgramme[]),
+        terms.isHigherEd ? fetchCampuses().catch(() => [] as Campus[]) : Promise.resolve([] as Campus[]),
+        terms.isHigherEd ? fetchFaculties().catch(() => [] as Faculty[]) : Promise.resolve([] as Faculty[]),
+      ]);
       setAdmissions(data);
+      setSchoolClasses(clsList);
+      setProgrammes(progList);
+      setCampuses(campList);
+      setFaculties(facList);
     } catch (err) {
       console.error('Failed to load admissions:', err);
     } finally {
       setLoading(false);
     }
   };
+
+  const gradeOptions = Array.from(
+    new Set([
+      ...schoolClasses.map((c) => c.className).filter(Boolean),
+      ...defaultSectorGrades,
+      ...admissions.map((a) => a.appliedGrade).filter(Boolean),
+    ])
+  );
 
   const filteredAdmissions = admissions.filter((a) => {
     if (!searchQuery.trim()) return true;
@@ -129,26 +186,42 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
 
     setSubmitting(true);
     try {
-      await createAdmissionApplication(formData, user?.id, user?.fullName);
+      await createAdmissionApplication(
+        {
+          ...formData,
+          educationSector: sector,
+          stage: formData.status === 'Enquiry' ? 'Enquiry' : 'Application',
+        },
+        user?.id,
+        user?.fullName
+      );
       setShowNewAppModal(false);
       setFormData({
         applicantFirstName: '',
         applicantMiddleName: '',
         applicantLastName: '',
-        dateOfBirth: '2014-01-01',
+        dateOfBirth: terms.isHigherEd ? '2004-01-01' : terms.isPrimary ? '2018-01-01' : '2012-01-01',
         gender: 'Male',
-        appliedGrade: 'Primary 1',
+        appliedGrade: defaultAppliedGrade,
         residenceType: 'Day',
         previousSchoolName: '',
         previousGrade: '',
         previousAggregate: '',
         guardianName: '',
         guardianPhone: '',
-        guardianRelationship: 'Parent',
+        guardianRelationship: terms.isHigherEd ? 'Sponsor' : 'Parent',
         guardianEmail: '',
         guardianAddress: '',
         medicalNotes: '',
         specialNeeds: '',
+        programmeId: '',
+        programmeName: '',
+        facultyName: '',
+        campusName: '',
+        studyMode: 'Full-Time',
+        academicIntake: terms.isHigherEd ? 'September' : '',
+        entryQualification: '',
+        status: 'Submitted',
       });
       loadAdmissions();
     } catch (err: any) {
@@ -164,9 +237,10 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
       if (selectedApp?.id === id) {
         setSelectedApp({ ...selectedApp, status: newStatus });
       }
+      showBanner('success', `Application status updated to ${newStatus}.`);
       loadAdmissions();
-    } catch (err) {
-      alert('Failed to update status');
+    } catch (err: any) {
+      showBanner('error', err?.message || 'Failed to update application status.');
     }
   };
 
@@ -182,16 +256,26 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
         enrollStream,
         enrollHouse,
         user?.id,
-        user?.fullName
+        user?.fullName,
+        terms.isHigherEd
+          ? {
+              programmeId: selectedApp.programmeId,
+              programmeName: selectedApp.programmeName,
+              facultyName: selectedApp.facultyName,
+              campusName: selectedApp.campusName,
+              studyMode: selectedApp.studyMode,
+            }
+          : undefined
       );
       setShowEnrollModal(false);
       setSelectedApp(null);
+      showBanner('success', `${terms.learnerSingular} ${terms.isHigherEd ? 'matriculated' : 'enrolled'} with number ${result.student?.admissionNumber || ''}.`);
       loadAdmissions();
       if (onNavigateToStudent && result.student?.id) {
         onNavigateToStudent(result.student.id);
       }
-    } catch (err) {
-      alert('Failed to enroll student');
+    } catch (err: any) {
+      showBanner('error', err?.message || 'Failed to enroll applicant.');
     } finally {
       setSubmitting(false);
     }
@@ -199,9 +283,13 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
 
   // Metrics
   const totalApps = admissions.length;
-  const pendingCount = admissions.filter((a) => a.status === 'Submitted' || a.status === 'Under Review').length;
-  const approvedCount = admissions.filter((a) => a.status === 'Approved').length;
-  const enrolledCount = admissions.filter((a) => a.status === 'Enrolled').length;
+  const pendingCount = admissions.filter((a) => ['Enquiry', 'Submitted', 'Under Review', 'Offer Issued', 'Accepted'].includes(a.status)).length;
+  const approvedCount = admissions.filter((a) => ['Approved', 'Offer Issued', 'Accepted'].includes(a.status)).length;
+  const enrolledCount = admissions.filter((a) => a.status === 'Enrolled' || a.status === 'Matriculated').length;
+
+  const statusTabs = terms.isHigherEd
+    ? ['All', 'Enquiry', 'Submitted', 'Under Review', 'Offer Issued', 'Accepted', 'Matriculated', 'Waitlisted', 'Rejected']
+    : ['All', 'Submitted', 'Under Review', 'Approved', 'Enrolled', 'Waitlisted', 'Rejected'];
 
   return (
     <div className="space-y-6">
@@ -209,13 +297,17 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-1">
-            <Sparkles className="w-4 h-4" /> Vision 2 Engine
+            <Sparkles className="w-4 h-4" /> {terms.admissionsTitle}
           </div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
-            Admissions Engine & Application Workflow
+            {terms.admissionsTitle}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Offline-first school admission pipeline, applicant evaluation & one-click enrolment.
+            {terms.isHigherEd
+              ? 'Manage prospect enquiries, programme applications, conditional/unconditional offers, acceptance, and student matriculation.'
+              : terms.isPrimary
+              ? 'Review nursery and primary pupil intake applications and complete enrolment.'
+              : 'Review new student applications, verify details, and enroll admitted learners.'}
           </p>
         </div>
 
@@ -233,11 +325,24 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
               onClick={() => setShowNewAppModal(true)}
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-md shadow-blue-600/20 flex items-center gap-2"
             >
-              <Plus className="w-4 h-4" /> New Admission Application
+              <Plus className="w-4 h-4" /> {terms.isHigherEd ? 'New Enquiry / Application' : 'New Admission Application'}
             </button>
           )}
         </div>
       </div>
+
+      {notice && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+            notice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {notice.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+          <span>{notice.text}</span>
+        </div>
+      )}
 
       {/* Metrics Banner */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -284,7 +389,7 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-50/50 dark:bg-slate-900/50">
           {/* Status Tabs */}
           <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
-            {['All', 'Submitted', 'Under Review', 'Approved', 'Enrolled', 'Waitlisted', 'Rejected'].map((status) => (
+            {statusTabs.map((status) => (
               <button
                 key={status}
                 onClick={() => setActiveTab(status)}
@@ -304,7 +409,7 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
             <div className="relative flex-1 md:w-64">
               <input
                 type="text"
-                placeholder="Search applicant or guardian..."
+                placeholder={`Search applicant or ${terms.guardianLabel.toLowerCase()}...`}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
@@ -317,14 +422,26 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
               onChange={(e) => setGradeFilter(e.target.value)}
               className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
             >
-              <option value="All">All Grades</option>
-              <option value="Primary 1">Primary 1</option>
-              <option value="Primary 5">Primary 5</option>
-              <option value="Primary 6">Primary 6</option>
-              <option value="Primary 7">Primary 7</option>
-              <option value="Senior 1">Senior 1</option>
-              <option value="Senior 4">Senior 4</option>
+              <option value="All">All {terms.cohortPlural}</option>
+              {gradeOptions.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
             </select>
+
+            {terms.isHigherEd && (
+              <select
+                aria-label="Academic Intake Filter"
+                value={intakeFilter}
+                onChange={(e) => setIntakeFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              >
+                <option value="All">All Intakes</option>
+                <option value="January">January Intake</option>
+                <option value="May">May Intake</option>
+                <option value="September">September Intake</option>
+                <option value="Custom">Modular / Custom Intake</option>
+              </select>
+            )}
           </div>
         </div>
 
@@ -335,9 +452,9 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
               <tr>
                 <th className="p-3.5 pl-4">Application No</th>
                 <th className="p-3.5">Applicant Name</th>
-                <th className="p-3.5">Applied Grade</th>
-                <th className="p-3.5">Residence</th>
-                <th className="p-3.5">Guardian Contact</th>
+                <th className="p-3.5">{terms.isHigherEd ? 'Programme / Level' : `Applied ${terms.cohortSingular}`}</th>
+                <th className="p-3.5">{terms.isHigherEd ? 'Study Mode' : 'Residence'}</th>
+                <th className="p-3.5">{terms.guardianLabel}</th>
                 <th className="p-3.5">Status</th>
                 <th className="p-3.5 text-right pr-4">Actions</th>
               </tr>
@@ -404,7 +521,16 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                         </span>
                       </td>
                       <td className="p-3.5 font-medium text-slate-700 dark:text-slate-300">
-                        {app.appliedGrade}
+                        {terms.isHigherEd && app.programmeName ? (
+                          <div>
+                            <div className="font-bold text-slate-900 dark:text-white">{app.programmeName}</div>
+                            <div className="text-[10px] text-slate-400">
+                              {app.appliedGrade}{app.academicIntake ? ` • ${app.academicIntake} Intake` : ''}{app.campusName ? ` • ${app.campusName}` : ''}
+                            </div>
+                          </div>
+                        ) : (
+                          app.appliedGrade
+                        )}
                       </td>
                       <td className="p-3.5">
                         <span
@@ -414,7 +540,7 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                               : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                           }`}
                         >
-                          {app.residenceType}
+                          {terms.isHigherEd ? (app.studyMode || app.residenceType) : app.residenceType}
                         </span>
                       </td>
                       <td className="p-3.5 text-slate-600 dark:text-slate-300">
@@ -471,8 +597,24 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                   <span className="font-bold text-slate-900 dark:text-white text-sm">{selectedApp.status}</span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {selectedApp.status !== 'Approved' && selectedApp.status !== 'Enrolled' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {terms.isHigherEd && ['Enquiry', 'Submitted', 'Under Review'].includes(selectedApp.status) && (
+                    <button
+                      onClick={() => handleStatusChange(selectedApp.id, 'Offer Issued')}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs transition"
+                    >
+                      Issue Admission Offer
+                    </button>
+                  )}
+                  {terms.isHigherEd && selectedApp.status === 'Offer Issued' && (
+                    <button
+                      onClick={() => handleStatusChange(selectedApp.id, 'Accepted')}
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition"
+                    >
+                      Mark Offer Accepted
+                    </button>
+                  )}
+                  {!terms.isHigherEd && selectedApp.status !== 'Approved' && selectedApp.status !== 'Enrolled' && (
                     <button
                       onClick={() => handleStatusChange(selectedApp.id, 'Approved')}
                       className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition"
@@ -480,7 +622,7 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                       Approve Application
                     </button>
                   )}
-                  {selectedApp.status === 'Approved' && (
+                  {(selectedApp.status === 'Approved' || selectedApp.status === 'Accepted' || (terms.isHigherEd && selectedApp.status === 'Offer Issued')) && (
                     <button
                       onClick={() => {
                         setEnrollGrade(selectedApp.appliedGrade);
@@ -488,10 +630,10 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                       }}
                       className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-lg text-xs transition flex items-center gap-1.5 shadow-md shadow-purple-600/20"
                     >
-                      <GraduationCap className="w-4 h-4" /> Enroll & Create Student Passport
+                      <GraduationCap className="w-4 h-4" /> {terms.isHigherEd ? 'Matriculate & Issue Student ID' : `Enroll & Create ${terms.learnerSingular} Passport`}
                     </button>
                   )}
-                  {selectedApp.status === 'Enrolled' && selectedApp.createdStudentId && (
+                  {(selectedApp.status === 'Enrolled' || selectedApp.status === 'Matriculated') && selectedApp.createdStudentId && (
                     <button
                       onClick={() => {
                         if (onNavigateToStudent && selectedApp.createdStudentId) {
@@ -500,7 +642,7 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                       }}
                       className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs transition"
                     >
-                      View Student Passport
+                      View {terms.learnerSingular} Passport
                     </button>
                   )}
                 </div>
@@ -646,21 +788,106 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Applied Grade</label>
+                  <label className="block font-semibold mb-1">{terms.isHigherEd ? 'Intake Level / Semester' : `Applied ${terms.cohortSingular}`}</label>
                   <select
                     value={formData.appliedGrade}
                     onChange={(e) => setFormData({ ...formData, appliedGrade: e.target.value })}
                     className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                   >
-                    <option value="Primary 1">Primary 1</option>
-                    <option value="Primary 5">Primary 5</option>
-                    <option value="Primary 6">Primary 6</option>
-                    <option value="Primary 7">Primary 7</option>
-                    <option value="Senior 1">Senior 1</option>
-                    <option value="Senior 4">Senior 4</option>
+                    {gradeOptions.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
                   </select>
                 </div>
               </div>
+
+              {terms.isHigherEd && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50">
+                  <div>
+                    <label className="block font-semibold mb-1">Academic Programme</label>
+                    <select
+                      value={formData.programmeId}
+                      onChange={(e) => {
+                        const prog = programmes.find((p) => p.id === e.target.value);
+                        const fac = faculties.find((f) => f.id === prog?.facultyId);
+                        setFormData({
+                          ...formData,
+                          programmeId: e.target.value,
+                          programmeName: prog?.programmeName || '',
+                          facultyName: fac?.name || prog?.facultyName || '',
+                        });
+                      }}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                    >
+                      <option value="">Select Programme...</option>
+                      {programmes.map((p) => (
+                        <option key={p.id} value={p.id}>{p.programmeCode} — {p.programmeName}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Campus &amp; Study Mode</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={formData.campusName}
+                        onChange={(e) => setFormData({ ...formData, campusName: e.target.value })}
+                        className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                      >
+                        <option value="">Main Campus</option>
+                        {campuses.map((c) => (
+                          <option key={c.id} value={c.name}>{c.name}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={formData.studyMode}
+                        onChange={(e) => setFormData({ ...formData, studyMode: e.target.value as any })}
+                        className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                      >
+                        <option value="Full-Time">Full-Time</option>
+                        <option value="Part-Time">Part-Time</option>
+                        <option value="Weekend">Weekend</option>
+                        <option value="Distance / Online">Distance / Online</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Academic Intake &amp; Stage</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={formData.academicIntake}
+                        onChange={(e) => setFormData({ ...formData, academicIntake: e.target.value })}
+                        className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                      >
+                        <option value="January">January Intake</option>
+                        <option value="May">May Intake</option>
+                        <option value="September">September Intake</option>
+                        <option value="Custom">Custom Cohort</option>
+                      </select>
+                      <select
+                        value={formData.status}
+                        onChange={(e) => setFormData({ ...formData, status: e.target.value as AdmissionStatus })}
+                        className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                      >
+                        <option value="Enquiry">Prospect Enquiry</option>
+                        <option value="Submitted">Submitted Application</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold mb-1">Entry Qualification</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. UACE 16 pts / Diploma / TVET Cert"
+                      value={formData.entryQualification}
+                      onChange={(e) => setFormData({ ...formData, entryQualification: e.target.value })}
+                      className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -670,12 +897,12 @@ export const AdmissionsPage: React.FC<AdmissionsPageProps> = ({ onNavigateToStud
                     onChange={(e) => setFormData({ ...formData, residenceType: e.target.value as ResidenceType })}
                     className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                   >
-                    <option value="Day">Day Student</option>
-                    <option value="Boarding">Boarding Student</option>
+                    <option value="Day">{terms.isHigherEd ? 'Non-Resident' : `Day ${terms.learnerSingular}`}</option>
+                    <option value="Boarding">{terms.isHigherEd ? 'University Hostel / Resident' : `Boarding ${terms.learnerSingular}`}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Previous School Name</label>
+                  <label className="block font-semibold mb-1">Previous Institution / School</label>
                   <input
                     type="text"
                     value={formData.previousSchoolName}

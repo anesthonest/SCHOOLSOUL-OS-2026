@@ -7,15 +7,31 @@ const router = Router();
 // GET settings (Protected)
 router.get('/', requireAuth, (req, res) => {
   const db = readServerDB();
-  res.json({ settings: db.settings });
+  const s = db.settings || {};
+  res.json({
+    settings: {
+      enableALevelCombinations: s.enableALevelCombinations !== false,
+      multiSessionAttendanceEnabled: s.multiSessionAttendanceEnabled !== false,
+      enableLessonAttendance: Boolean(s.enableLessonAttendance),
+      enableLibrary: s.enableLibrary !== false,
+      enableClinic: s.enableClinic !== false,
+      enableTransport: s.enableTransport !== false,
+      enableMarket: s.enableMarket !== false,
+      enableAccommodation: s.enableAccommodation !== false,
+      enableResearch: s.enableResearch !== false,
+      enableInternships: s.enableInternships !== false,
+      enableTvetWorkshops: s.enableTvetWorkshops !== false,
+      ...s,
+    },
+  });
 });
 
 // PUT update settings (Protected - Admin & School Owner & Headteacher)
-router.put('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.put('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar'), (req, res) => {
   try {
     const db = readServerDB();
     const newSettings = {
-      ...db.settings,
+      ...(db.settings || {}),
       ...req.body,
     };
 

@@ -16,6 +16,7 @@ import type {
   RecognitionAward,
   PublicAnalyticsData,
 } from '../types';
+import { getMarketPlaceholderDataUri } from '../utils/placeholderMedia';
 
 class V9PublicEngagementApi {
   private voiceItems: StudentVoiceItem[] = [
@@ -276,13 +277,13 @@ class V9PublicEngagementApi {
       category: 'Sports & Games',
       eventDate: '2026-06-18',
       photoCount: 24,
-      coverImage: 'https://images.unsplash.com/photo-1526676037777-05a232554f77?auto=format&fit=crop&q=80&w=800',
+      coverImage: getMarketPlaceholderDataUri('Inter-House Sports Day 2026', 'School Canteen & Snacks'),
       privacyLevel: 'Public',
       photos: [
         {
           id: 'pic-101',
           caption: '100m Athletics Final Sprint',
-          imageUrl: 'https://images.unsplash.com/photo-1526676037777-05a232554f77?auto=format&fit=crop&q=80&w=800',
+          imageUrl: getMarketPlaceholderDataUri('100m Athletics Final Sprint', 'School Canteen & Snacks'),
           consentVerified: true,
         },
       ],
@@ -293,13 +294,13 @@ class V9PublicEngagementApi {
       category: 'Science Fair',
       eventDate: '2026-05-28',
       photoCount: 18,
-      coverImage: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&q=80&w=800',
+      coverImage: getMarketPlaceholderDataUri('STEM & Robotics Exhibition', 'Tech Projects'),
       privacyLevel: 'Public',
       photos: [
         {
           id: 'pic-102',
           caption: 'Students demonstrating IoT water sensor',
-          imageUrl: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&q=80&w=800',
+          imageUrl: getMarketPlaceholderDataUri('IoT Water Sensor Demo', 'Innovation Product'),
           consentVerified: true,
         },
       ],

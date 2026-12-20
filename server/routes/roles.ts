@@ -1,86 +1,186 @@
 import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
-import { requireAuth, requireRoles } from '../middleware/authMiddleware';
+import {
+  requireAuth,
+  requireRoles,
+  resolveTenantSchoolId,
+  normalizeServerRoleName,
+  type AuthenticatedRequest,
+} from '../middleware/authMiddleware';
 
 const router = Router();
 
-// GET all roles (Protected)
-router.get('/', requireAuth, (req, res) => {
+export const V7_PERMISSION_MODULES = [
+  'School Profile',
+  'User Management',
+  'Roles & Permissions',
+  'Dashboard',
+  'Student Passport',
+  'Admissions Engine',
+  'Academic Structure',
+  'Subject Management',
+  'A-Level Combinations',
+  'Timetable Engine',
+  'Assessment Engine',
+  'Mark Sheets & Results',
+  'Report Card Engine',
+  'Attendance Engine',
+  'Fee Structure',
+  'Fee Accounts',
+  'Payment Engine',
+  'Receipt Engine',
+  'Scholarships & Discounts',
+  'Budget Management',
+  'Income & Expenditure',
+  'Financial Reporting',
+  'Report Designer',
+  'Staff HR Management',
+  'School Regulations',
+  'Academic Calendar',
+  'Notifications',
+  'Audit System',
+  'Backup & Restore',
+  'System Health',
+  'School Settings',
+];
+
+export const V7_PERMISSION_ACTIONS = [
+  'View',
+  'Create',
+  'Edit',
+  'Delete',
+  'Approve',
+  'Export',
+  'Manage Users',
+  'Manage Settings',
+  'Manage School',
+  'View Reports',
+];
+
+// GET matrix metadata (modules & actions)
+router.get('/matrix-metadata', requireAuth, (_req, res) => {
+  res.json({ modules: V7_PERMISSION_MODULES, actions: V7_PERMISSION_ACTIONS });
+});
+
+// GET all roles (Tenant-aware: built-in roles + current school's custom roles)
+router.get('/', requireAuth, (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
-  res.json({ roles: db.roles });
+  const schoolId = resolveTenantSchoolId(req, db);
+  const roles = (db.roles || []).filter(
+    (r: any) => r.isBuiltIn || !r.schoolId || r.schoolId === schoolId
+  );
+  res.json({ roles });
 });
 
-// POST create custom role (Admin Protected)
-router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
-  try {
-    const { name, description, permissions, creatorUserId, creatorUsername } = req.body;
-    if (!name) {
-      return res.status(400).json({ error: 'Role name is required.' });
+// POST create custom role (Admin / Headteacher / School Owner Protected)
+router.post(
+  '/',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const { name, description, permissions } = req.body;
+      if (!name || !String(name).trim()) {
+        return res.status(400).json({ error: 'Role name is required.' });
+      }
+
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const cleanName = String(name).trim();
+
+      const duplicate = (db.roles || []).find(
+        (r: any) =>
+          (r.isBuiltIn || r.schoolId === schoolId) &&
+          String(r.name).toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return res.status(400).json({ error: `Role "${cleanName}" already exists.` });
+      }
+
+      const newRole = {
+        id: 'role-' + Date.now(),
+        schoolId,
+        name: cleanName,
+        description: description ? String(description).trim() : '',
+        isBuiltIn: false,
+        permissions: Array.isArray(permissions) ? permissions : [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      db.roles.push(newRole);
+
+      db.auditLogs.unshift({
+        id: 'audit-' + Date.now(),
+        timestamp: new Date().toISOString(),
+        schoolId,
+        userId: req.user?.id || 'admin',
+        username: req.user?.username || 'Admin',
+        userRole: req.user?.role || 'Administrator',
+        action: 'ROLE_CREATE',
+        details: `Created new custom role: ${cleanName}`,
+      });
+
+      writeServerDB(db);
+      res.status(201).json({ success: true, role: newRole });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
-
-    const db = readServerDB();
-
-    const newRole = {
-      id: 'role-' + Date.now(),
-      name: String(name).trim(),
-      description: description || '',
-      isBuiltIn: false,
-      permissions: permissions || [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    db.roles.push(newRole);
-
-    db.auditLogs.unshift({
-      id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: creatorUserId || (req as any).user?.id || 'admin',
-      username: creatorUsername || (req as any).user?.username || 'Admin',
-      userRole: (req as any).user?.role || 'Administrator',
-      action: 'ROLE_CREATE',
-      details: `Created new custom role: ${name}`,
-    });
-
-    writeServerDB(db);
-    res.json({ success: true, role: newRole });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
   }
-});
+);
 
-// PUT update role permissions (Admin Protected)
-router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
-  try {
-    const { id } = req.params;
-    const { permissions, description, editorUserId, editorUsername } = req.body;
-    const db = readServerDB();
+// PUT update role permissions (Admin / Headteacher / School Owner Protected)
+router.put(
+  '/:id',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { permissions, description } = req.body;
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
 
-    const roleIndex = db.roles.findIndex((r) => r.id === id);
-    if (roleIndex === -1) return res.status(404).json({ error: 'Role not found' });
+      const roleIndex = db.roles.findIndex((r: any) => r.id === id);
+      if (roleIndex === -1) return res.status(404).json({ error: 'Role not found' });
 
-    db.roles[roleIndex] = {
-      ...db.roles[roleIndex],
-      permissions: permissions || db.roles[roleIndex].permissions,
-      description: description !== undefined ? description : db.roles[roleIndex].description,
-      updatedAt: new Date().toISOString(),
-    };
+      const targetRole = db.roles[roleIndex];
+      if (!targetRole.isBuiltIn && targetRole.schoolId && targetRole.schoolId !== schoolId) {
+        return res.status(403).json({ error: 'Cross-school protection: cannot modify role from another school.' });
+      }
 
-    db.auditLogs.unshift({
-      id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: editorUserId || (req as any).user?.id || 'admin',
-      username: editorUsername || (req as any).user?.username || 'Admin',
-      userRole: (req as any).user?.role || 'Administrator',
-      action: 'ROLE_UPDATE',
-      details: `Updated permissions for role: ${db.roles[roleIndex].name}`,
-    });
+      // Guard: prevent non-School-Owner from stripping Headteacher/School Owner executive authority
+      if (
+        normalizeServerRoleName(targetRole.name) === 'school owner' &&
+        normalizeServerRoleName(req.user?.role || '') !== 'school owner'
+      ) {
+        return res.status(403).json({ error: 'Only a School Owner can modify School Owner permissions.' });
+      }
 
-    writeServerDB(db);
-    res.json({ success: true, role: db.roles[roleIndex] });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+      db.roles[roleIndex] = {
+        ...targetRole,
+        permissions: Array.isArray(permissions) ? permissions : targetRole.permissions,
+        description: description !== undefined ? String(description).trim() : targetRole.description,
+        updatedAt: new Date().toISOString(),
+      };
+
+      db.auditLogs.unshift({
+        id: 'audit-' + Date.now(),
+        timestamp: new Date().toISOString(),
+        schoolId,
+        userId: req.user?.id || 'admin',
+        username: req.user?.username || 'Admin',
+        userRole: req.user?.role || 'Administrator',
+        action: 'ROLE_UPDATE',
+        details: `Updated permissions for role: ${db.roles[roleIndex].name}`,
+      });
+
+      writeServerDB(db);
+      res.json({ success: true, role: db.roles[roleIndex] });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
   }
-});
+);
 
 export default router;

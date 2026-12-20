@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { v7Api } from '../services/v7Api';
 import type { SchoolAsset } from '../types';
+import { V15AssetEnterprisePanel } from '../components/v15/V15AssetsAndInventoryPanels';
 
 export const AssetManagementPage: React.FC = () => {
   const [assets, setAssets] = useState<SchoolAsset[]>([]);
@@ -99,6 +100,8 @@ export const AssetManagementPage: React.FC = () => {
           <span>Register New Asset</span>
         </button>
       </div>
+
+      <V15AssetEnterprisePanel />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -1,4 +1,5 @@
-import type { User, RoleType, ModuleName, PermissionAction, Student, StudentFeeAccount, ReportCard } from '../types';
+import type { User, RoleType, ModuleName, PermissionAction, Student, StudentFeeAccount, ReportCard, SchoolProfile } from '../types';
+import { resolveInstitutionSector } from '../services/sectorConfig';
 
 /**
  * ============================================================================
@@ -57,11 +58,11 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
   // Core Operational Dashboards
   'dashboard': {
     viewId: 'dashboard',
-    title: 'Central Dashboard',
+    title: 'Home Workspace',
     module: 'Dashboard',
     allowedRoles: ['*'],
     requiredAction: 'View',
-    description: 'Central operations dashboard adaptive to active user role',
+    description: 'Main workspace tailored to your school role',
   },
   // Opportunity, Achievement, Skills & Innovation Engine Matrix
   'opportunity-hub': {
@@ -203,7 +204,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
   'v25-learnguard': {
     viewId: 'v25-learnguard',
     title: 'SchoolSoul LearnGuard',
-    module: 'School Settings',
+    module: 'Dashboard',
     allowedRoles: ['*'],
     requiredAction: 'View',
     description: 'Controlled digital phone learning ecosystem and safe student resource space',
@@ -286,7 +287,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     module: 'School Settings',
     allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'School Owner'],
     requiredAction: 'View',
-    description: 'Cryptographic offline license activation keys',
+    description: 'Offline license activation keys',
   },
   'v14-communication-suite': {
     viewId: 'v14-communication-suite',
@@ -300,7 +301,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'v13-connect',
     title: 'SchoolSoul Connect (LAN Sync)',
     module: 'Dashboard',
-    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Local Area Network peer discovery and multi-device sync',
   },
@@ -601,16 +602,16 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
   'staff-hr': {
     viewId: 'staff-hr',
     title: 'Staff HR Directory',
-    module: 'User Management',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'School Owner'],
+    module: 'Staff HR Management',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'School Owner', 'Academic Administrator', 'Academic Registrar', 'Dean', 'Faculty Administrator'],
     requiredAction: 'View',
-    description: 'Staff employment profiles, qualifications, and contracts',
+    description: 'Staff employment profiles, responsibilities, qualifications, and contracts',
   },
   'staff-leave': {
     viewId: 'staff-leave',
     title: 'Staff Leave Management',
     module: 'Staff Leave Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'Bursar', 'Librarian', 'School Nurse'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Bursar', 'Accountant', 'Librarian', 'School Nurse', 'Other Staff', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Research Supervisor', 'Student Affairs Officer', 'Admissions Officer', 'Library Staff'],
     requiredAction: 'View',
     description: 'Staff leave applications, approvals, and absence calendar',
   },
@@ -648,11 +649,19 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
   },
   'policy-centre': {
     viewId: 'policy-centre',
-    title: 'Policy Document Centre',
-    module: 'School Settings',
+    title: 'SchoolSoul Rules',
+    module: 'School Regulations',
     allowedRoles: ['*'],
     requiredAction: 'View',
-    description: 'Institutional policies, governance documents, and compliance forms',
+    description: 'Published SchoolSoul Rules, institutional policies, and academic regulations',
+  },
+  'school-regulations': {
+    viewId: 'school-regulations',
+    title: 'SchoolSoul Rules',
+    module: 'School Regulations',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Published SchoolSoul Rules, institutional policies, and academic regulations',
   },
   'school-administration': {
     viewId: 'school-administration',
@@ -806,25 +815,25 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'academics-hub',
     title: 'Academics Operations Hub',
     module: 'Academic Structure',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Research Supervisor'],
     requiredAction: 'View',
     description: 'Curriculum structure, teaching schedules, and gradebook hub',
   },
   'academic-structure': {
     viewId: 'academic-structure',
-    title: 'Classes & Academic Structure',
+    title: 'Classes and Streams',
     module: 'Academic Structure',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Registrar', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Admissions Officer'],
     requiredAction: 'View',
-    description: 'Class streams, levels, and student enrollments',
+    description: 'Organize school classes, streams, faculties, programmes, and academic terms',
   },
   'subject-management': {
     viewId: 'subject-management',
-    title: 'Subject Administration',
+    title: 'Subjects',
     module: 'Subject Management',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Student', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer'],
     requiredAction: 'View',
-    description: 'NCDC subjects, UNEB codes, and subject teachers',
+    description: 'Manage subjects or course units and learner enrolment',
   },
   'timetable-engine': {
     viewId: 'timetable-engine',
@@ -838,7 +847,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'lesson-planner',
     title: 'Lesson Planner & Schemes',
     module: 'Lesson Planner',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Lecturer', 'Course Coordinator'],
     requiredAction: 'View',
     description: 'Lesson plans, learning competencies, and pedagogical notes',
   },
@@ -854,81 +863,81 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'assessment-exams',
     title: 'Assessments & Examinations',
     module: 'Assessment Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Academic Registrar', 'Dean', 'Lecturer', 'Course Coordinator', 'Examinations Officer'],
     requiredAction: 'View',
-    description: 'Continuous assessment, termly exams, and grading scales',
+    description: 'Continuous assessment, termly/semester exams, and grading scales',
   },
   'teacher-gradebook': {
     viewId: 'teacher-gradebook',
     title: 'Teacher Gradebook',
     module: 'Teacher Gradebook',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Academic Registrar', 'Dean', 'Lecturer', 'Course Coordinator', 'Examinations Officer'],
     requiredAction: 'View',
     description: 'Mark entry, student performance records, and grade computation',
   },
   'report-cards': {
     viewId: 'report-cards',
-    title: 'Report Card Engine & QR Verification',
+    title: 'Reports and Report Cards',
     module: 'Report Card Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Parent', 'Student', 'Academic Registrar', 'Dean', 'Lecturer', 'Course Coordinator', 'Examinations Officer'],
     requiredAction: 'View',
-    description: 'Automated termly report cards with QR authentication codes',
+    description: 'Prepare, verify, and view student report cards or grade reports',
   },
   'academic-analytics': {
     viewId: 'academic-analytics',
     title: 'Academic Analytics & Trends',
     module: 'Academic Analytics',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'School Owner'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'School Owner', 'Academic Registrar', 'Dean', 'Course Coordinator', 'Examinations Officer'],
     requiredAction: 'View',
-    description: 'Subject pass rates, division breakdowns, and class trends',
+    description: 'Subject/course pass rates, GPA/division breakdowns, and cohort trends',
   },
   'certificates-transcripts': {
     viewId: 'certificates-transcripts',
     title: 'Certificates & Academic Transcripts',
     module: 'Certificates & Transcripts',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Teacher', 'Academic Registrar', 'Dean', 'Examinations Officer', 'Lecturer'],
     requiredAction: 'View',
-    description: 'Graduation certificates, leaving testimonials, and transcripts',
+    description: 'Graduation certificates, leaving testimonials, and verified academic transcripts',
   },
 
   // Finance, Fees & Bursar Operations (Vision 4)
   'finance-hub': {
     viewId: 'finance-hub',
-    title: 'Finance Operations Hub',
+    title: 'Fees and Finance',
     module: 'Financial Reporting',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
-    description: 'Cashflow, fee collection totals, and daily ledger overview',
+    description: 'Record fee payments, balances, and check school accounts',
   },
   'fee-structures': {
     viewId: 'fee-structures',
-    title: 'Fee Structure Management',
+    title: 'Fee Structures',
     module: 'Fee Structure',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
-    description: 'Tuition fees, boarding charges, and termly fee billing packages',
+    description: 'Tuition fees, boarding charges, and termly fee schedules',
   },
   'student-fee-accounts': {
     viewId: 'student-fee-accounts',
     title: 'Student Fee Accounts',
     module: 'Fee Accounts',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant', 'Parent', 'Student'],
     requiredAction: 'View',
-    description: 'Individual student balances, invoices, and ledger statements',
+    description: 'Student balances, bills, and fee statements',
   },
   'payment-processing': {
     viewId: 'payment-processing',
-    title: 'Payment & Mobile Money Engine',
+    title: 'Record Fee Payment',
     module: 'Payment Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Bursar', 'Accountant'],
     requiredAction: 'View',
-    description: 'MTN/Airtel MoMo, bank deposits, cash payments, and receipt printing',
+    description: 'Record Mobile Money, Pesapal, bank, and cash fee payments',
   },
   'scholarships-discounts': {
     viewId: 'scholarships-discounts',
     title: 'Scholarships & Bursaries',
     module: 'Scholarships & Discounts',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Financial aid, staff child concessions, and merit discounts',
   },
@@ -936,7 +945,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'budget-management',
     title: 'Budget Planning & Control',
     module: 'Budget Management',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Department budgets, expenditure approvals, and variance tracking',
   },
@@ -944,7 +953,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'income-expenditure',
     title: 'Cashbook & Expenditure Vouchers',
     module: 'Income & Expenditure',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Expense vouchers, petty cash logs, and daily receipts',
   },
@@ -952,7 +961,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'financial-reports',
     title: 'Financial Statements & Audits',
     module: 'Financial Reporting',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Income statements, trial balance, and fee collection summaries',
   },
@@ -960,7 +969,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'financial-dashboards',
     title: 'Financial Role Dashboards',
     module: 'Financial Reporting',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'Bursar and executive financial metrics cockpit',
   },
@@ -968,7 +977,7 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'payment-reminders',
     title: 'Automated Fee Reminders',
     module: 'Notifications',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Bursar', 'Accountant'],
     requiredAction: 'View',
     description: 'SMS fee reminders and payment milestone notifications',
   },
@@ -978,23 +987,23 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'daily-operations',
     title: 'Daily Operations Centre',
     module: 'Daily Operations',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Other Staff', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Research Supervisor', 'Student Affairs Officer', 'Admissions Officer', 'Library Staff'],
     requiredAction: 'View',
     description: 'Morning roll call, campus duty, and operational logbook',
   },
   'student-attendance': {
     viewId: 'student-attendance',
-    title: 'Student Attendance Register',
+    title: 'Attendance',
     module: 'Attendance Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Registrar', 'Parent', 'Student', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Student Affairs Officer'],
     requiredAction: 'View',
-    description: 'Daily class roll call, absence tracking, and attendance rate',
+    description: 'Daily roll call and attendance registers',
   },
   'staff-attendance-leave': {
     viewId: 'staff-attendance-leave',
     title: 'Staff Attendance & Leave',
     module: 'Staff Leave Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'Bursar', 'Librarian', 'School Nurse'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Bursar', 'Accountant', 'Librarian', 'School Nurse', 'Other Staff'],
     requiredAction: 'View',
     description: 'Staff biometric/manual clock-in and leave approval log',
   },
@@ -1034,27 +1043,59 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
   // Admissions & 360° Student Passports (Vision 2)
   'admissions': {
     viewId: 'admissions',
-    title: 'Admissions Engine',
+    title: 'Student Registration',
     module: 'Admissions Engine',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Registrar', 'Bursar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Registrar', 'Bursar', 'Academic Registrar', 'Dean', 'Admissions Officer', 'Faculty Administrator'],
     requiredAction: 'View',
-    description: 'New student applications, verification, and admission letters',
+    description: 'Register new students and review applications',
   },
   'students': {
     viewId: 'students',
-    title: 'Student Passports Directory',
+    title: 'Students',
     module: 'Student Passport',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'Bursar', 'Registrar'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Bursar', 'Accountant', 'Registrar', 'Parent', 'Student', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Research Supervisor', 'Student Affairs Officer', 'Admissions Officer', 'Library Staff'],
     requiredAction: 'View',
-    description: '360° student biometric, academic, and guardian profiles',
+    description: 'View student profiles, classes/programmes, and details',
   },
   'student-detail': {
     viewId: 'student-detail',
-    title: '360° Student Passport Profile',
+    title: 'Student Profile',
     module: 'Student Passport',
-    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Teacher', 'Bursar', 'Registrar', 'Parent', 'Student'],
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Bursar', 'Accountant', 'Registrar', 'Parent', 'Student', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer', 'Research Supervisor', 'Student Affairs Officer', 'Admissions Officer', 'Library Staff'],
     requiredAction: 'View',
     description: 'Complete student record with record-level authorization checks',
+  },
+  'a-level-combinations': {
+    viewId: 'a-level-combinations',
+    title: 'A-Level Combinations',
+    module: 'A-Level Combinations',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher'],
+    requiredAction: 'View',
+    description: 'Assign and manage A-Level subject combinations',
+  },
+  'class-lists-mark-sheets': {
+    viewId: 'class-lists-mark-sheets',
+    title: 'Grading and Examinations',
+    module: 'Mark Sheets & Results',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Class Teacher', 'Teacher', 'Registrar', 'Parent', 'Student', 'Academic Registrar', 'Dean', 'Faculty Administrator', 'Lecturer', 'Course Coordinator', 'Examinations Officer'],
+    requiredAction: 'View',
+    description: 'Enter exam marks, check missing scores, and publish results',
+  },
+  'receipts-management': {
+    viewId: 'receipts-management',
+    title: 'Receipts',
+    module: 'Receipt Engine',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'School Owner', 'Bursar', 'Accountant', 'Parent', 'Student'],
+    requiredAction: 'View',
+    description: 'Print, check, and manage official fee receipts',
+  },
+  'report-designer': {
+    viewId: 'report-designer',
+    title: 'School Documents & Reports',
+    module: 'Report Designer',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'School Owner', 'Deputy Headteacher', 'Academic Administrator', 'Bursar', 'Accountant', 'Registrar', 'Academic Registrar', 'Dean', 'Examinations Officer', 'Admissions Officer'],
+    requiredAction: 'View',
+    description: 'Prepare school reports, class lists, and PDF or Excel exports',
   },
 
   // System Administration & Security
@@ -1086,33 +1127,270 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     viewId: 'settings',
     title: 'School Settings & Identity',
     module: 'School Settings',
-    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Vice Chancellor', 'Academic Registrar'],
     requiredAction: 'Manage School',
-    description: 'School branding, academic periods, grading system, and general configurations',
+    description: 'School branding, education sector, academic periods, grading system, and general configurations',
+  },
+  'settings-sector': {
+    viewId: 'settings-sector',
+    title: 'Sector & Rules Configuration',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Vice Chancellor', 'Academic Registrar'],
+    requiredAction: 'Manage School',
+    description: 'Configure Primary, Secondary, and Higher Education sector mode and institutional rules engine',
   },
   'backup': {
     viewId: 'backup',
-    title: 'Data Vault & Backup',
+    title: 'Backup & Data Management',
     module: 'Backup & Restore',
     allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher'],
     requiredAction: 'Manage Backup',
-    description: 'Offline database backup, cloud export, and emergency restore',
+    description: 'Create encrypted backups, export records, and restore data',
   },
   'health': {
     viewId: 'health',
-    title: 'System Health & Diagnostics',
+    title: 'System Health',
     module: 'System Health',
     allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher'],
     requiredAction: 'View',
-    description: 'Client database storage, sync queue latency, and server status',
+    description: 'Local database storage, sync status, and server health',
   },
   'profile': {
     viewId: 'profile',
-    title: 'User Profile Settings',
+    title: 'My Profile',
     module: 'Dashboard',
     allowedRoles: ['*'],
     requiredAction: 'View',
-    description: 'Personal profile, credentials, and password management',
+    description: 'Personal profile, credentials, and password settings',
+  },
+  'global-framework': {
+    viewId: 'global-framework',
+    title: 'Global Education Framework',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Academic Administrator', 'Deputy Headteacher'],
+    requiredAction: 'View',
+    description: 'National curriculum alignment, country profiles, and EMIS tools',
+  },
+  'country-frameworks': {
+    viewId: 'country-frameworks',
+    title: 'Country Education Frameworks',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Academic Administrator', 'Deputy Headteacher'],
+    requiredAction: 'View',
+    description: 'Supported country grading and curriculum configurations',
+  },
+  'curriculum-config': {
+    viewId: 'curriculum-config',
+    title: 'Curriculum Setup',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Academic Administrator', 'Deputy Headteacher'],
+    requiredAction: 'View',
+    description: 'School curriculum and subject structure rules',
+  },
+  'emis-export': {
+    viewId: 'emis-export',
+    title: 'EMIS Export Desk',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Academic Administrator'],
+    requiredAction: 'View',
+    description: 'Government EMIS reporting and export tools',
+  },
+  'cross-border-transfer': {
+    viewId: 'cross-border-transfer',
+    title: 'Cross-Border Student Transfer',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Cross-border student academic record transfers',
+  },
+  'admin-feedback': {
+    viewId: 'admin-feedback',
+    title: 'System Feedback & Error Reports',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Staff feedback reports and recorded system error triage',
+  },
+  'feedback-centre': {
+    viewId: 'feedback-centre',
+    title: 'System Feedback Centre',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Staff feedback reports and issue tracking desk',
+  },
+
+  // V15.0 Enterprise Operations & Institutional Intelligence
+  'procurement-suppliers': {
+    viewId: 'procurement-suppliers',
+    title: 'Procurement & Suppliers',
+    module: 'Procurement',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Deputy Headteacher', 'Bursar', 'Accountant', 'Procurement Officer', 'Department Head', 'Teacher'],
+    requiredAction: 'View',
+    description: 'Purchase requests, multi-stage approvals, suppliers, purchase orders, and receiving verification',
+  },
+  'facilities-maintenance': {
+    viewId: 'facilities-maintenance',
+    title: 'Facilities, Maintenance & Utilities',
+    module: 'Facilities Management',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'School Owner', 'Deputy Headteacher', 'Facilities Manager', 'ICT Officer', 'Bursar', 'Department Head', 'Teacher', 'Other Staff'],
+    requiredAction: 'View',
+    description: 'Buildings, rooms, work orders, preventive maintenance schedules, and utilities meter monitoring',
+  },
+  'service-desk': {
+    viewId: 'service-desk',
+    title: 'Institutional Service Desk',
+    module: 'Service Desk',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Unified service requests, SLA tracking, routing rules, and resolution analytics',
+  },
+  'governance-risk': {
+    viewId: 'governance-risk',
+    title: 'Governance, Planning & Risk',
+    module: 'Governance & Risk',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'School Owner', 'Deputy Headteacher', 'Safeguarding Officer', 'Academic Registrar', 'Dean'],
+    requiredAction: 'View',
+    description: 'Committees, board decisions, strategic KPIs linked to SchoolSoul Rules, and risk register',
+  },
+  'partnerships-ecosystem': {
+    viewId: 'partnerships-ecosystem',
+    title: 'External Ecosystem & Multi-Campus',
+    module: 'Partnerships & Ecosystem',
+    allowedRoles: ['Super Administrator', 'Administrator', 'Headteacher', 'Vice Chancellor', 'School Owner', 'Deputy Headteacher', 'Bursar', 'Academic Registrar', 'Dean', 'Faculty Administrator'],
+    requiredAction: 'View',
+    description: 'Partner universities, employers, sponsor commitments, and multi-campus boundary governance',
+  },
+  'integrations-api': {
+    viewId: 'integrations-api',
+    title: 'Developer API & Data Operations',
+    module: 'Developer API',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'ICT Officer', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Scoped API keys, HMAC webhooks, validated bulk imports, and non-destructive disaster recovery testing',
+  },
+  // V16.0 Academic Delivery, Intelligence, Assessment, Credentials & Alumni Views
+  'curriculum-intelligence': {
+    viewId: 'curriculum-intelligence',
+    title: 'Curriculum Intelligence & Lesson Coverage',
+    module: 'Curriculum Intelligence',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Configurable curriculum frameworks, syllabus trees, weekly teaching plans, and lesson delivery coverage',
+  },
+  'question-bank-moderation': {
+    viewId: 'question-bank-moderation',
+    title: 'Question Bank, Exam Control & Integrity',
+    module: 'Question Bank & Exams',
+    allowedRoles: ['Super Administrator', 'Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Deputy Headteacher', 'Academic Administrator', 'Department Head', 'Teacher', 'Class Teacher', 'Lecturer', 'Examinations Officer', 'Academic Registrar', 'Dean', 'Course Coordinator', 'ICT Administrator'],
+    requiredAction: 'View',
+    description: 'Approved question banks, blueprint exam paper generation, grading rubrics, result moderation, and academic integrity governance',
+  },
+  'progression-research': {
+    viewId: 'progression-research',
+    title: 'Progression, Projects, Research & TVET Practicals',
+    module: 'Progression & Research',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Sector progression eligibility checklists, remedial plans, student research supervision, and TVET workshop practical assessments',
+  },
+  'graduation-clearance': {
+    viewId: 'graduation-clearance',
+    title: 'Graduation Clearance & Verified Credentials',
+    module: 'Graduation & Clearance',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Automated academic, financial, library, and asset clearance checks plus HMAC-signed digital credential issuance',
+  },
+  'credential-verify': {
+    viewId: 'credential-verify',
+    title: 'Public Credential & QR Verification Portal',
+    module: 'Dashboard',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Minimum-exposure cryptographic credential verification portal honoring live issued, suspended, and revoked states',
+  },
+  // V18.0 Global Education Network, Institutional Group Management & Interoperability Views
+  'education-network': {
+    viewId: 'education-network',
+    title: 'SchoolSoul Education Network & Partnerships',
+    module: 'Education Network',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Deputy Headteacher', 'Academic Registrar', 'Dean', 'ICT Administrator', 'Safeguarding Officer', 'Group Owner', 'Group Administrator', 'Group Executive', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Visibility-governed institution discovery, authority-verified partners, partnership lifecycle, and moderated collaboration spaces',
+  },
+  'group-headquarters': {
+    viewId: 'group-headquarters',
+    title: 'Institutional Group HQ & Platform Oversight',
+    module: 'Group Management',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Group Owner', 'Group Administrator', 'Group Executive', 'Group Finance Officer', 'Group Academic Director', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Multi-institution federation HQ aggregating consented metrics, time-bound delegated group roles, and reason-gated oversight',
+  },
+  'opportunities-exchange': {
+    viewId: 'opportunities-exchange',
+    title: 'Opportunities, Scholarships & Mobility Exchange',
+    module: 'Opportunities Exchange',
+    allowedRoles: ['*'],
+    requiredAction: 'View',
+    description: 'Scholarships, sponsorships, employer internships, human-reviewed applications, and explainable advisory intelligence',
+  },
+  'student-mobility': {
+    viewId: 'student-mobility',
+    title: 'Student Mobility & Academic Record Portability',
+    module: 'Student Mobility',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Academic Registrar', 'Admissions Officer', 'Deputy Headteacher', 'Dean', 'Institution Head'],
+    requiredAction: 'View',
+    description: '11-step consent-gated transfer package assembly, HMAC-SHA256 verification, and non-mutating receiving enrollment',
+  },
+  'authority-interop': {
+    viewId: 'authority-interop',
+    title: 'National Authority Reporting & Interoperability',
+    module: 'Authority & Interop',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Academic Registrar', 'Examinations Officer', 'ICT Administrator', 'Group Administrator', 'Group Executive', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Configurable authority reporting computed live from DB records plus versioned schema validation and duplicate preview',
+  },
+  'ecosystem-benchmarking': {
+    viewId: 'ecosystem-benchmarking',
+    title: 'Privacy-Preserving Ecosystem Peer Benchmarking',
+    module: 'Ecosystem Benchmarking',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Deputy Headteacher', 'Academic Registrar', 'Dean', 'Group Owner', 'Group Administrator', 'Group Executive', 'Group Academic Director', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Anonymized same-sector peer comparisons enforcing minimum cohort size k>=3 and honest coverage disclosure',
+  },
+  // V19.0 Continental & Global Education Operating Framework Views
+  'global-country-config': {
+    viewId: 'global-country-config',
+    title: 'Country Education Packs, Calendar & Multilingual Config',
+    module: 'Global Country Config',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Deputy Headteacher', 'Academic Administrator', 'Academic Registrar', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Configurable country education packs, academic calendar structures, language packs, RTL support, and offline bundles',
+  },
+  'qualification-mapping': {
+    viewId: 'qualification-mapping',
+    title: 'International Qualification Mapping & Recognition',
+    module: 'Qualification Mapping',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Deputy Headteacher', 'Academic Administrator', 'Academic Registrar', 'Dean', 'Admissions Officer', 'Examinations Officer'],
+    requiredAction: 'View',
+    description: 'Cross-border qualification equivalency rules engine (ACQF, IUCEA-EAC, National NQFs, ISCED-2011) with human review governance',
+  },
+  'institution-verification': {
+    viewId: 'institution-verification',
+    title: 'Global Institutional Identity & Verification',
+    module: 'Institution Verification',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Institution Head'],
+    requiredAction: 'View',
+    description: 'Document-based SchoolSoul Network institutional identity verification lifecycle (distinct from government accreditation)',
+  },
+  'global-finance': {
+    viewId: 'global-finance',
+    title: 'Multi-Currency Finance & FX Ledger',
+    module: 'Global Finance Config',
+    allowedRoles: ['Super Administrator', 'School Owner', 'Headteacher', 'Vice Chancellor', 'Administrator', 'Bursar', 'Accountant', 'Group Finance Officer'],
+    requiredAction: 'View',
+    description: 'Multi-currency institutional fee invoicing with immutable historical FX snapshots, local tax support, and payment gateway status',
   },
 };
 
@@ -1123,16 +1401,59 @@ export function normalizeRole(roleName: string): string {
   if (!roleName) return 'Guest';
   const clean = roleName.trim().toLowerCase();
   if (clean === 'head teacher' || clean === 'headteacher' || clean === 'principal') return 'Headteacher';
-  if (clean === 'deputy' || clean === 'deputy headteacher' || clean === 'dos' || clean === 'director of studies' || clean === 'director of studies (dos)') return 'Deputy Headteacher';
+  if (clean === 'former headteacher') return 'Former Headteacher';
+  if (clean === 'deputy' || clean === 'deputy headteacher') return 'Deputy Headteacher';
+  if (clean === 'academic administrator' || clean === 'dos' || clean === 'director of studies' || clean === 'director of studies (dos)') return 'Academic Administrator';
   if (clean === 'admin' || clean === 'administrator' || clean === 'school admin' || clean === 'school administrator') return 'Administrator';
   if (clean === 'super admin' || clean === 'super administrator' || clean === 'super-admin' || clean === 'platform admin' || clean === 'platform administrator') return 'Super Administrator';
   if (clean === 'ict' || clean === 'ict admin' || clean === 'ict administrator' || clean === 'it admin') return 'ICT Administrator';
   if (clean === 'owner' || clean === 'school owner' || clean === 'director') return 'School Owner';
-  if (clean === 'bursar' || clean === 'accountant' || clean === 'finance' || clean === 'finance officer') return 'Bursar';
+  if (clean === 'bursar' || clean === 'finance' || clean === 'finance officer') return 'Bursar';
+  if (clean === 'accountant') return 'Accountant';
   if (clean === 'nurse' || clean === 'school nurse') return 'School Nurse';
+  if (clean === 'librarian') return 'Librarian';
   if (clean === 'parent' || clean === 'guardian') return 'Parent';
   if (clean === 'student' || clean === 'pupil' || clean === 'learner') return 'Student';
-  if (clean === 'teacher' || clean === 'educator' || clean === 'staff') return 'Teacher';
+  if (clean === 'class teacher') return 'Class Teacher';
+  if (clean === 'department head' || clean === 'hod') return 'Department Head';
+  if (clean === 'teacher' || clean === 'educator') return 'Teacher';
+  if (clean === 'registrar') return 'Registrar';
+  if (clean === 'vice chancellor' || clean === 'vc' || clean === 'rector' || clean === 'provost') return 'Vice Chancellor';
+  if (clean === 'academic registrar') return 'Academic Registrar';
+  if (clean === 'dean' || clean === 'dean of faculty' || clean === 'dean of school') return 'Dean';
+  if (clean === 'faculty administrator' || clean === 'faculty admin') return 'Faculty Administrator';
+  if (clean === 'lecturer' || clean === 'senior lecturer' || clean === 'professor' || clean === 'instructor') return 'Lecturer';
+  if (clean === 'course coordinator' || clean === 'programme coordinator') return 'Course Coordinator';
+  if (clean === 'examinations officer' || clean === 'exam officer') return 'Examinations Officer';
+  if (clean === 'research supervisor' || clean === 'thesis supervisor') return 'Research Supervisor';
+  if (clean === 'student affairs officer' || clean === 'dean of students') return 'Student Affairs Officer';
+  if (clean === 'admissions officer') return 'Admissions Officer';
+  if (clean === 'library staff' || clean === 'chief librarian' || clean === 'university librarian') return 'Library Staff';
+  if (clean === 'procurement officer' || clean === 'procurement' || clean === 'purchasing officer') return 'Procurement Officer';
+  if (clean === 'human resource officer' || clean === 'hr officer' || clean === 'hr manager' || clean === 'human resources') return 'Human Resource Officer';
+  if (clean === 'facilities manager' || clean === 'estates manager' || clean === 'maintenance manager') return 'Facilities Manager';
+  if (clean === 'ict officer' || clean === 'it support officer') return 'ICT Officer';
+  if (clean === 'safeguarding officer' || clean === 'child protection officer' || clean === 'safeguarding lead') return 'Safeguarding Officer';
+  if (clean === 'group owner') return 'Group Owner';
+  if (clean === 'group administrator' || clean === 'group admin') return 'Group Administrator';
+  if (clean === 'group executive') return 'Group Executive';
+  if (clean === 'group finance officer') return 'Group Finance Officer';
+  if (clean === 'group academic director') return 'Group Academic Director';
+  if (clean === 'institution head') return 'Institution Head';
+  if (
+    clean === 'other staff' ||
+    clean === 'staff' ||
+    clean === 'support staff' ||
+    clean === 'security' ||
+    clean === 'driver' ||
+    clean === 'technician' ||
+    clean === 'matron' ||
+    clean === 'warden' ||
+    clean === 'lab technician' ||
+    clean === 'storekeeper'
+  ) {
+    return 'Other Staff';
+  }
   return roleName;
 }
 
@@ -1144,11 +1465,20 @@ export function getDefaultHomeRouteForRole(roleName: string): string {
   const normalized = role.toLowerCase();
 
   if (normalized.includes('nurse')) return 'school-health-centre';
+  if (normalized.includes('procurement')) return 'procurement-suppliers';
+  if (normalized.includes('human resource')) return 'staff-hr';
+  if (normalized.includes('facilities')) return 'facilities-maintenance';
+  if (normalized.includes('safeguarding')) return 'safeguarding-centre';
+  if (normalized.includes('ict officer')) return 'service-desk';
   if (normalized.includes('parent') || normalized.includes('guardian')) return 'parent-portal';
-  if (normalized.includes('student') || normalized.includes('learner')) return 'v9-student-portfolio';
-  if (normalized.includes('teacher') || normalized.includes('instructor')) return 'teacher-gradebook';
+  if (normalized.includes('student') && !normalized.includes('affairs')) return 'v9-student-portfolio';
+  if (normalized.includes('learner')) return 'v9-student-portfolio';
+  if (normalized.includes('lecturer') || normalized.includes('teacher') || normalized.includes('instructor')) return 'teacher-gradebook';
   if (normalized.includes('bursar') || normalized.includes('accountant')) return 'finance-hub';
   if (normalized.includes('librarian') || normalized.includes('library')) return 'inventory-management';
+  if (normalized.includes('admissions officer')) return 'admissions';
+  if (normalized.includes('academic registrar') || normalized.includes('dean') || normalized.includes('examinations officer') || normalized.includes('course coordinator')) return 'academics-hub';
+  if (normalized.includes('vice chancellor')) return 'dashboard';
   if (normalized.includes('security') || normalized.includes('transport') || normalized.includes('canteen') || normalized.includes('staff')) return 'daily-operations';
   if (normalized.includes('owner') || normalized.includes('director')) return 'executive-cockpit';
   if (normalized.includes('deputy') || normalized.includes('dos')) return 'academics-hub';
@@ -1156,6 +1486,14 @@ export function getDefaultHomeRouteForRole(roleName: string): string {
   if (normalized.includes('ict') || normalized.includes('super admin')) return 'v26-final-system-integrity';
 
   return 'dashboard';
+}
+
+let devUnrestrictedAccessCache = false;
+
+export function setDevUnrestrictedAccessCache(enabled: boolean): void {
+  const isProdVite = typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.PROD);
+  const isProdNode = typeof process !== 'undefined' && process.env?.NODE_ENV === 'production';
+  devUnrestrictedAccessCache = !isProdVite && !isProdNode && Boolean(enabled);
 }
 
 /**
@@ -1166,7 +1504,9 @@ export function checkRouteAccess(
   user: User | null,
   activeRole: string,
   viewId: string,
-  hasPermissionFn?: (module: ModuleName, action: PermissionAction) => boolean
+  hasPermissionFn?: (module: ModuleName, action: PermissionAction) => boolean,
+  devUnrestrictedOverride?: boolean,
+  schoolProfile?: Partial<SchoolProfile> | null
 ): AccessCheckResult {
   // Layer 1: Authentication Check
   if (!user) {
@@ -1199,22 +1539,58 @@ export function checkRouteAccess(
     };
   }
 
-  // Super/Executive Admins have universal operational authority
-  const role = normalizeRole(activeRole || user.role);
+  // V17 Tenant Education Sector Boundary Check (runs before Executive/Super Admin bypass)
+  if (schoolProfile) {
+    const { sector, subType } = resolveInstitutionSector(schoolProfile);
+    if (viewId === 'a-level-combinations' && (sector !== 'SECONDARY' || subType === 'O_LEVEL')) {
+      return {
+        allowed: false,
+        reason: 'A-Level Combinations are strictly reserved for Secondary institutions offering A-Level (S5–S6).',
+        suggestedView: 'dashboard',
+        statusCode: 403,
+      };
+    }
+    if ((viewId === 'ptm-meetings' || viewId === 'consent-forms') && sector === 'HIGHER_EDUCATION') {
+      return {
+        allowed: false,
+        reason: 'Parent-Teacher meetings and parental consent forms are not enabled in Higher Education & TVET environments.',
+        suggestedView: 'dashboard',
+        statusCode: 403,
+      };
+    }
+  }
+
+  // Super/Executive Admins have universal operational authority (checking primary + secondary roles)
+  const effectivePrimary = activeRole || user.role;
+  const candidateRoles =
+    !activeRole || normalizeRole(activeRole) === normalizeRole(user.role)
+      ? Array.from(new Set([effectivePrimary, ...((user.secondaryRoles as string[]) || [])].filter(Boolean))).map(normalizeRole)
+      : [normalizeRole(effectivePrimary)];
+  const role = candidateRoles[0] || normalizeRole(user.role);
+  const isProdRuntime =
+    (typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.PROD)) ||
+    (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
+  const devUnrestrictedActive = !isProdRuntime && (devUnrestrictedOverride ?? devUnrestrictedAccessCache);
+
   if (
-    role === 'Headteacher' ||
-    role === 'ICT Administrator' ||
-    role === 'Super Administrator' ||
-    role === 'Administrator' ||
-    role === 'School Owner'
+    candidateRoles.some(
+      (r) =>
+        r === 'Headteacher' ||
+        r === 'Vice Chancellor' ||
+        r === 'ICT Administrator' ||
+        r === 'Super Administrator' ||
+        r === 'Administrator' ||
+        r === 'School Owner' ||
+        (devUnrestrictedActive && r === 'Former Headteacher')
+    )
   ) {
     return { allowed: true, statusCode: 200 };
   }
 
-  // Layer 2: Role-Level Access Check
+  // Layer 2: Role-Level Access Check across any active assigned role
   const isWildcardAllowed = rule.allowedRoles.includes('*');
   const isDirectRoleAllowed = rule.allowedRoles.some(
-    (r) => normalizeRole(r) === role || r === '*'
+    (r) => r === '*' || candidateRoles.includes(normalizeRole(r))
   );
 
   if (!isWildcardAllowed && !isDirectRoleAllowed) {

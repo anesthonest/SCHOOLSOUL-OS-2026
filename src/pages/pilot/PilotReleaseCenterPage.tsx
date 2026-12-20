@@ -100,7 +100,7 @@ export const PilotReleaseCenterPage: React.FC = () => {
     const logs = [
       '[INIT] Creating directories C:\\Program Files\\SchoolSoul OS\\',
       '[DB] Initializing PostgreSQL database schema & tables...',
-      '[SEC] Generating RSA-4096 cryptographic keypair for local node...',
+      '[SEC] Creating local server security keys...',
       '[LAN] Configuring mDNS LAN server discovery & HTTP proxy...',
       '[LIC] Verifying SchoolSoul Enterprise License key...',
       '[BACKUP] Creating automated local backup scheduler...',
@@ -155,7 +155,7 @@ export const PilotReleaseCenterPage: React.FC = () => {
       title: 'Strict RBAC & Route Access Control',
       description: 'Guards every view, dashboard, and API endpoint against illegal role escalation.',
       status: 'Passed',
-      remediation: 'Verified 42 granular role permissions.',
+      remediation: 'Verified 42 role permissions.',
     },
     {
       id: 'sec-[004]',
@@ -723,7 +723,7 @@ export const PilotReleaseCenterPage: React.FC = () => {
               ✅ PILOT CERTIFIED – Ready for Real-World School Testing
             </span>
             .<br />
-            SchoolSoul OS has successfully passed all security hardening controls, offline cryptographic licensing tests, installer validation scripts, multi-device LAN synchronization, and backup recovery stress scenarios. Ready for immediate deployment in pilot school environments.
+            SchoolSoul OS has passed all security checks, offline license verification tests, installer checks, multi-device LAN sync tests, and backup recovery checks. Ready for pilot school use.
           </div>
         </div>
       )}

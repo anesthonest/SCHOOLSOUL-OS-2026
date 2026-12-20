@@ -276,7 +276,7 @@ return isSeedingStudentPromise;
 }
 
 // ADMISSIONS API
-export async function fetchAllAdmissions(statusFilter?: string, gradeFilter?: string): Promise<AdmissionApplication[]> {
+export async function fetchAllAdmissions(statusFilter?: string, gradeFilter?: string, intakeFilter?: string): Promise<AdmissionApplication[]> {
   await seedSampleStudentDataIfEmpty();
   try {
     if (await isServerOnline()) {
@@ -284,6 +284,7 @@ export async function fetchAllAdmissions(statusFilter?: string, gradeFilter?: st
       const params = new URLSearchParams();
       if (statusFilter && statusFilter !== 'All') params.append('status', statusFilter);
       if (gradeFilter && gradeFilter !== 'All') params.append('grade', gradeFilter);
+      if (intakeFilter && intakeFilter !== 'All') params.append('intake', intakeFilter);
       if (params.toString()) url += `?${params.toString()}`;
 
       const res = await fetch(url, { headers: getAuthHeaders() });
@@ -305,6 +306,9 @@ export async function fetchAllAdmissions(statusFilter?: string, gradeFilter?: st
   }
   if (gradeFilter && gradeFilter !== 'All') {
     list = list.filter((a) => a.appliedGrade === gradeFilter);
+  }
+  if (intakeFilter && intakeFilter !== 'All') {
+    list = list.filter((a) => String(a.academicIntake || '') === intakeFilter);
   }
   return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
@@ -387,13 +391,34 @@ export async function updateAdmissionStatus(id: string, status: AdmissionApplica
   }
 }
 
-export async function enrollAdmissionApplicant(id: string, classGrade: string, stream: string, houseOrDorm?: string, operatorUserId?: string, operatorUsername?: string) {
+export async function enrollAdmissionApplicant(
+  id: string,
+  classGrade: string,
+  stream: string,
+  houseOrDorm?: string,
+  operatorUserId?: string,
+  operatorUsername?: string,
+  higherEdFields?: {
+    programmeId?: string;
+    programmeName?: string;
+    facultyName?: string;
+    campusName?: string;
+    studyMode?: string;
+  }
+) {
   const online = await isServerOnline();
   if (online) {
     const res = await fetch(`${API_BASE}/admissions/${id}/enroll`, {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ classGrade, stream, houseOrDorm, operatorUserId, operatorUsername }),
+      body: JSON.stringify({
+        classGrade,
+        stream,
+        houseOrDorm,
+        operatorUserId,
+        operatorUsername,
+        ...(higherEdFields || {}),
+      }),
     });
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || 'Failed to enroll applicant');
@@ -531,7 +556,8 @@ export async function fetchAllStudents(searchQuery?: string, classFilter?: strin
   let list = await db.students.toArray();
 
   if (statusFilter && statusFilter !== 'All') {
-    list = list.filter((s) => s.status === statusFilter);
+    const targetStatus = statusFilter.toLowerCase();
+    list = list.filter((s) => String(s.status || 'Active').toLowerCase() === targetStatus);
   }
   if (classFilter && classFilter !== 'All') {
     list = list.filter((s) => s.classGrade === classFilter);
@@ -557,6 +583,15 @@ export async function fetchStudent360Passport(id: string): Promise<{
   timeline: StudentTimelineEvent[];
   classLogs: ClassAssignmentLog[];
   digitalId: DigitalIDCard | null;
+  subjectEnrolments?: any[];
+  combinationEnrolments?: any[];
+  attendanceHistory?: any[];
+  attendanceSummary?: any;
+  examResults?: any[];
+  feeAccount?: any;
+  paymentHistory?: any[];
+  feeReceipts?: any[];
+  reportCards?: any[];
 }> {
   await seedSampleStudentDataIfEmpty();
   try {
@@ -824,6 +859,24 @@ export async function updateStudentBiodata(
   operatorUserId?: string,
   operatorUsername?: string
 ): Promise<Student> {
+  if (await isServerOnline()) {
+    try {
+      const res = await fetch(`${API_BASE}/students/${studentId}`, {
+        method: 'PUT',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ ...updates, operatorUserId, operatorUsername }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update student profile');
+      if (data.student) {
+        await db.students.put(data.student);
+        return data.student;
+      }
+    } catch (err: any) {
+      if (err?.message && !String(err.message).includes('fetch')) throw err;
+    }
+  }
+
   const student = await db.students.get(studentId) || (await db.students.where('studentId').equals(studentId).first());
   if (!student) throw new Error('Student not found');
 
@@ -988,4 +1041,144 @@ export async function verifyQRScanPayload(qrString: string) {
     digitalId: card || null,
     message: student.status === 'Active' ? 'Student Identity Verified Successfully' : `Warning: Student status is ${student.status}`,
   };
+}
+
+export async function addStudentGuardian(studentId: string, payload: Partial<Guardian>) {
+  const res = await fetch(`${API_BASE}/students/${studentId}/guardians`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to add guardian');
+  if (data.guardian) await db.guardians.put(data.guardian).catch(() => {});
+  return data.guardian as Guardian;
+}
+
+export async function deleteStudentGuardian(studentId: string, guardianId: string) {
+  const res = await fetch(`${API_BASE}/students/${studentId}/guardians/${guardianId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to remove guardian');
+  await db.guardians.delete(guardianId).catch(() => {});
+}
+
+export async function promoteOrTransferStudents(payload: {
+  studentIds: string[];
+  action: 'PROMOTE' | 'TRANSFER' | 'GRADUATE' | 'WITHDRAW' | 'TRANSFER_OUT';
+  targetClass?: string;
+  targetStream?: string;
+  academicYear?: string;
+  reason?: string;
+}) {
+  const res = await fetch(`${API_BASE}/students/promote`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update student placements');
+  if (Array.isArray(data.students)) await db.students.bulkPut(data.students).catch(() => {});
+  return data;
+}
+
+export async function bulkImportStudentsToServer(records: Array<Record<string, any>>) {
+  const res = await fetch(`${API_BASE}/students/bulk-import`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ records }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to import students');
+  if (Array.isArray(data.students)) await db.students.bulkPut(data.students).catch(() => {});
+  return data;
+}
+
+export interface GuardianDirectoryEntry extends Guardian {
+  linkedStudents?: Array<{
+    id: string;
+    fullName: string;
+    admissionNumber: string;
+    classGrade: string;
+    stream?: string;
+    status: string;
+  }>;
+  linkedStudentIds: string[];
+}
+
+export async function fetchGuardiansDirectory(filters?: { search?: string; classGrade?: string; relation?: string }): Promise<{ guardians: GuardianDirectoryEntry[]; canExport: boolean }> {
+  const params = new URLSearchParams();
+  if (filters?.search) params.set('search', filters.search);
+  if (filters?.classGrade && filters.classGrade !== 'ALL') params.set('classGrade', filters.classGrade);
+  if (filters?.relation && filters.relation !== 'ALL') params.set('relation', filters.relation);
+  const res = await fetch(`${API_BASE}/students/guardians?${params.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load parent contacts');
+  return {
+    guardians: data.guardians || [],
+    canExport: Boolean(data.canExport),
+  };
+}
+
+export async function exportGuardiansDirectory(filters?: { search?: string; classGrade?: string; relation?: string }): Promise<Array<Record<string, any>>> {
+  const params = new URLSearchParams();
+  if (filters?.search) params.set('search', filters.search);
+  if (filters?.classGrade && filters.classGrade !== 'ALL') params.set('classGrade', filters.classGrade);
+  if (filters?.relation && filters.relation !== 'ALL') params.set('relation', filters.relation);
+  const res = await fetch(`${API_BASE}/students/guardians/export?${params.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'You do not have permission to export parent contacts');
+  return data.rows || [];
+}
+
+export async function createDirectoryGuardian(payload: {
+  fullName: string;
+  relationship?: string;
+  phoneNumber: string;
+  alternatePhone?: string;
+  email?: string;
+  nationalId?: string;
+  occupation?: string;
+  residentialAddress?: string;
+  isPrimaryContact?: boolean;
+  isEmergencyContact?: boolean;
+  studentIds: string[];
+}): Promise<GuardianDirectoryEntry> {
+  const res = await fetch(`${API_BASE}/students/guardians`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to add parent contact');
+  if (data.guardian) await db.guardians.put(data.guardian).catch(() => {});
+  return data.guardian;
+}
+
+export async function updateDirectoryGuardian(guardianId: string, payload: Partial<Guardian> & { studentIds?: string[]; linkedStudentIds?: string[] }): Promise<GuardianDirectoryEntry> {
+  const res = await fetch(`${API_BASE}/students/guardians/${guardianId}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update parent contact');
+  if (data.guardian) await db.guardians.put(data.guardian).catch(() => {});
+  return data.guardian;
+}
+
+export async function deleteDirectoryGuardian(guardianId: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/students/guardians/${guardianId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to delete parent contact');
+  await db.guardians.delete(guardianId).catch(() => {});
 }

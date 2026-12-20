@@ -186,7 +186,7 @@ export const StudentPortfolioPage: React.FC = () => {
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Award className="w-5 h-5 text-blue-400" /> Official Verified Student Transcript & Portfolio
                 </h3>
-                <p className="text-xs text-slate-400">Cryptographically Signed SchoolSoul Digital Credential</p>
+                <p className="text-xs text-slate-400">Official Verified SchoolSoul Student Record</p>
               </div>
               <button
                 type="button"
@@ -225,7 +225,7 @@ export const StudentPortfolioPage: React.FC = () => {
 
               <div className="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                This credential is cryptographically anchored to SchoolSoul immutable audit ledger.
+                This certificate is officially verified and locked in the school audit record.
               </div>
             </div>
 

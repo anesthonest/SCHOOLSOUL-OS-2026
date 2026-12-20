@@ -37,6 +37,21 @@ class SyncEngineService {
     }
   }
 
+  public async enqueueOperation(entity: any, action: 'CREATE' | 'UPDATE' | 'DELETE', payload: any): Promise<string> {
+    const id = `sync-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await db.syncQueue.add({
+      id,
+      entity,
+      action,
+      payload,
+      status: 'pending',
+      timestamp: new Date().toISOString(),
+      retryCount: 0,
+    } as any);
+    await this.notify();
+    return id;
+  }
+
   public async triggerSync(): Promise<{ success: boolean; syncedCount: number; message: string }> {
     if (this.isSyncing) {
       return { success: false, syncedCount: 0, message: 'Sync already in progress' };
@@ -86,9 +101,14 @@ class SyncEngineService {
 
       const data = await res.json();
 
-      // Remove synced items
+      // Remove synced items and acknowledge V16 assignment drafts only after server confirmation
       const syncedIds = pendingItems.map((item) => item.id);
       await db.syncQueue.bulkDelete(syncedIds);
+      for (const item of pendingItems) {
+        if ((item as any).entity === 'assignment_submission' && item.payload?.id) {
+          await db.v16AssignmentDrafts.update(item.payload.id, { syncStatus: 'SYNCED' }).catch(() => {});
+        }
+      }
 
       this.isSyncing = false;
       await this.notify();

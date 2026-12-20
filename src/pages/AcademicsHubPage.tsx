@@ -2,52 +2,71 @@ import React, { useState, useEffect } from 'react';
 import {
   GraduationCap,
   BookOpen,
-  Calendar,
   Clock,
   FileCheck,
   Award,
   Layers,
-  Users,
   TrendingUp,
-  Sparkles,
   BarChart3,
-  CheckCircle2,
   FileText,
   Bookmark,
-  ShieldCheck,
-  Send,
-  Building,
+  ArrowRight,
 } from 'lucide-react';
 import { getAcademicAnalyticsOverview } from '../services/academicsApi';
+import { fetchWorkspaceDashboard } from '../services/workspaceApi';
+import { getSectorTerminology, resolveInstitutionSector } from '../services/sectorConfig';
+import { useAuth } from '../context/AuthContext';
+import { checkRouteAccess } from '../security/accessControl';
+import { db } from '../db/indexedDB';
 
 interface AcademicsHubProps {
   onNavigate: (view: string) => void;
 }
 
 export const AcademicsHubPage: React.FC<AcademicsHubProps> = ({ onNavigate }) => {
+  const { user, activeRole, hasPermission, schoolProfile } = useAuth();
+  const sectorInfo = resolveInstitutionSector(schoolProfile);
+  const terms = getSectorTerminology(schoolProfile);
   const [loading, setLoading] = useState(true);
+  const [aLevelEnabled, setALevelEnabled] = useState(true);
   const [stats, setStats] = useState({
-    totalClasses: 6,
-    totalSubjects: 10,
-    activeLessonPlans: 1,
-    assignedHomework: 1,
-    totalAssessments: 1,
+    totalClasses: 0,
+    totalSubjects: 0,
     generatedReportsCount: 0,
-    schoolAveragePerformance: 72,
-    overallPassRatePercent: 88,
+    passRateLabel: '—',
   });
 
   useEffect(() => {
     loadOverview();
-  }, []);
+  }, [user?.id, activeRole, sectorInfo.sector]);
 
   const loadOverview = async () => {
     setLoading(true);
     try {
-      const data = await getAcademicAnalyticsOverview();
-      setStats(data);
+      const [ws, analytics, settingsArr] = await Promise.all([
+        fetchWorkspaceDashboard(user, activeRole).catch(() => null),
+        getAcademicAnalyticsOverview().catch(() => null),
+        db.settings.toArray().catch(() => []),
+      ]);
+
+      const settingsRow: any = settingsArr[0] || {};
+      setALevelEnabled(settingsRow.enableALevelCombinations !== false);
+
+      const serverSummary = ws?.academicSummary || ws?.executiveSummary;
+      const totalReports =
+        serverSummary?.reportCardsCount ?? analytics?.generatedReportsCount ?? 0;
+
+      setStats({
+        totalClasses: serverSummary?.totalClasses ?? analytics?.totalClasses ?? 0,
+        totalSubjects: serverSummary?.totalSubjects ?? analytics?.totalSubjects ?? 0,
+        generatedReportsCount: totalReports,
+        passRateLabel:
+          totalReports > 0 && analytics?.overallPassRatePercent !== undefined
+            ? `${analytics.overallPassRatePercent}%`
+            : '—',
+      });
     } catch (err) {
-      console.error(err);
+      console.error('Failed to load academics hub overview:', err);
     } finally {
       setLoading(false);
     }
@@ -56,89 +75,113 @@ export const AcademicsHubPage: React.FC<AcademicsHubProps> = ({ onNavigate }) =>
   const academicModules = [
     {
       id: 'academic-structure',
-      title: 'Academic Structure & Curriculum',
-      description: 'Configure Academic Years, Terms, Classes, Streams, Departments, Houses, Clubs, and Ugandan NCDC CBC / UNEB Curricula.',
+      title: terms.structureLabel,
+      description: terms.isHigherEd
+        ? 'Manage campuses, faculties, accredited degree/TVET programmes, research & internships.'
+        : terms.isPrimary
+        ? 'Organize Nursery & Primary classes, streams, learning terms, and pupil houses.'
+        : 'Organize academic years, school terms, O/A-Level classes, streams, and departments.',
       icon: Layers,
-      color: 'from-blue-600 to-indigo-600',
-      tag: 'Module 1 & 2',
+      accent: 'text-blue-500 dark:text-blue-400',
     },
     {
       id: 'subject-management',
-      title: 'Subject Administration',
-      description: 'Manage subject codes, department allocations, core vs elective status, and teacher assignments.',
+      title: terms.unitPlural,
+      description: terms.isHigherEd
+        ? 'Manage course catalogues, credit units, prerequisites, and semester course registration.'
+        : terms.isPrimary
+        ? 'Manage Primary learning areas, class allocations, and pupil enrolments.'
+        : 'Manage O/A-Level subjects, subject codes, teachers, and learner subject lists.',
       icon: BookOpen,
-      color: 'from-emerald-600 to-teal-600',
-      tag: 'Module 3',
+      accent: 'text-emerald-500 dark:text-emerald-400',
     },
     {
-      id: 'timetable-engine',
-      title: 'Timetable Generator Engine',
-      description: 'Automated & drag-and-drop class timetables, teacher schedules, room allocations, and collision detection.',
-      icon: Clock,
-      color: 'from-purple-600 to-pink-600',
-      tag: 'Module 4',
+      id: 'a-level-combinations',
+      title: 'A-Level Combinations',
+      description: 'Set up S.5 and S.6 subject combinations (PCM, PCB, HEG) and assign students.',
+      icon: Layers,
+      accent: 'text-violet-500 dark:text-violet-400',
     },
     {
-      id: 'lesson-planner',
-      title: 'Lesson Planner & Outcomes',
-      description: 'Digitized lesson plans linked to curriculum competencies, resources, objectives, and post-lesson reflections.',
-      icon: FileText,
-      color: 'from-amber-600 to-orange-600',
-      tag: 'Module 5',
-    },
-    {
-      id: 'homework-assignments',
-      title: 'Homework & Submissions',
-      description: 'Dispatch homework, track student submissions, grade work, and allow parent & student monitoring.',
-      icon: Bookmark,
-      color: 'from-cyan-600 to-blue-600',
-      tag: 'Module 6',
-    },
-    {
-      id: 'assessment-exams',
-      title: 'Assessments & Examination Engine',
-      description: 'Continuous Assessment (AOI, Test, Coursework) and Exam schedules, invigilation, candidate lists & moderation.',
+      id: 'class-lists-mark-sheets',
+      title: terms.isHigherEd ? 'Examinations & GPA Grading' : 'Grading and Examinations',
+      description: terms.isHigherEd
+        ? 'Enter coursework & exam scores with automated 5.0/4.0 GPA or TVET competency calculation.'
+        : 'Download class lists, enter continuous assessment & exam marks, and submit for approval.',
       icon: FileCheck,
-      color: 'from-rose-600 to-red-600',
-      tag: 'Module 7 & 8',
+      accent: 'text-teal-500 dark:text-teal-400',
     },
     {
       id: 'teacher-gradebook',
-      title: 'Teacher Digital Gradebook',
-      description: 'Offline-first mark entry sheet with Dexie autosave, missing marks alerts, and auto UNEB / CBC grade calculation.',
+      title: terms.isHigherEd ? 'Lecturer Mark Sheet' : 'Teacher Mark Sheet',
+      description: 'Enter continuous assessment and exam scores with automatic grade calculation.',
       icon: BarChart3,
-      color: 'from-indigo-600 to-violet-600',
-      tag: 'Module 9 & 11',
+      accent: 'text-indigo-500 dark:text-indigo-400',
     },
     {
       id: 'report-cards',
-      title: 'Report Card Engine & QR Verification',
-      description: 'Batch generate official report cards with attendance, conduct, subject marks, fee policy checks & QR security code.',
+      title: terms.isHigherEd ? 'Semester Grade Reports' : terms.reportLabel,
+      description: terms.isHigherEd
+        ? 'Prepare, verify, and print semester academic performance reports.'
+        : 'Prepare, approve, verify, and print official learner progress report cards.',
       icon: GraduationCap,
-      color: 'from-emerald-600 to-green-600',
-      tag: 'Module 10',
+      accent: 'text-emerald-500 dark:text-emerald-400',
+    },
+    {
+      id: 'timetable-engine',
+      title: terms.isHigherEd ? 'Lecture & Lab Timetables' : 'Class Timetables',
+      description: `Create and view ${terms.cohortSingular.toLowerCase()} schedules, ${terms.educatorSingular.toLowerCase()} periods, and room allocations.`,
+      icon: Clock,
+      accent: 'text-purple-500 dark:text-purple-400',
+    },
+    {
+      id: 'lesson-planner',
+      title: terms.isHigherEd ? 'Course Syllabi & Lecture Notes' : 'Lesson Plans',
+      description: 'Write and review instructional plans, learning goals, and teaching notes.',
+      icon: FileText,
+      accent: 'text-amber-500 dark:text-amber-400',
+    },
+    {
+      id: 'homework-assignments',
+      title: terms.isHigherEd ? 'Coursework & Assignments' : 'Homework',
+      description: 'Assign tasks, check submissions, and record continuous assessment marks.',
+      icon: Bookmark,
+      accent: 'text-cyan-500 dark:text-cyan-400',
+    },
+    {
+      id: 'assessment-exams',
+      title: `${terms.periodSingular} Exams Schedule`,
+      description: `Plan ${terms.periodSingular.toLowerCase()} tests, exam timetables, candidate lists, and moderation.`,
+      icon: FileCheck,
+      accent: 'text-rose-500 dark:text-rose-400',
     },
     {
       id: 'academic-analytics',
-      title: 'Academic Performance Analytics',
-      description: 'Headteacher, Teacher, Parent, and Student multi-role dashboards for pass rates, rank analysis, and trends.',
+      title: 'Academic Results Summary',
+      description: `Compare ${terms.cohortSingular.toLowerCase()} performance, pass rates, and ${terms.unitSingular.toLowerCase()} trends.`,
       icon: TrendingUp,
-      color: 'from-sky-600 to-blue-700',
-      tag: 'Module 12',
+      accent: 'text-sky-500 dark:text-sky-400',
     },
     {
       id: 'certificates-transcripts',
-      title: 'Certificates & Transcripts',
-      description: 'Generate verified Academic Transcripts, School Leaving Certificates, and Testimonials with digital signature.',
+      title: terms.isHigherEd ? 'Transcripts & Degree Audit' : 'Transcripts & Certificates',
+      description: terms.isHigherEd
+        ? 'Generate verified GPA/CGPA transcripts, graduation credit audits, and credentials.'
+        : 'Generate verified transcripts, leaving certificates, and learner testimonials.',
       icon: Award,
-      color: 'from-yellow-600 to-amber-600',
-      tag: 'Module 13',
+      accent: 'text-yellow-500 dark:text-yellow-400',
     },
   ];
 
+  const showALevel = sectorInfo.sector === 'SECONDARY' && aLevelEnabled;
+  const visibleModules = academicModules.filter((mod) => {
+    if (mod.id === 'a-level-combinations' && !showALevel) return false;
+    return checkRouteAccess(user, activeRole || user?.role || '', mod.id, hasPermission).allowed;
+  });
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
+      <div className="flex items-center justify-center min-h-[360px]">
         <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
       </div>
     );
@@ -147,78 +190,77 @@ export const AcademicsHubPage: React.FC<AcademicsHubProps> = ({ onNavigate }) =>
   return (
     <div className="space-y-6 pb-12">
       {/* Top Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 p-6 md:p-8 border border-blue-800/60 shadow-2xl">
-        <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-semibold mb-3">
-            <Sparkles className="w-3.5 h-3.5" /> SchoolSoul V5 – Academics & Assessment Operating Engine
+      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-6 md:p-8 border border-slate-800 text-white">
+        <div className="max-w-3xl">
+          <div className="text-xs font-semibold text-blue-400 mb-1">
+            {schoolProfile?.schoolName || 'SchoolSoul OS'} · {terms.structureLabel}
           </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
-            Academics, Assessment & Reporting Operations Hub
+          <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
+            {terms.isHigherEd
+              ? 'Programmes, Courses, Grading & Transcripts'
+              : terms.isPrimary
+              ? 'Primary Learning Areas, Assessment & Pupil Reports'
+              : 'Teaching, Grading and Reports'}
           </h1>
-          <p className="text-xs md:text-sm text-slate-300 mt-2 leading-relaxed">
-            Ugandan Curriculum aligned (NCDC Lower Secondary CBC, UNEB O/A-Level & Primary Thematic) with automated timetables, lesson plans, offline digital gradebooks, report cards with QR cryptographic verification, and transcripts.
+          <p className="text-sm text-slate-300 mt-2 leading-relaxed">
+            {terms.isHigherEd
+              ? 'Manage university/TVET programmes, credit units, semester registrations, GPA grading, and verified transcripts.'
+              : `Manage ${terms.cohortPlural.toLowerCase()}, ${terms.unitPlural.toLowerCase()}, timetables, exam marks, and ${terms.reportLabel.toLowerCase()} in one place.`}
           </p>
         </div>
 
-        {/* Quick Stats Grid */}
+        {/* Real Stats Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-slate-800">
-          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800">
-            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Active Classes</p>
-            <p className="text-xl font-black text-white mt-0.5">{stats.totalClasses}</p>
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+            <p className="text-xs font-semibold text-slate-400">{terms.cohortPlural}</p>
+            <p className="text-xl font-bold text-white mt-0.5 tabular-nums">{stats.totalClasses}</p>
           </div>
-          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800">
-            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Configured Subjects</p>
-            <p className="text-xl font-black text-emerald-400 mt-0.5">{stats.totalSubjects}</p>
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+            <p className="text-xs font-semibold text-slate-400">{terms.unitPlural}</p>
+            <p className="text-xl font-bold text-emerald-400 mt-0.5 tabular-nums">{stats.totalSubjects}</p>
           </div>
-          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800">
-            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Pass Rate Average</p>
-            <p className="text-xl font-black text-blue-400 mt-0.5">{stats.overallPassRatePercent}%</p>
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+            <p className="text-xs font-semibold text-slate-400">{terms.isHigherEd ? 'Transcripts / Reports' : terms.reportLabel}</p>
+            <p className="text-xl font-bold text-purple-400 mt-0.5 tabular-nums">{stats.generatedReportsCount}</p>
           </div>
-          <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-slate-800">
-            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Generated Reports</p>
-            <p className="text-xl font-black text-purple-400 mt-0.5">{stats.generatedReportsCount}</p>
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+            <p className="text-xs font-semibold text-slate-400">Pass Rate</p>
+            <p className="text-xl font-bold text-blue-400 mt-0.5 tabular-nums">{stats.passRateLabel}</p>
           </div>
         </div>
       </div>
 
       {/* Modules Directory Grid */}
       <div className="space-y-3">
-        <h2 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-blue-400" /> Academic Engine Sub-Modules
+        <h2 className="text-sm font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-2">
+          <BookOpen className="w-4 h-4 text-blue-500" /> Available {terms.educatorSingular} &amp; Academic Tools
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {academicModules.map((mod) => {
+          {visibleModules.map((mod) => {
             const IconComp = mod.icon;
             return (
-              <div
+              <button
                 key={mod.id}
                 onClick={() => onNavigate(mod.id)}
-                className="group relative p-5 rounded-2xl bg-slate-900 border border-slate-800 hover:border-blue-500/50 hover:shadow-xl hover:shadow-blue-500/10 transition-all cursor-pointer flex flex-col justify-between"
+                className="text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 transition-colors flex flex-col justify-between gap-4 min-h-[144px] cursor-pointer"
               >
-                <div>
+                <div className="w-full">
                   <div className="flex items-center justify-between mb-3">
-                    <div className={`p-3 rounded-xl bg-gradient-to-br ${mod.color} text-white shadow-md`}>
+                    <div className={`p-2.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 ${mod.accent}`}>
                       <IconComp className="w-5 h-5" />
                     </div>
-                    <span className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 border border-slate-700 text-[10px] font-bold">
-                      {mod.tag}
-                    </span>
+                    <ArrowRight className="w-4 h-4 text-slate-400" />
                   </div>
 
-                  <h3 className="text-sm font-bold text-white group-hover:text-blue-400 transition-colors">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     {mod.title}
                   </h3>
-                  <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
                     {mod.description}
                   </p>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-blue-400 font-semibold group-hover:translate-x-1 transition-transform">
-                  <span>Open Module</span>
-                  <span>→</span>
-                </div>
-              </div>
+              </button>
             );
           })}
         </div>

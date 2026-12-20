@@ -53,6 +53,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
   const [newMatUrl, setNewMatUrl] = useState<string>('');
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -80,6 +81,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
     if (!title.trim() || !scheduledDate || !startTime || !endTime) return;
 
     setIsSubmitting(true);
+    setFormError(null);
     try {
       const created = await liveLearningApi.createLiveClass({
         title: title.trim(),
@@ -108,7 +110,7 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
       onClassCreated(created);
       onClose();
     } catch (err: any) {
-      alert(`Error scheduling class: ${err.message}`);
+      setFormError(`Could not schedule class: ${err.message || 'Please check details and try again.'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -369,6 +371,12 @@ export const CreateLiveClassModal: React.FC<CreateLiveClassModalProps> = ({
               </div>
             )}
           </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+              {formError}
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex items-center gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">

@@ -14,7 +14,7 @@ export const MultiSchoolSwitcher: React.FC<{ className?: string }> = ({ classNam
   const [schools, setSchools] = useState<UserSchoolMembership[]>([
     {
       schoolId: schoolProfile?.id || 'school-ug-001',
-      schoolName: schoolProfile?.schoolName || 'Victoria Horizon International School',
+      schoolName: schoolProfile?.schoolName || 'SchoolSoul OS Institution',
       countryCode: schoolProfile?.countryCode || 'UG',
       countryName: schoolProfile?.country || 'Uganda',
       flagEmoji: '🇺🇬',

@@ -72,6 +72,8 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
 
   const [selectedRoleOverride, setSelectedRoleOverride] = useState<Record<string, string>>({});
   const [reviewComment, setReviewComment] = useState<Record<string, string>>({});
+  const [rejectTarget, setRejectTarget] = useState<JoinRequest | null>(null);
+  const [rejectReason, setRejectReason] = useState<string>('Information could not be verified by administration');
 
   useEffect(() => {
     if (isOpen) {
@@ -136,9 +138,6 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
   };
 
   const handleReject = async (req: JoinRequest) => {
-    const reason = window.prompt(`Provide rejection reason for ${req.fullName}:`, 'Information could not be verified by administration');
-    if (reason === null) return;
-
     setProcessingId(req.id);
     setActionError(null);
     setActionSuccess(null);
@@ -152,7 +151,7 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          reason: reason || 'Information could not be verified',
+          reason: rejectReason.trim() || 'Information could not be verified',
         }),
       });
 
@@ -162,6 +161,7 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
       }
 
       setActionSuccess(`Rejected join request for ${req.fullName}.`);
+      setRejectTarget(null);
       await loadRequests();
       if (onUpdated) onUpdated();
     } catch (err: any) {
@@ -390,7 +390,10 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
                       <div className="flex items-center gap-2">
                         <button
                           disabled={isProcessing}
-                          onClick={() => handleReject(r)}
+                          onClick={() => {
+                            setRejectTarget(r);
+                            setRejectReason('Information could not be verified by administration');
+                          }}
                           className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-200 hover:bg-rose-100 dark:bg-slate-700 dark:hover:bg-rose-950/60 text-slate-700 dark:text-slate-300 hover:text-rose-600 font-bold text-xs transition cursor-pointer"
                         >
                           Reject
@@ -404,6 +407,37 @@ export const SchoolJoinRequestsModal: React.FC<SchoolJoinRequestsModalProps> = (
                           <span>Approve Access</span>
                         </button>
                       </div>
+
+                      {rejectTarget?.id === r.id && (
+                        <div className="w-full mt-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-2">
+                          <label className="block text-[11px] font-bold text-rose-800 dark:text-rose-200">
+                            Reason for rejecting {r.fullName}:
+                          </label>
+                          <input
+                            type="text"
+                            value={rejectReason}
+                            onChange={(e) => setRejectReason(e.target.value)}
+                            className="w-full px-3 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-slate-900 dark:text-white"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRejectTarget(null)}
+                              className="px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isProcessing}
+                              onClick={() => handleReject(r)}
+                              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                            >
+                              Confirm Reject
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

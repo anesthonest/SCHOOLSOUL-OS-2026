@@ -109,6 +109,7 @@ export const SchoolSoulConnectPage: React.FC = () => {
 
   // Copied alert notification
   const [copiedText, setCopiedText] = useState<string | null>(null);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   // Load state on mount
   useEffect(() => {
@@ -136,12 +137,13 @@ export const SchoolSoulConnectPage: React.FC = () => {
   const handleConnectManual = async () => {
     if (!manualIpInput) return;
     try {
+      setConnectError(null);
       await connectService.connectToManualServer(manualIpInput, manualCodeInput);
       setManualIpInput('');
       setManualCodeInput('');
       refreshAllData();
     } catch (err: any) {
-      alert(err.message);
+      setConnectError(err?.message || 'Could not connect to the specified server.');
     }
   };
 
@@ -554,6 +556,15 @@ export const SchoolSoulConnectPage: React.FC = () => {
               <Terminal className="w-5 h-5 text-indigo-600" />
               Manual Connection Methods (If Auto-Discovery is Restricted)
             </h3>
+
+            {connectError && (
+              <div className="px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2">
+                <span>{connectError}</span>
+                <button type="button" onClick={() => setConnectError(null)} className="text-[11px] font-bold underline">
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {/* Method A: IP Entry */}
@@ -1174,7 +1185,7 @@ export const SchoolSoulConnectPage: React.FC = () => {
               Module 13 – SchoolSoul Server Migration Tool
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Enables moving the active SchoolSoul primary server to another PC on campus. Transfers database records, media assets, device registrations, and user accounts with cryptographic SHA-256 verification.
+              Helps move the main SchoolSoul system to another computer at school. Safely transfers student records, files, device links, and user accounts with full safety checks.
             </p>
 
             <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3 max-w-xl">

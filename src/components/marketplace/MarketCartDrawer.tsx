@@ -75,6 +75,7 @@ export const MarketCartDrawer: React.FC<Props> = ({
   const [orderCompleted, setOrderCompleted] = useState<any | null>(null);
   const [isVerifyingPesapal, setIsVerifyingPesapal] = useState(false);
   const [pesapalVerificationMsg, setPesapalVerificationMsg] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   // Real-time phone validation & routing feedback
   const phoneValidation = useMemo(() => {
@@ -140,15 +141,16 @@ export const MarketCartDrawer: React.FC<Props> = ({
 
   const handleCheckout = async () => {
     if (cartItems.length === 0) return;
+    setCheckoutError(null);
 
     // Validate phone number when Mobile Money is chosen
     if (paymentMethod === 'MTN_MOBILE_MONEY' || paymentMethod === 'AIRTEL_MONEY') {
       if (!recipientPhone.trim()) {
-        alert('Please enter your mobile money phone number.');
+        setCheckoutError('Please enter your mobile money phone number.');
         return;
       }
       if (!phoneValidation.isValid && phoneValidation.error) {
-        alert(phoneValidation.error);
+        setCheckoutError(phoneValidation.error);
         return;
       }
     }
@@ -206,11 +208,11 @@ export const MarketCartDrawer: React.FC<Props> = ({
         });
         onClearCart();
       } else {
-        alert(res.error || 'Failed to place order.');
+        setCheckoutError(res.error || 'Failed to place order.');
       }
     } catch (err: any) {
       console.error('Order checkout error:', err);
-      alert('An error occurred while checking out.');
+      setCheckoutError('An error occurred while checking out. Please try again.');
     } finally {
       setIsSubmittingOrder(false);
     }
@@ -881,6 +883,14 @@ export const MarketCartDrawer: React.FC<Props> = ({
         {/* Footer Checkout Bar */}
         {!orderCompleted && cartItems.length > 0 && (
           <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
+            {checkoutError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                <span>{checkoutError}</span>
+                <button type="button" onClick={() => setCheckoutError(null)} className="text-rose-500 hover:text-rose-700 font-bold">
+                  ×
+                </button>
+              </div>
+            )}
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-600">
                 <span>Products Subtotal</span>

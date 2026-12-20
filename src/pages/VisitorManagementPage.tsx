@@ -29,6 +29,8 @@ export const VisitorManagementPage: React.FC = () => {
 
   // Check-in modal
   const [showCheckInModal, setShowCheckInModal] = useState(false);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [confirmDeleteVisitor, setConfirmDeleteVisitor] = useState<{ id: string; name: string } | null>(null);
   const [form, setForm] = useState({
     visitorName: '',
     phone: '',
@@ -61,9 +63,10 @@ export const VisitorManagementPage: React.FC = () => {
   const handleCheckInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.visitorName || !form.personToVisit) {
-      alert('Visitor name and person to visit are required');
+      setCheckInError('Visitor name and person to visit are required.');
       return;
     }
+    setCheckInError(null);
 
     const newVis = await checkInVisitor(form, 'usr-gate-1', 'Gate Security - John');
     setShowCheckInModal(false);
@@ -84,11 +87,15 @@ export const VisitorManagementPage: React.FC = () => {
     await loadVisitors();
   };
 
-  const handleDeleteVisitor = async (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to delete the visitor log for "${name}"?`)) {
-      await deleteVisitorRecord(id, 'usr-gate-1', 'Gate Security - John');
-      await loadVisitors();
-    }
+  const handleDeleteVisitor = (id: string, name: string) => {
+    setConfirmDeleteVisitor({ id, name });
+  };
+
+  const confirmDeleteVisitorAction = async () => {
+    if (!confirmDeleteVisitor) return;
+    await deleteVisitorRecord(confirmDeleteVisitor.id, 'usr-gate-1', 'Gate Security - John');
+    setConfirmDeleteVisitor(null);
+    await loadVisitors();
   };
 
   const filteredVisitors = visitors.filter((v) => {
@@ -253,6 +260,11 @@ export const VisitorManagementPage: React.FC = () => {
             <h3 className="font-bold text-gray-900 text-lg mb-4">Gate Security Visitor Check-In</h3>
 
             <form onSubmit={handleCheckInSubmit} className="space-y-4">
+              {checkInError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {checkInError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Visitor Full Name *</label>
                 <input
@@ -371,6 +383,34 @@ export const VisitorManagementPage: React.FC = () => {
                 className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl flex items-center gap-1.5"
               >
                 <Printer className="w-3.5 h-3.5" /> Print Badge
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Visitor Confirmation Modal */}
+      {confirmDeleteVisitor && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-gray-100 space-y-4">
+            <h3 className="font-bold text-gray-900 text-base">Delete Visitor Record?</h3>
+            <p className="text-xs text-gray-600">
+              Are you sure you want to delete the visitor log for <span className="font-bold">"{confirmDeleteVisitor.name}"</span>?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteVisitor(null)}
+                className="px-4 py-2 text-xs font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteVisitorAction}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl"
+              >
+                Delete
               </button>
             </div>
           </div>

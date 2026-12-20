@@ -1,0 +1,1260 @@
+# SCHOOLSOUL OS — COMPLETE ORIGINAL SYSTEM RESTORATION, DASHBOARD RECOVERY, UI/UX RESTORATION AND FEATURE INTEGRATION
+
+**Project:** SchoolSoul OS  
+**Developer:** VINEXSAH TECHNOLOGIES  
+**Current reported version:** V8.0  
+**Last reported schema:** 2026.8.0  
+**Live reference:** https://schoolsoul-os.onrender.com/  
+**Institutional data to protect:** St. Jude International Academy & Technical Institute.
+
+---
+
+# FOUNDER'S NON-NEGOTIABLE DIRECTIVE
+
+Continue developing the EXISTING SchoolSoul OS project.
+
+The founder has supplied three screenshots showing the original SchoolSoul OS interface. These screenshots are mandatory visual references.
+
+The founder does not want a newly invented dashboard, a new navigation structure, a simplified prototype, or a different school management application.
+
+The assignment is to restore the original SchoolSoul OS, recover its existing dashboards and modules, preserve its functionality, and integrate the twelve missing requirements identified during a real school evaluation in Uganda.
+
+**RESTORATION MUST COME BEFORE REDESIGN.**
+
+Do not:
+- Invent new features.
+- Invent new dashboard categories.
+- Replace the original navigation.
+- Remove original modules.
+- Merge unrelated dashboards.
+- Replace the original colours.
+- Replace the original central dashboard.
+- Remove historical functionality.
+- Reset the institutional database.
+- Replace the original application with a generic school management template.
+- Claim successful restoration without actual verification.
+
+Use the historical project source, existing components, routes, documentation and original screenshots as evidence.
+
+Where an original feature cannot be recovered, report the limitation instead of pretending it was recovered.
+
+# PHASE 1 — INSPECT THE EXISTING PROJECT BEFORE CHANGING IT
+
+Inspect the complete existing SchoolSoul OS project.
+
+Investigate:
+
+1. Existing source-code structure.
+2. All dashboard components.
+3. Existing layout components.
+4. Navbar and header components.
+5. Sidebar and menu components.
+6. Mobile bottom navigation.
+7. All role-specific dashboards.
+8. Existing route definitions.
+9. All existing school modules.
+10. Existing API endpoints.
+11. Database models and migrations.
+12. Existing permission and role configurations.
+13. Existing theme and colour definitions.
+14. Historical development documentation.
+15. Previous version directories and checkpoints.
+16. Existing backup and recovery functionality.
+17. Existing QR workflows.
+18. Existing offline and synchronisation functionality.
+19. Existing payment integrations.
+20. Existing reporting and document export functions.
+
+Investigate all available historical versions and checkpoints from V1 through V8 and later module directories where they exist.
+
+Do not assume every version is available.
+
+Identify:
+- Original components still working.
+- Components that have been changed.
+- Components that have been hidden.
+- Components that have been disconnected.
+- Components that have been duplicated.
+- Components that have been replaced.
+- Components that have been deleted but can be recovered from existing backups.
+- Components that cannot be recovered.
+
+Create an internal historical feature inventory.
+
+Do not begin by changing the dashboard.
+
+First understand the existing architecture.
+
+# PHASE 2 — RESTORE THE ORIGINAL SCHOOLSOUL COLOURS AND VISUAL IDENTITY
+
+Use the three supplied screenshots as mandatory references.
+
+Restore the original SchoolSoul appearance.
+
+The original visual direction includes:
+
+- Dark navy and near-black application backgrounds.
+- Deep navy side navigation.
+- Blue active navigation items.
+- Blue and purple gradient welcome dashboard.
+- Original green Commercial & Value Center button.
+- Original purple V9 Engagement Hub button.
+- Original blue Sync Server button.
+- White School Settings button.
+- Original card backgrounds and borders.
+- Original typography, spacing and rounded corners.
+- Original icon style.
+- Original prominent circular QR action.
+- Original dark and light theme controls where supported.
+
+Do not introduce a new colour system.
+
+Do not change the SchoolSoul brand identity.
+
+Do not turn the original dark dashboard into a white dashboard.
+
+Preserve the original light theme if it already exists, but restore the screenshot's dark appearance as the original reference.
+
+Check colour contrast and mobile readability without changing the visual identity.
+
+# PHASE 3 — RESTORE THE ORIGINAL CENTRAL DASHBOARD
+
+Restore the original central dashboard.
+
+The dashboard must preserve the original structure shown in the supplied screenshots.
+
+## A. Welcome banner
+
+Restore:
+
+- School logo or identity.
+- User's actual assigned role.
+- Current date.
+- Welcome message.
+- School name.
+- Current academic year and term.
+
+The role must come from the authenticated account and approved role assignment.
+
+Do not use a fabricated role.
+
+## B. Original dashboard actions
+
+Restore the original buttons:
+
+1. Commercial & Value Center.
+2. V9 Engagement Hub.
+3. Sync Server.
+4. School Settings.
+
+Each button must open its actual existing module or function.
+
+Do not replace them with invented actions.
+
+Do not leave buttons that do nothing.
+
+## C. Original information cards
+
+Restore the original dashboard cards, including:
+
+- Total System Users.
+- Database Engine.
+- Academic Period.
+- Existing school operations information.
+- Other original dashboard cards found in the project.
+
+Display actual information from the existing database and APIs.
+
+The database engine card must report the real active storage system.
+
+The synchronisation card must use actual synchronisation state.
+
+Do not report that the system is online, synced or backed up without evidence.
+
+## D. Role-specific information
+
+The central dashboard must preserve role-specific information.
+
+A student should not receive the same dashboard data as a bursar.
+
+A parent should only see information about their linked children.
+
+A teacher should see assigned teaching responsibilities.
+
+A DOS should see academic administration information.
+
+A headteacher should see authorised school-wide information.
+
+Preserve the existing role-specific workspace architecture.
+
+# PHASE 4 — RESTORE THE ORIGINAL SIDE DRAWER AND NUMBERED MENU HIERARCHY
+
+The original side drawer is one of the most important parts of SchoolSoul OS.
+
+Restore it to match the supplied screenshot.
+
+## A. Original upper section
+
+Display:
+
+- School logo.
+- School name.
+- User's assigned role.
+- Location or country identification where configured.
+- Close button.
+
+Below this section, restore:
+
+- Scan QR.
+- School QR.
+- Search dashboards and tools.
+
+The search must locate existing accessible pages and modules.
+
+It must not display inaccessible functions as usable shortcuts.
+
+## B. Restore the original menu categories
+
+Restore the original numbered, expandable menu hierarchy.
+
+The supplied screenshots visibly establish the following structure:
+
+### LEVEL 1: SCHOOL OVERVIEW
+
+Restore:
+- Central Dashboard.
+
+### LEVEL 3: ACADEMIC STRUCTURE
+
+Restore:
+- Academic Calendar.
+- Timetable Generator.
+
+Also reconnect the existing academic structure modules where their historical routes and components exist.
+
+### LEVEL 4: TEACHING & LEARNING
+
+Restore:
+- Live Virtual Classroom.
+- Homework & Tasks.
+
+Also reconnect existing teaching and learning modules.
+
+### LEVEL 5: STUDENT DEVELOPMENT
+
+Restore all existing modules historically belonging to this section.
+
+Inspect the existing source code and historical documentation to determine the original contents.
+
+Do not invent replacement modules.
+
+### LEVEL 6: SCHOOL OPERATIONS
+
+Restore all existing school operations modules.
+
+Inspect the original project to identify the correct modules and their original routes.
+
+### LEVEL 7: COMMUNICATION
+
+Restore the original communication modules.
+
+Recover existing messaging, announcements and communication functionality.
+
+### LEVEL 8: FINANCE & COMMERCE
+
+Restore:
+- School Market & Canteen.
+- Commercial & Value Center.
+
+Restore other existing finance and commerce modules discovered in the source.
+
+## C. Important menu restoration rules
+
+The screenshots do not establish every hidden menu item or the contents of every expanded category.
+
+Therefore:
+
+- Do not guess the missing category contents.
+- Inspect the historical source.
+- Recover the original module-to-category relationships.
+- Preserve original routes.
+- Preserve existing module names where appropriate.
+- Restore the original order wherever historical evidence exists.
+- Preserve expandable and collapsible behaviour.
+- Preserve category counters when they represent actual accessible items.
+- Ensure menu search works.
+- Ensure menu items open the correct pages.
+
+Do not replace the numbered hierarchy with the previous simplified three-category menu.
+
+Do not remove the original numbered levels.
+
+# PHASE 5 — RESTORE THE ORIGINAL TOP NAVIGATION
+
+Restore the original top application bar.
+
+Preserve the existing controls:
+
+- School identity or school selector.
+- School QR access.
+- Install SchoolSoul where supported.
+- QR access.
+- Help and User Guide.
+- Light/dark theme control.
+- Notifications.
+- User profile and account menu.
+
+Keep the header responsive.
+
+Do not duplicate controls unnecessarily.
+
+All controls must have working actions.
+
+# PHASE 6 — RESTORE THE ORIGINAL MOBILE BOTTOM NAVIGATION
+
+Restore the original mobile bottom navigation.
+
+The five original navigation positions are:
+
+1. Home.
+2. Attendance.
+3. Scan QR.
+4. Fees.
+5. Menu.
+
+The central Scan QR button must remain visually prominent and circular.
+
+Restore:
+- Original icon style.
+- Original blue active state.
+- Original dark background.
+- Original spacing.
+- Original labels.
+- Original position of the QR action.
+
+Each destination must open the correct existing route.
+
+Role permissions must determine which destination is available.
+
+If a role cannot access a particular destination, use the existing authorised route configuration rather than sending the user to an inaccessible page.
+
+Do not remove the five-item navigation arrangement.
+
+# PHASE 7 — RESTORE ALL ORIGINAL SCHOOLSOUL MODULES
+
+The original system was built as a comprehensive school operating system.
+
+Restore the existing modules from the source code and historical development records.
+
+Investigate and preserve all existing functionality in the following areas.
+
+## A. School overview and administration
+
+- Central Dashboard.
+- School Settings.
+- School Profile.
+- School Calendar.
+- Academic Years.
+- School Terms.
+- User Accounts.
+- School Roles.
+- School Regulations.
+- School Notices.
+- Staff Administration.
+
+## B. Academic structure
+
+- Academic Calendar.
+- Timetable Generator.
+- Classes.
+- Streams.
+- Subjects.
+- Subject Enrolment.
+- Teacher Subject Assignments.
+- A-Level Subject Combinations.
+- Grading Systems.
+- Examinations.
+- Mark Sheets.
+- Exam Results.
+- Report Cards.
+- Academic Reports.
+
+Preserve existing CBC, UNEB and other configured grading and examination systems.
+
+Do not replace the existing curriculum implementation with hard-coded grading rules.
+
+## C. Teaching and learning
+
+- Live Virtual Classroom.
+- Homework & Tasks.
+- Teacher Gradebook.
+- Learning resources.
+- Existing assignment and assessment workflows.
+- Existing teacher and student learning tools.
+
+## D. Student development
+
+Restore the existing student development modules found in the project, including historically implemented student-facing modules.
+
+Investigate the existing:
+- Student Passport.
+- Student Marketplace.
+- Clubs and Mentorship.
+- Innovation and Enterprise.
+- Student projects.
+- Student activities.
+- LearnGuard.
+- Existing student development and welfare functionality.
+
+Only restore modules actually supported by the source or historical records.
+
+## E. School operations
+
+Restore existing operational modules, including where implemented:
+
+- Admissions.
+- Student Registration.
+- Student Records.
+- Student Attendance.
+- Staff Attendance.
+- Staff Leave.
+- Staff Responsibilities.
+- Transport.
+- Library.
+- School Services.
+- Document Centre.
+- Backup and Recovery.
+- Existing operational management modules.
+
+## F. Communication
+
+Restore the existing:
+- Direct Messaging.
+- Announcements.
+- School Notices.
+- Parent Communication.
+- Teacher Communication.
+- Bulk SMS functionality where implemented.
+- WhatsApp integration where implemented.
+- Existing live communication modules.
+
+Do not claim external SMS or WhatsApp services are live without configured provider credentials and successful verification.
+
+## G. Finance and commerce
+
+Restore existing:
+- Finance Hub.
+- Student Fee Accounts.
+- Payment Records.
+- Receipts.
+- Financial Reports.
+- Income and Expenditure.
+- Reconciliation.
+- School Market & Canteen.
+- Commercial & Value Center.
+- Existing payment methods and provider adapters.
+
+Preserve the separation between school fee collections and SchoolSoul subscription payments.
+
+Do not redirect school fee collections into the company's subscription account.
+
+# PHASE 8 — RESTORE ALL ROLE-SPECIFIC DASHBOARDS
+
+Preserve the existing role architecture.
+
+Do not create one dashboard for everyone.
+
+Do not merge different roles merely because their responsibilities appear similar.
+
+Restore the original dashboard structure while retaining each role's correct permissions and information.
+
+## 1. School Owner
+
+Show authorised:
+- School overview.
+- School performance.
+- User and staff overview.
+- Financial summaries.
+- School settings.
+- System and school administration.
+- Reports.
+- School management controls.
+
+## 2. Administrator
+
+Show authorised:
+- User accounts.
+- Role management.
+- School settings.
+- System administration.
+- Security and audit information.
+- Backup and recovery.
+- Operational oversight.
+
+## 3. Headteacher
+
+Show authorised:
+- School overview.
+- Staff supervision.
+- School rules.
+- School notices.
+- Approvals.
+- School-wide reports.
+- Staff responsibilities.
+- Academic and operational oversight.
+
+## 4. Deputy Headteacher
+
+Show authorised:
+- Daily school operations.
+- Attendance oversight.
+- Staff supervision.
+- Discipline and welfare information.
+- Staff leave and assigned responsibilities.
+- Authorised reports.
+
+## 5. DOS / Academic Administrator
+
+Show authorised:
+- Academic structure.
+- Subjects.
+- Learner subject enrolment.
+- A-Level combinations.
+- Teacher subject assignments.
+- Timetables.
+- Grading.
+- Examinations.
+- Mark Sheets.
+- Academic approvals.
+- Report Cards.
+- Academic Reports.
+
+## 6. Department Head
+
+Show authorised:
+- Department overview.
+- Department subjects.
+- Teacher assignments.
+- Subject coverage.
+- Department academic records.
+- Mark sheet review where permitted.
+
+## 7. Bursar
+
+Show authorised:
+- Student fee accounts.
+- Expected fees.
+- Payments.
+- Outstanding balances.
+- Collections.
+- Receipts.
+- Financial reports.
+- Payment verification.
+
+## 8. Accountant
+
+Show authorised:
+- Financial records.
+- Income and expenditure.
+- Financial reports.
+- Reconciliation.
+- Approved payment records.
+- Audit information.
+- Financial controls.
+
+Preserve separation of duties between the Bursar and Accountant.
+
+## 9. Registrar
+
+Show authorised:
+- Student Registration.
+- Admissions.
+- Student Profiles.
+- Admission Numbers.
+- Classes and Streams.
+- Parent and Guardian Contacts.
+- Student Transfers and Status.
+- Class Lists.
+- Student Records.
+
+## 10. Class Teacher
+
+Show authorised:
+- Assigned Class.
+- Student Register.
+- Attendance.
+- Student Information.
+- Parent Contacts where permitted.
+- Class Lists.
+- Mark Sheets.
+- Class Reports.
+
+## 11. Teacher
+
+Show authorised:
+- Assigned Subjects.
+- Assigned Classes.
+- Attendance.
+- Homework and Tasks.
+- Mark Sheets.
+- Student Learning Records.
+- Live Virtual Classroom.
+- Teaching Responsibilities.
+
+## 12. Student
+
+Show only the student's own permitted:
+- Student Profile.
+- Enrolled Subjects.
+- Timetable.
+- Attendance.
+- Examination Results.
+- Report Cards.
+- Homework.
+- School Notices.
+- School Rules.
+- Permitted student development modules.
+
+## 13. Parent / Guardian
+
+Show only records belonging to linked children:
+- Child Profiles.
+- Attendance.
+- Fee Balances.
+- Payment Records.
+- Receipts.
+- Examination Results.
+- Report Cards.
+- School Notices.
+- School Rules.
+- Parent Communication.
+
+Never expose another parent's or student's private records.
+
+## 14. Other School Staff
+
+Show authorised:
+- Assigned Responsibilities.
+- Staff Information.
+- School Notices.
+- School Rules.
+- Staff Leave.
+- Relevant School Services.
+
+Do not expose academic, financial or student information without permission.
+
+# PHASE 9 — IMPLEMENT THE TWELVE MISSING SCHOOL EVALUATION REQUIREMENTS
+
+The following twelve requirements came from the actual school's handwritten evaluation report.
+
+They must be implemented in their correct existing dashboards.
+
+Do not create a new general dashboard for these functions.
+
+## 1. Student Registration
+
+Dashboard: Registrar / Student Administration.
+
+Implement:
+- Student registration.
+- Student profiles.
+- Admission numbers.
+- Class and stream assignment.
+- Student records.
+- Student search.
+- Student status.
+- Parent and guardian linking.
+
+Preserve existing admissions and student records.
+
+## 2. Learner Subjects
+
+Dashboard: DOS / Academic Administration.
+
+Implement:
+- Subject creation.
+- Subject editing.
+- Subject assignment.
+- Learner subject enrolment.
+- Teacher subject assignment.
+- Subject lists.
+- Subject reports.
+
+Subjects must be configurable by each school.
+
+## 3. A-Level Subject Combinations
+
+Dashboard: DOS / Academic Administration.
+
+Implement:
+- Create combinations.
+- Add subjects.
+- Edit combinations.
+- Assign learners.
+- Assign teachers.
+- View combination enrolment.
+- Generate combination class lists.
+
+Do not hard-code combinations.
+
+## 4. Parent Contacts
+
+Dashboard: Registrar / Student Administration.
+
+Implement:
+- Parent and guardian records.
+- Telephone numbers.
+- Multiple authorised contacts.
+- Student-parent linking.
+- Contact editing.
+- Contact searching.
+- Permission-controlled exports.
+
+## 5. Finance
+
+Dashboard: Bursar / Accountant.
+
+Implement:
+- Student fee accounts.
+- Expected fees.
+- Payments.
+- Balances.
+- Outstanding fees.
+- Payment history.
+- Collection summaries.
+- Financial reports.
+- Reconciliation.
+
+## 6. Receipts
+
+Dashboard: Bursar / Accountant.
+
+Implement:
+- Receipt generation.
+- Unique receipt numbers.
+- Receipt search.
+- Receipt preview.
+- PDF download.
+- Printing.
+- Verification.
+- Authorised cancellation and reversal.
+
+A receipt must only represent a recorded and confirmed payment.
+
+## 7. Reports and Report Designing
+
+Dashboard: Headteacher / DOS / School Administration according to permissions.
+
+Implement:
+- Student reports.
+- Academic reports.
+- Attendance reports.
+- Finance reports.
+- Staff reports.
+- Custom report layouts.
+- Report preview.
+- Saved report templates.
+- PDF export.
+- Spreadsheet export.
+
+## 8. Attendance
+
+Dashboard: Teacher / Class Teacher.
+
+Implement:
+- Class attendance.
+- Present status.
+- Absent status.
+- Late status.
+- Attendance history.
+- Authorised corrections.
+- Attendance summaries.
+- Downloadable attendance reports.
+
+## 9. Downloadable Class Lists
+
+Dashboard: Teacher / Class Teacher / DOS / authorised Registrar.
+
+Implement:
+- Class selection.
+- Stream selection.
+- Student list.
+- PDF download.
+- Spreadsheet export.
+- Print-friendly class registers.
+
+## 10. Downloadable Mark Sheets
+
+Dashboard: Teacher / DOS.
+
+Implement:
+- Blank mark sheets.
+- Examination selection.
+- Subject selection.
+- Marks entry.
+- Score validation.
+- Missing-mark detection.
+- Submission.
+- Approval.
+- PDF export.
+- Spreadsheet export.
+
+Approved marks must connect to the existing grading and report card systems.
+
+Distinguish a missing mark from a genuine zero.
+
+## 11. Staff and Their Responsibilities
+
+Dashboard: Headteacher / School Administration.
+
+Implement:
+- Staff records.
+- Departments.
+- Duties.
+- Responsibilities.
+- Class assignments.
+- Subject assignments.
+- Responsibility history.
+- Staff-specific task views.
+
+## 12. Roles and Regulations
+
+Dashboard: Headteacher / School Administration.
+
+Implement:
+- School roles.
+- Permission management.
+- Approved role assignments.
+- School regulations.
+- Rule categories.
+- Publication.
+- Archiving.
+- Audience visibility.
+- Audit history.
+
+Preserve the existing role and permission system.
+
+# PHASE 10 — SIMPLE ENGLISH THROUGHOUT SCHOOLSOUL
+
+The founder requires simple English throughout the entire system.
+
+Apply this to:
+- Dashboards.
+- Side menu.
+- Buttons.
+- Page headings.
+- Forms.
+- Instructions.
+- Notifications.
+- Error messages.
+- Empty states.
+- Reports.
+- User guides.
+
+Examples:
+
+| Avoid | Use |
+|---|---|
+| Learner Registry | Student Registration |
+| Personnel Management | Staff |
+| Academic Configuration | Subjects |
+| Assessment Analytics | Exam Results |
+| Transaction Ledger | Payment Records |
+| Financial Reconciliation | Check Payments |
+| User Provisioning | Add User |
+| Generate Output | Create Report |
+| Pending Workflow | Waiting for Approval |
+| Institutional Governance | School Rules |
+| Student Document Repository | Student Documents |
+
+Keep necessary school terms such as:
+- Admission Number.
+- Subject.
+- Grading.
+- Examination.
+- Report Card.
+- Academic Year.
+- Term.
+- Class.
+- Stream.
+
+Do not rename database fields, API properties or backend contracts merely to simplify visible wording.
+
+Keep English clear, short and understandable to school staff in Uganda.
+
+# PHASE 11 — ORIGINAL DASHBOARD PLACEMENT
+
+Do not create unnecessary duplicate dashboards.
+
+Do not put every feature into the administrator dashboard.
+
+Preserve the original role-specific dashboards and module placement.
+
+Use this placement:
+
+| Feature | Correct dashboard |
+|---|---|
+| Student Registration | Registrar |
+| Student Records | Registrar |
+| Parent Contacts | Registrar |
+| Subjects | DOS |
+| Learner Subject Enrolment | DOS |
+| A-Level Combinations | DOS |
+| Grading | DOS |
+| Examinations | DOS / Teacher |
+| Attendance | Teacher / Class Teacher |
+| Class Lists | Teacher / Class Teacher / DOS |
+| Mark Sheets | Teacher / DOS |
+| Finance | Bursar / Accountant |
+| Receipts | Bursar / Accountant |
+| Financial Reconciliation | Accountant |
+| Reports and Report Designing | Headteacher / DOS / authorised administration |
+| Staff Responsibilities | Headteacher / School Administration |
+| Roles and Permissions | School Owner / Administrator / authorised Headteacher |
+| School Rules | Headteacher / School Administration |
+| Student Information | Student's own dashboard |
+| Child Information | Linked Parent dashboard |
+| Assigned Responsibilities | Relevant Staff dashboard |
+
+The same feature may appear in more than one dashboard when the user is authorised.
+
+The backend must enforce access permissions.
+
+# PHASE 12 — PRESERVE ORIGINAL QR, OFFLINE AND SYNCHRONISATION FUNCTIONALITY
+
+Preserve the established QR workflow:
+
+Scan QR → identify school → select member category → enter details → submit request → waiting for approval → authorised administrator approves → correct role dashboard opens.
+
+Preserve:
+- QR generation.
+- School QR.
+- Secure invitation links.
+- Expiry.
+- Revocation.
+- Approval controls.
+- Audit records.
+- Existing security protections.
+
+Do not permit a user to select a privileged role and automatically gain that role.
+
+Preserve existing offline-first functionality:
+- Local data access.
+- IndexedDB.
+- Offline queue.
+- Synchronisation.
+- Retry handling.
+- Conflict handling.
+- Safe multi-device updates.
+
+Display actual states:
+- Online.
+- Offline.
+- Syncing.
+- Waiting to Sync.
+- Sync Error.
+- Synced.
+
+Do not show false synchronisation success.
+
+# PHASE 13 — PRESERVE PAYMENTS AND FINANCIAL INTEGRITY
+
+Inspect and preserve existing payment architecture.
+
+Investigate:
+- Pesapal 3.0.
+- MTN Mobile Money.
+- Airtel Money.
+- Bank Transfer.
+- Existing payment adapters.
+- Subscription billing.
+- School fee collections.
+
+Keep these financial activities separate:
+
+1. School fee collections.
+2. SchoolSoul subscriptions.
+3. Other school payments.
+4. Marketplace transactions.
+
+Do not invent merchant credentials.
+
+Do not claim that live payment processing works without a verified live transaction.
+
+Provider callbacks and server-side verification must remain authoritative.
+
+Preserve unique payment references, idempotency, reconciliation and audit history.
+
+# PHASE 14 — PROTECT THE INSTITUTIONAL DATABASE
+
+Protect St. Jude International Academy & Technical Institute.
+
+Historical baseline:
+- 271 total students.
+- 98 tenant-scoped students.
+- 106 users.
+- Schema 2026.8.0.
+
+These figures must be checked against the actual current database before use.
+
+Do not recreate these records from the historical figures.
+
+Do not delete or reset the institutional database.
+
+Do not directly modify the live Render production database during restoration or testing.
+
+Before database changes:
+1. Inspect the current database.
+2. Create a backup.
+3. Verify the backup can be read.
+4. Use versioned migrations.
+5. Preserve all existing records and relationships.
+6. Test migrations in a safe development environment.
+7. Verify tenant isolation.
+8. Verify financial records.
+9. Verify rollback procedures.
+
+Never run destructive migrations against production.
+
+# PHASE 15 — ACTUAL TESTING
+
+Do not declare success just because the build passes.
+
+## A. Visual restoration
+
+Compare the restored application with all three supplied screenshots.
+
+Verify:
+- Original central dashboard.
+- Original colours.
+- Original welcome banner.
+- Original dashboard cards.
+- Original side drawer.
+- Original numbered menu hierarchy.
+- Original top navigation.
+- Original bottom navigation.
+- Original QR action.
+- Original mobile layout.
+
+## B. Navigation testing
+
+Open every restored menu category.
+
+Open every relevant module.
+
+Click every important dashboard action.
+
+Verify that no button is dead.
+
+Verify that no menu item opens the wrong page.
+
+Verify that authorised routes do not produce unexpected 403 errors.
+
+## C. Role testing
+
+Test all fourteen role experiences:
+- School Owner.
+- Administrator.
+- Headteacher.
+- Deputy Headteacher.
+- DOS.
+- Department Head.
+- Bursar.
+- Accountant.
+- Registrar.
+- Class Teacher.
+- Teacher.
+- Student.
+- Parent.
+- Other Staff.
+
+Verify both visible permissions and backend enforcement.
+
+## D. Feature testing
+
+Test all twelve handwritten school requirements individually.
+
+## E. Technical testing
+
+Run:
+- TypeScript checks.
+- Production build.
+- Existing regression tests.
+- New restoration tests.
+- API tests.
+- Database tests.
+- Permission tests.
+- Tenant-isolation tests.
+- Offline tests.
+- QR workflow tests.
+- Payment architecture tests.
+- PDF exports.
+- Spreadsheet exports.
+- Backup and recovery tests.
+
+## F. Browser testing
+
+Use the available browser automation or actual browser environment.
+
+Test:
+- Mobile viewport.
+- Desktop viewport.
+- Side drawer.
+- Expandable categories.
+- Dashboard cards.
+- Buttons.
+- QR entry.
+- Role switching where authorised.
+- Page navigation.
+- Document generation and downloads.
+
+If browser testing is unavailable, state this clearly.
+
+Do not claim that visual restoration was verified without viewing the actual application.
+
+# PHASE 16 — SOURCE CONTROL AND RECOVERY
+
+Preserve the existing project.
+
+Before major changes:
+- Inspect the current source state.
+- Identify available Git repositories and branches.
+- Check for previous backups.
+- Create a safe development checkpoint.
+- Record changed files.
+- Preserve existing source exports.
+
+If Git is not available, report that limitation.
+
+Do not fabricate commits or source history.
+
+Do not overwrite the only available working copy.
+
+Do not delete historical directories to save space.
+
+# PHASE 17 — FINAL ACCEPTANCE CRITERIA
+
+The restoration is not complete until the following are demonstrated:
+
+1. Original SchoolSoul central dashboard restored.
+2. Original dark navy and blue/purple colour scheme restored.
+3. Original welcome banner restored.
+4. Original dashboard cards restored.
+5. Commercial & Value Center restored.
+6. V9 Engagement Hub restored.
+7. Original numbered side menu restored.
+8. All original accessible modules reconnected.
+9. Original top navigation restored.
+10. Original five-position mobile bottom navigation restored.
+11. Central QR action restored.
+12. Original role-specific dashboards restored.
+13. All twelve handwritten school requirements implemented or individually reported as incomplete.
+14. Simple English applied consistently.
+15. Existing QR functionality preserved.
+16. Existing offline functionality preserved.
+17. Existing payment architecture preserved.
+18. Existing school records preserved.
+19. No new critical runtime errors.
+20. Important navigation and actions tested.
+21. Mobile and desktop interfaces checked.
+22. Database migration and backup status documented.
+
+# PHASE 18 — REQUIRED FINAL REPORT
+
+Produce a factual implementation report containing:
+
+A. Original source-code investigation.
+
+B. Historical development checkpoints located.
+
+C. Original SchoolSoul architecture recovered.
+
+D. Original dashboard and menu structure restored.
+
+E. Original colours and UI/UX restoration results.
+
+F. Original numbered menu hierarchy and module mapping.
+
+G. Central dashboard restoration.
+
+H. Mobile and desktop navigation restoration.
+
+I. Role-specific dashboards restored.
+
+J. Existing features preserved.
+
+K. Features restored from historical source.
+
+L. Features reconstructed from historical evidence.
+
+M. Twelve handwritten requirements and individual implementation status.
+
+N. Simple English improvements.
+
+O. Errors discovered and fixed.
+
+P. Database backup and migration results.
+
+Q. Security and permissions testing.
+
+R. TypeScript and build results.
+
+S. Automated test results.
+
+T. Browser and mobile testing results.
+
+U. Features not tested.
+
+V. Remaining limitations.
+
+W. Updated application version and schema.
+
+X. Source-control checkpoint and export information.
+
+For every feature, distinguish:
+
+- Restored from historical source.
+- Reconstructed from historical evidence.
+- Already working and preserved.
+- Newly implemented to meet the handwritten requirements.
+- Not implemented.
+- Tested and verified.
+- Not tested.
+
+Do not invent evidence.
+
+Do not claim production readiness from build and automated tests alone.
+
+---
+
+# FINAL FOUNDER'S INSTRUCTION
+
+I want the original SchoolSoul OS we built.
+
+I want the original dashboard, original colours, original numbered side menu, original module hierarchy, original navigation and all the original school operating system capabilities.
+
+The three supplied screenshots are mandatory visual references.
+
+Restore the existing system before implementing changes.
+
+Recover the original modules from the existing project and historical development work.
+
+Place the twelve missing school evaluation requirements in their correct existing dashboards.
+
+Use simple English throughout the application.
+
+Preserve every working feature.
+
+Preserve the institutional database.
+
+Do not invent new features.
+
+Do not create a different SchoolSoul OS.
+
+Do not remove existing functionality.
+
+Do not declare completion without actual testing.
+
+**Start by inspecting the existing project. Restore the original SchoolSoul OS. Then complete and verify the missing requirements.**
+
+SchoolSoul OS — Developed by VINEXSAH TECHNOLOGIES. All rights reserved.

@@ -66,6 +66,7 @@ export const VirtualClassroomView: React.FC<VirtualClassroomViewProps> = ({
   const [lowLightFilterEnabled, setLowLightFilterEnabled] = useState<boolean>(false);
   const [floatingReactions, setFloatingReactions] = useState<{ id: string; emoji: string; x: number }[]>([]);
   const [showReactionPicker, setShowReactionPicker] = useState<boolean>(false);
+  const [showEndConfirm, setShowEndConfirm] = useState<boolean>(false);
 
   // Whiteboard sync state
   const [incomingStroke, setIncomingStroke] = useState<WhiteboardStroke | null>(null);
@@ -325,10 +326,9 @@ export const VirtualClassroomView: React.FC<VirtualClassroomViewProps> = ({
   };
 
   const handleEndClassSession = async () => {
-    if (window.confirm('Are you sure you want to end this live class session for everyone?')) {
-      await liveLearningApi.endLiveClass(liveClass.id);
-      onLeaveClass();
-    }
+    setShowEndConfirm(false);
+    await liveLearningApi.endLiveClass(liveClass.id);
+    onLeaveClass();
   };
 
   const formatTimer = (totalSec: number) => {
@@ -765,7 +765,7 @@ export const VirtualClassroomView: React.FC<VirtualClassroomViewProps> = ({
           {isHost ? (
             <button
               type="button"
-              onClick={handleEndClassSession}
+              onClick={() => setShowEndConfirm(true)}
               className="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-rose-600/30 transition-all"
             >
               <PhoneOff className="w-4 h-4" />
@@ -783,6 +783,33 @@ export const VirtualClassroomView: React.FC<VirtualClassroomViewProps> = ({
           )}
         </div>
       </footer>
+
+      {showEndConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <h3 className="text-sm font-bold text-white">End Live Class for Everyone?</h3>
+            <p className="text-xs text-slate-300">
+              All students and teachers in this room will be disconnected and the lesson will end.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEndConfirm(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleEndClassSession}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                End Lesson
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

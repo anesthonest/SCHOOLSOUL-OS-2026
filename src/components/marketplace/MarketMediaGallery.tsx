@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { MarketplaceProductImage, MarketplaceProductVideo } from '../../types';
+import { getMarketPlaceholderDataUri } from '../../utils/placeholderMedia';
 
 interface MarketMediaGalleryProps {
   images?: (string | MarketplaceProductImage)[];
@@ -61,8 +62,8 @@ export const MarketMediaGallery: React.FC<MarketMediaGalleryProps> = ({
 
   if (!hasMedia) {
     return (
-      <div className="w-full aspect-[4/3] rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col items-center justify-center text-slate-500 gap-2 p-6">
-        <ImageIcon className="w-10 h-10 opacity-30" />
+      <div className="w-full aspect-[4/3] rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-slate-500 gap-2 p-6">
+        <ImageIcon className="w-10 h-10 opacity-40" />
         <span className="text-xs font-medium">No product media uploaded yet</span>
       </div>
     );
@@ -72,14 +73,14 @@ export const MarketMediaGallery: React.FC<MarketMediaGalleryProps> = ({
     <div className="space-y-3 w-full">
       {/* Media Type Tabs (if both images and video exist) */}
       {normalizedImages.length > 0 && video && (
-        <div className="flex items-center gap-2 p-1 bg-slate-950/60 rounded-xl border border-slate-800/80 w-fit">
+        <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 w-fit">
           <button
             type="button"
             onClick={() => setActiveMediaTab('images')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
               activeMediaTab === 'images'
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <ImageIcon className="w-3.5 h-3.5" />
@@ -90,8 +91,8 @@ export const MarketMediaGallery: React.FC<MarketMediaGalleryProps> = ({
             onClick={() => setActiveMediaTab('video')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
               activeMediaTab === 'video'
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <VideoIcon className="w-3.5 h-3.5" />
@@ -104,16 +105,15 @@ export const MarketMediaGallery: React.FC<MarketMediaGalleryProps> = ({
       {activeMediaTab === 'images' && activeImage && (
         <div className="space-y-2">
           {/* Main Hero Image */}
-          <div className="relative group w-full aspect-[4/3] md:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 flex items-center justify-center">
+          <div className="relative group w-full aspect-[4/3] md:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-center">
             <img
               src={activeImage.url}
               alt={title}
               loading="lazy"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-contain max-h-[380px] transition-transform duration-300 group-hover:scale-102"
+              className="w-full h-full object-contain max-h-[380px]"
               onError={(e) => {
-                (e.target as HTMLImageElement).src =
-                  'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=600';
+                (e.target as HTMLImageElement).src = getMarketPlaceholderDataUri(title);
               }}
             />
 

@@ -1,16 +1,49 @@
 import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
+import { V9_HIGHER_ED_ROLE_TEMPLATES } from '../db/migrations';
 import { hashPassword, verifyPassword } from '../utils/passwordHash';
-import { requireAuth, requireRoles } from '../middleware/authMiddleware';
+import {
+  requireAuth,
+  requireRoles,
+  resolveTenantSchoolId,
+  resolveAuthoritativeInstitution,
+  resolveAuthoritativeSector,
+  normalizeSectorCode,
+  type AuthenticatedRequest,
+} from '../middleware/authMiddleware';
+import { DEFAULT_ACADEMIC_RULES_BY_SECTOR, EDUCATION_SECTOR_PRESETS } from '../../src/services/sectorConfig';
+import type { EducationSector } from '../../src/types';
 
 const router = Router();
 
-// Get school profile & setup status
-router.get('/profile', (req, res) => {
+// Get school profile & setup status (tenant-aware when authenticated)
+router.get('/profile', (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
-  const profile = db.schoolProfile;
+  const schoolId = req.user ? resolveTenantSchoolId(req, db) : (db.schoolProfile?.id || 'school-ug-001');
+  const inst = req.user ? resolveAuthoritativeInstitution(db, schoolId) : db.schoolProfile;
+  const baseProfile = db.schoolProfile || null;
+  const activeSector = resolveAuthoritativeSector(db, schoolId);
+  const profile = inst
+    ? {
+        ...(baseProfile || {}),
+        ...inst,
+        id: inst.id || schoolId,
+        schoolName: inst.schoolName || baseProfile?.schoolName || 'SchoolSoul OS Institution',
+        educationSector: activeSector,
+        supportedSectors: [activeSector],
+        sectorLocked: Boolean(inst.sectorLocked ?? baseProfile?.sectorLocked ?? true),
+        isConfigured: Boolean(
+          inst.isConfigured ||
+            inst.registrationStatus === 'PROVISIONED_ACTIVE' ||
+            baseProfile?.isConfigured ||
+            inst.schoolName ||
+            baseProfile?.schoolName
+        ),
+      }
+    : baseProfile;
+
   const isConfigured = Boolean(
-    profile && (profile.isConfigured || profile.status === 'ACTIVE' || profile.name || profile.schoolName)
+    profile && (profile.isConfigured || (profile as any).status === 'ACTIVE' || (profile as any).name || profile.schoolName)
   );
   res.json({
     schoolProfile: profile,
@@ -75,6 +108,89 @@ router.post('/setup', async (req, res) => {
     };
 
     db.schoolProfile = createdSchool;
+
+    // Sync V9 sector configuration, academic rules & optional Higher-Ed roles
+    const rawSector = String(createdSchool.educationSector || '').toUpperCase();
+    const resolvedSector: EducationSector =
+      rawSector === 'PRIMARY' || rawSector === 'SECONDARY' || rawSector === 'HIGHER_EDUCATION'
+        ? (rawSector as EducationSector)
+        : /university|college|tvet|tertiary|vocational/i.test(String(createdSchool.schoolType || ''))
+        ? 'HIGHER_EDUCATION'
+        : /^primary|nursery/i.test(String(createdSchool.schoolType || ''))
+        ? 'PRIMARY'
+        : 'SECONDARY';
+    const preset = EDUCATION_SECTOR_PRESETS[resolvedSector];
+    createdSchool.educationSector = resolvedSector;
+    createdSchool.institutionSubType = createdSchool.institutionSubType || preset.defaultSubType;
+    createdSchool.academicPeriodSystem = createdSchool.academicPeriodSystem || preset.defaultPeriodSystem;
+    createdSchool.gradingModel = createdSchool.gradingModel || preset.defaultGradingModel;
+    createdSchool.higherEdRolesEnabled = Boolean(createdSchool.higherEdRolesEnabled || resolvedSector === 'HIGHER_EDUCATION');
+
+    db.settings = {
+      ...(db.settings || {}),
+      educationSector: resolvedSector,
+      institutionSubType: createdSchool.institutionSubType,
+      enableALevelCombinations: resolvedSector === 'SECONDARY' && createdSchool.institutionSubType !== 'O_LEVEL',
+    };
+
+    if (createdSchool.higherEdRolesEnabled) {
+      if (!Array.isArray(db.roles)) db.roles = [];
+      const nowIso = new Date().toISOString();
+      for (const hr of V9_HIGHER_ED_ROLE_TEMPLATES) {
+        if (!db.roles.some((r: any) => r.id === hr.id || String(r.name).toLowerCase() === hr.name.toLowerCase())) {
+          db.roles.push({ ...hr, createdAt: nowIso, updatedAt: nowIso });
+        }
+      }
+      if (resolvedSector === 'HIGHER_EDUCATION') {
+        superAdmin.role = 'Vice Chancellor' as any;
+      }
+    }
+
+    if (!Array.isArray((db as any).institutionalRulesConfig)) (db as any).institutionalRulesConfig = [];
+    const ruleIdx = (db as any).institutionalRulesConfig.findIndex((r: any) => r.schoolId === schoolId);
+    const baseRule = {
+      ...DEFAULT_ACADEMIC_RULES_BY_SECTOR[resolvedSector],
+      id: `rules-${schoolId}`,
+      schoolId,
+      gradingModel: createdSchool.gradingModel,
+      periodSystem: createdSchool.academicPeriodSystem,
+      updatedAt: new Date().toISOString(),
+      updatedBy: superAdmin.username,
+    };
+    if (ruleIdx >= 0) (db as any).institutionalRulesConfig[ruleIdx] = baseRule;
+    else (db as any).institutionalRulesConfig.push(baseRule);
+
+    db.schoolProfile = {
+      ...createdSchool,
+      sectorLocked: true,
+    };
+
+    if (!Array.isArray((db as any).v17Institutions)) (db as any).v17Institutions = [];
+    const v17Now = new Date().toISOString();
+    const v17Idx = (db as any).v17Institutions.findIndex((i: any) => i.id === schoolId);
+    const v17Rec = {
+      id: schoolId,
+      schoolName: createdSchool.schoolName,
+      countryCode: createdSchool.countryCode || 'UG',
+      country: createdSchool.country || 'Uganda',
+      district: createdSchool.district || '',
+      operatingSector: resolvedSector,
+      institutionSubType: createdSchool.institutionSubType,
+      academicPeriodSystem: createdSchool.academicPeriodSystem,
+      gradingModel: createdSchool.gradingModel,
+      creditUnitLabel: resolvedSector === 'HIGHER_EDUCATION' ? 'CU' : undefined,
+      supportedSectors: [resolvedSector],
+      sectorLocked: true,
+      higherEdRolesEnabled: createdSchool.higherEdRolesEnabled,
+      registrationStatus: 'PROVISIONED_ACTIVE',
+      verificationStatus: 'VERIFIED',
+      trialStatus: 'TRIAL_ACTIVE',
+      createdAt: v17Now,
+      updatedAt: v17Now,
+    };
+    if (v17Idx >= 0) (db as any).v17Institutions[v17Idx] = v17Rec;
+    else (db as any).v17Institutions.push(v17Rec);
+
     if (existingUserIdx >= 0) {
       db.users[existingUserIdx] = superAdmin;
     } else {
@@ -209,9 +325,10 @@ router.post('/migrate-country', requireAuth, requireRoles('Administrator', 'Scho
 });
 
 // Multi-School Memberships
-router.get('/memberships', (req, res) => {
+router.get('/memberships', (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
-  const school = db.schoolProfile;
+  const schoolId = req.user ? resolveTenantSchoolId(req, db) : (db.schoolProfile?.id || 'school-ug-001');
+  const school = resolveAuthoritativeInstitution(db, schoolId) || db.schoolProfile;
 
   const memberships = [
     {
@@ -220,8 +337,9 @@ router.get('/memberships', (req, res) => {
       countryCode: school?.countryCode || 'UG',
       countryName: school?.country || 'Uganda',
       flagEmoji: school?.countryCode === 'KE' ? '🇰🇪' : school?.countryCode === 'TZ' ? '🇹🇿' : school?.countryCode === 'RW' ? '🇷🇼' : '🇺🇬',
-      role: 'Headteacher',
+      role: req.user?.role || 'Headteacher',
       currency: school?.currency || 'UGX',
+      educationSector: resolveAuthoritativeSector(db, schoolId),
       isDefault: true,
     },
   ];
@@ -229,32 +347,76 @@ router.get('/memberships', (req, res) => {
   res.json({ memberships });
 });
 
-// Update school profile (Protected - Admin & School Owner & Headteacher)
-router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+// Update school profile (Protected - rejects unapproved direct sector switches with 403 SECTOR_LOCKED_USE_GOVERNANCE)
+router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar'), (req: AuthenticatedRequest, res) => {
   try {
     const db = readServerDB();
-    if (!db.schoolProfile) {
+    const schoolId = resolveTenantSchoolId(req, db);
+    const activeSector = resolveAuthoritativeSector(db, schoolId);
+    const inst = resolveAuthoritativeInstitution(db, schoolId);
+
+    if (!inst && !db.schoolProfile) {
       return res.status(404).json({ error: 'School not found' });
     }
 
-    db.schoolProfile = {
-      ...db.schoolProfile,
-      ...req.body,
-      updatedAt: new Date().toISOString(),
-    };
+    const requestedSector = req.body?.educationSector ? normalizeSectorCode(req.body.educationSector) : null;
+    const isLocked = Boolean(inst?.sectorLocked || db.schoolProfile?.sectorLocked);
+    if (isLocked && requestedSector && requestedSector !== activeSector) {
+      return res.status(403).json({
+        success: false,
+        code: 'SECTOR_LOCKED_USE_GOVERNANCE',
+        error: `Sector modification rejected: Institution is permanently locked to '${activeSector}'. Submit a governed Sector-Change Request to change sectors.`,
+        activeSector,
+        requestedSector,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const {
+      educationSector: _ignoredSector,
+      supportedSectors: _ignoredSupported,
+      sectorLocked: _ignoredLock,
+      ...safeProfileUpdates
+    } = req.body || {};
+
+    if (Array.isArray(db.v17Institutions)) {
+      const v17Idx = db.v17Institutions.findIndex((i: any) => i.id === schoolId);
+      if (v17Idx >= 0) {
+        db.v17Institutions[v17Idx] = {
+          ...db.v17Institutions[v17Idx],
+          ...safeProfileUpdates,
+          operatingSector: activeSector,
+          supportedSectors: [activeSector],
+          sectorLocked: true,
+          updatedAt: now,
+        };
+      }
+    }
+
+    if (db.schoolProfile && db.schoolProfile.id === schoolId) {
+      db.schoolProfile = {
+        ...db.schoolProfile,
+        ...safeProfileUpdates,
+        educationSector: activeSector,
+        supportedSectors: [activeSector],
+        sectorLocked: true,
+        updatedAt: now,
+      };
+    }
 
     db.auditLogs.unshift({
       id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: (req as any).user?.id || 'admin',
-      username: (req as any).user?.username || 'Administrator',
-      userRole: (req as any).user?.role || 'Headteacher',
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Administrator',
+      userRole: req.user?.role || 'Headteacher',
       action: 'SCHOOL_UPDATE' as any,
-      details: `Updated school profile configuration for ${db.schoolProfile.schoolName}`,
+      details: `Updated school profile configuration for ${inst?.schoolName || db.schoolProfile?.schoolName || schoolId}`,
     });
 
     writeServerDB(db);
-    res.json({ success: true, schoolProfile: db.schoolProfile });
+    res.json({ success: true, schoolProfile: resolveAuthoritativeInstitution(db, schoolId) });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

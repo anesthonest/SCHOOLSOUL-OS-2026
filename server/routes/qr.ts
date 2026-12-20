@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { readServerDB, writeServerDB } from '../db/store';
 import { requireAuth, requireRoles } from '../middleware/authMiddleware';
 import { hashPassword } from '../utils/passwordHash';
+import { signCredentialPayload } from './credentialsGraduation';
 
 export const qrRouter = Router();
 
@@ -485,20 +486,71 @@ qrRouter.post('/verify', async (req, res) => {
     }
 
     // -------------------------------------------------------------
-    // WORKFLOW D: DIGITAL REPORT CARD OR CREDENTIAL
+    // WORKFLOW D: DIGITAL REPORT CARD OR VERIFIED CREDENTIAL (LIVE HMAC + REVOCATION CHECK)
     // -------------------------------------------------------------
-    if (rawInput.includes('verify') || rawInput.startsWith('REP-') || rawInput.startsWith('CERT-')) {
+    const extractedCode = rawInput.includes('/verify/')
+      ? rawInput.split('/verify/').pop()?.split(/[?#]/)[0]?.trim() || rawInput
+      : rawInput;
+    const upperCode = extractedCode.toUpperCase();
+
+    const matchedV16Cred = (db.v16Credentials || []).find(
+      (c: any) => String(c.verificationCode || '').toUpperCase() === upperCode || c.id === extractedCode
+    );
+    if (matchedV16Cred) {
+      const signatureValid = signCredentialPayload(matchedV16Cred) === matchedV16Cred.hmacSignature;
+      const isValid = (matchedV16Cred.status === 'Issued' || matchedV16Cred.status === 'Verified') && signatureValid;
       return res.json({
         success: true,
-        verified: true,
+        verified: isValid,
         type: 'CREDENTIAL_AUTHENTICATION',
         credential: {
-          code: rawInput,
-          issuer: activeSchoolName,
-          integrityStatus: 'TAMPER_PROOF_VALID',
+          verificationCode: matchedV16Cred.verificationCode,
+          institutionName: activeSchoolName,
+          credentialType: matchedV16Cred.credentialType,
+          title: matchedV16Cred.title,
+          holderDisplayName: matchedV16Cred.holderDisplayName,
+          programmeOrCohort: matchedV16Cred.programmeOrCohort,
+          awardDate: matchedV16Cred.awardDate,
+          status: matchedV16Cred.status,
+          signatureValid,
+          integrityStatus: isValid ? 'TAMPER_PROOF_VALID' : matchedV16Cred.status === 'Revoked' ? 'REVOKED' : 'NOT_VALID',
           verifiedAt: new Date().toISOString(),
         },
-        message: 'Academic Credential & Report Card Signature Validated.',
+        message: isValid
+          ? 'Academic Credential Cryptographic Signature Validated.'
+          : `Credential Verification Failed: Current status is ${matchedV16Cred.status}.`,
+      });
+    }
+
+    const matchedCert = (db.digitalCertificates || []).find(
+      (c: any) => String(c.certificateCode || c.verificationCode || '').toUpperCase() === upperCode || c.id === extractedCode
+    );
+    if (matchedCert) {
+      const isRevoked = matchedCert.status === 'Revoked' || matchedCert.status === 'Suspended';
+      return res.json({
+        success: true,
+        verified: !isRevoked,
+        type: 'CREDENTIAL_AUTHENTICATION',
+        credential: {
+          verificationCode: matchedCert.certificateCode || matchedCert.verificationCode || extractedCode,
+          institutionName: activeSchoolName,
+          credentialType: matchedCert.category || 'Certificate',
+          title: matchedCert.title,
+          holderDisplayName: matchedCert.studentName,
+          status: matchedCert.status || 'Issued',
+          integrityStatus: isRevoked ? 'REVOKED' : 'TAMPER_PROOF_VALID',
+          verifiedAt: new Date().toISOString(),
+        },
+        message: isRevoked ? `Certificate status is ${matchedCert.status}.` : 'Digital Certificate Verified.',
+      });
+    }
+
+    if (rawInput.startsWith('REP-') || rawInput.startsWith('CERT-') || rawInput.startsWith('SS-')) {
+      return res.status(404).json({
+        success: false,
+        verified: false,
+        type: 'CREDENTIAL_AUTHENTICATION',
+        error: 'Credential verification code not found in active institutional registry.',
       });
     }
 

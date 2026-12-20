@@ -1,13 +1,24 @@
 export type RoleType =
+  | 'School Owner'
   | 'Headteacher'
   | 'Deputy Headteacher'
+  | 'Academic Administrator'
+  | 'Director of Studies'
   | 'Administrator'
+  | 'Department Head'
+  | 'Class Teacher'
   | 'Teacher'
   | 'Bursar'
+  | 'Accountant'
   | 'Registrar'
   | 'Librarian'
   | 'ICT Administrator'
   | 'School Nurse'
+  | 'Procurement Officer'
+  | 'Human Resource Officer'
+  | 'Facilities Manager'
+  | 'ICT Officer'
+  | 'Safeguarding Officer'
   | 'Parent'
   | 'Student'
   | string;
@@ -131,7 +142,40 @@ export type ModuleName =
   | 'Sponsor Dashboard'
   | 'School Sponsorship Center'
   | 'Sponsorship Management'
-  | 'Scholarships & Grants';
+  | 'Scholarships & Grants'
+  | 'A-Level Combinations'
+  | 'Mark Sheets & Results'
+  | 'Report Designer'
+  | 'School Regulations'
+  | 'Asset & Inventory'
+  | 'Procurement'
+  | 'Facilities Management'
+  | 'Service Desk'
+  | 'Knowledge Repository'
+  | 'Governance & Risk'
+  | 'Safeguarding Confidential'
+  | 'Partnerships & Ecosystem'
+  | 'Developer API'
+  | 'Campus Control'
+  | 'Curriculum Intelligence'
+  | 'Digital Learning'
+  | 'Question Bank & Exams'
+  | 'AI Academic Intelligence'
+  | 'Progression & Research'
+  | 'Verified Credentials'
+  | 'Graduation & Clearance'
+  | 'Alumni & Outcomes'
+  | 'Education Network'
+  | 'Group Management'
+  | 'Opportunities Exchange'
+  | 'Student Mobility'
+  | 'Authority & Interop'
+  | 'Ecosystem Benchmarking'
+  | 'Platform Oversight'
+  | 'Global Country Config'
+  | 'Qualification Mapping'
+  | 'Institution Verification'
+  | 'Global Finance Config';
 
 export interface PermissionRule {
   module: ModuleName;
@@ -210,6 +254,7 @@ export interface User {
   schoolId?: string;
   profilePhoto?: string;
   role: RoleType;
+  secondaryRoles?: RoleType[];
   status: UserStatus;
   approvalStatus?: 'PENDING_APPROVAL' | 'PENDING_VERIFICATION' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'REVOKED';
   verificationStatus?: 'UNVERIFIED' | 'VERIFIED';
@@ -348,6 +393,16 @@ export interface SchoolProfile {
   currentHeadteacherId?: string;
   currentHeadteacherName?: string;
   headteacherHistory?: HeadteacherHistoryRecord[];
+  educationSector?: EducationSector;
+  institutionSubType?: InstitutionSubType;
+  supportedSectors?: EducationSector[];
+  academicPeriodSystem?: AcademicPeriodSystem;
+  gradingModel?: GradingModelType;
+  creditUnitLabel?: 'CU' | 'ECTS' | 'Credits';
+  higherEdRolesEnabled?: boolean;
+  sectorLocked?: boolean;
+  verifiedAt?: string;
+  registrationReference?: string;
   configuration?: Record<string, any>;
   createdAt: string;
   updatedAt: string;
@@ -609,19 +664,28 @@ export interface Student {
   };
   specialNeeds?: string;
   qrVerificationHash: string; // Verifiable checksum/hash string for QR Scanner
+  educationSector?: EducationSector;
+  registrationNumber?: string;
+  programmeId?: string;
+  programmeName?: string;
+  facultyName?: string;
+  campusName?: string;
+  studyMode?: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface Guardian {
   id: string;
+  schoolId?: string;
   studentId: string;
+  linkedStudentIds?: string[];
   fullName: string;
   relationship: 'Father' | 'Mother' | 'Guardian' | 'Sponsor' | 'Relative' | string;
   phoneNumber: string;
   alternatePhone?: string;
   email?: string;
-  nationalId: string;
+  nationalId?: string;
   occupation?: string;
   residentialAddress: string;
   isPrimaryContact: boolean;
@@ -632,12 +696,16 @@ export interface Guardian {
 
 export type AdmissionStatus =
   | 'Draft'
+  | 'Enquiry'
   | 'Submitted'
   | 'Under Review'
+  | 'Offer Issued'
+  | 'Accepted'
   | 'Approved'
   | 'Waitlisted'
   | 'Rejected'
-  | 'Enrolled';
+  | 'Enrolled'
+  | 'Matriculated';
 
 export interface AdmissionApplication {
   id: string;
@@ -665,6 +733,14 @@ export interface AdmissionApplication {
   guardianAddress: string;
   medicalNotes?: string;
   specialNeeds?: string;
+  educationSector?: EducationSector;
+  stage?: string;
+  programmeId?: string;
+  programmeName?: string;
+  facultyName?: string;
+  campusName?: string;
+  studyMode?: string;
+  academicIntake?: string;
   createdStudentId?: string; // linked student ID once enrolled
   createdAt: string;
   updatedAt: string;
@@ -761,12 +837,13 @@ export type AttendanceStatus =
   | 'Present'
   | 'Absent'
   | 'Late'
+  | 'Authorised Absence'
   | 'Sick'
   | 'Excused'
   | 'Suspended'
   | 'School Activity';
 
-export type AttendanceSession = 'Morning' | 'Afternoon' | 'Full Day';
+export type AttendanceSession = 'Morning' | 'Afternoon' | 'Full Day' | 'Lesson';
 
 export type AbsenceReasonCategory =
   | 'Sick'
@@ -1213,6 +1290,7 @@ export type CurriculumType =
   | 'Ugandan CBC (NCDC)'
   | 'Ugandan UNEB Traditional'
   | 'Primary Thematic'
+  | 'Higher Education & TVET'
   | 'Cambridge International'
   | 'IB World School'
   | 'Custom Curriculum';
@@ -1289,6 +1367,7 @@ export interface Subject {
   description?: string;
   classIds: string[]; // Classes taking this subject
   teacherIds: string[]; // Assigned teachers
+  teacherNames?: string[];
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -2109,6 +2188,23 @@ export type SchoolPolicy = SchoolPolicyDocument;
 export type AdministrativeTask = AdminTaskNotice;
 export type StaffCpdRecord = CPDTraining;
 export type StaffHrProfile = StaffProfile;
+
+export interface StaffMember {
+  id: string;
+  userId?: string;
+  linkedUserId?: string;
+  staffNumber?: string;
+  staffCode?: string;
+  fullName: string;
+  roleCategory?: string;
+  department?: string;
+  designation?: string;
+  email?: string;
+  phone?: string;
+  employmentStatus?: string;
+  role?: string;
+  status?: string;
+}
 
 // ==========================================
 // VISION 8: SCHOOL INTELLIGENCE & AI TYPES
@@ -5096,3 +5192,1647 @@ export interface QRScanAuditLog {
   status: 'VERIFIED' | 'FAILED' | 'CROSS_SCHOOL_BLOCKED' | 'EXPIRED' | 'TAMPERED';
   details?: string;
 }
+
+// =========================================================================
+// V7.0 COMPLETE SCHOOL OPERATIONS & ACADEMIC ADMINISTRATION TYPES
+// =========================================================================
+
+export interface SubjectEnrolment {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  classGrade: string;
+  stream?: string;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  academicYear: string;
+  term?: string;
+  enrolmentType: 'Core' | 'Elective' | 'Combination' | 'Manual';
+  status: 'Active' | 'Dropped' | 'Completed';
+  enrolledBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ALevelCombination {
+  id: string;
+  schoolId: string;
+  code: string;
+  name: string;
+  track?: 'Sciences' | 'Arts' | 'Humanities' | 'Vocational' | 'Mixed' | 'General';
+  principalSubjects?: string[];
+  subsidiarySubjects?: string[];
+  subjectIds?: string[];
+  subjectNames?: string[];
+  subjectTeachers?: Record<string, string[]>;
+  subsidiarySubjectIds?: string[];
+  eligibleClasses: string[];
+  description?: string;
+  isActive: boolean;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CombinationEnrolment {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  classGrade: string;
+  stream?: string;
+  combinationId: string;
+  combinationCode: string;
+  combinationName: string;
+  academicYear: string;
+  term?: string;
+  isActive?: boolean;
+  status?: 'Active' | 'Transferred' | 'Completed';
+  assignedBy: string;
+  assignedAt: string;
+  updatedAt: string;
+}
+
+export interface CombinationChangeLog {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  previousCombinationId?: string;
+  previousCombinationCode?: string;
+  newCombinationId: string;
+  newCombinationCode: string;
+  academicYear: string;
+  reason: string;
+  changedByUserId: string;
+  changedByName: string;
+  timestamp: string;
+}
+
+export interface MarkSheet {
+  id: string;
+  schoolId: string;
+  title?: string;
+  examTitle?: string;
+  assessmentId?: string;
+  assessmentType?: string;
+  subjectId: string;
+  subjectCode?: string;
+  subjectName: string;
+  classGrade: string;
+  stream?: string;
+  academicYear: string;
+  term: string;
+  maxScore: number;
+  allowNegativeScores?: boolean;
+  status: 'Draft' | 'Submitted' | 'Approved' | 'Locked';
+  submittedByUserId?: string;
+  submittedByName?: string;
+  submittedAt?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  createdBy?: string;
+  createdByName?: string;
+  entries?: Array<{
+    studentId: string;
+    admissionNumber?: string;
+    studentName: string;
+    stream?: string;
+    score: number | null;
+    percentage?: number | null;
+    grade?: string | null;
+    comment?: string;
+    updatedAt?: string | null;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarkAuditLog {
+  id: string;
+  schoolId: string;
+  markSheetId: string;
+  studentId: string;
+  studentName: string;
+  subjectId: string;
+  subjectName: string;
+  previousScore: number | null;
+  newScore: number | null;
+  action: 'CREATED' | 'UPDATED' | 'IMPORTED' | 'SUBMITTED' | 'APPROVED' | 'LOCKED' | 'UNLOCKED';
+  actorUserId?: string;
+  actorName?: string;
+  actorRole?: string;
+  changedByName?: string;
+  reason?: string;
+  timestamp: string;
+}
+
+export interface FeeReceipt {
+  id: string;
+  schoolId: string;
+  schoolName?: string;
+  schoolPhone?: string;
+  schoolAddress?: string;
+  headerText?: string;
+  footerText?: string;
+  receiptNumber: string;
+  paymentId: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  classGrade: string;
+  stream?: string;
+  academicYear: string;
+  term: string;
+  amountPaidUGX: number;
+  amountInWords: string;
+  paymentMethod: string;
+  transactionReference: string;
+  paymentDate: string;
+  previousBalanceUGX: number;
+  remainingBalanceUGX: number;
+  issuedBy?: string;
+  issuedByUserId?: string;
+  issuedByName?: string;
+  issuedAt: string;
+  verificationCode: string;
+  qrPayload: string;
+  schoolHeader?: string;
+  schoolFooter?: string;
+  schoolLogo?: string;
+  reprintCount: number;
+  lastReprintedAt?: string;
+  lastReprintedBy?: string;
+  status: 'ISSUED' | 'CANCELLED' | 'REVERSED' | 'Issued' | 'Cancelled' | 'Reversed';
+  cancellationReason?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  ledgerScope: 'SCHOOL_FEE_OPERATIONS';
+}
+
+export interface FeeAdjustment {
+  id: string;
+  schoolId: string;
+  paymentId: string;
+  receiptId?: string;
+  receiptNumber?: string;
+  studentId: string;
+  studentName: string;
+  adjustmentType: 'REVERSAL' | 'CREDIT_NOTE' | 'WAIVER' | 'CORRECTION';
+  amountUGX: number;
+  reason: string;
+  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNotes?: string;
+}
+
+export interface AttendanceCorrectionRequest {
+  id: string;
+  schoolId: string;
+  attendanceRecordId?: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  stream: string;
+  date: string;
+  session: AttendanceSession;
+  previousStatus: AttendanceStatus;
+  requestedStatus: AttendanceStatus;
+  reason: string;
+  supportingNote?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedAt: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewerComment?: string;
+}
+
+export interface StaffResponsibility {
+  id: string;
+  schoolId: string;
+  staffId: string;
+  staffName: string;
+  staffNumber: string;
+  responsibilityType: 'Class Teacher' | 'Subject Assignment' | 'Department Head' | 'Dormitory Supervision' | 'Duty Roster' | 'Club Patron' | 'Other Duty';
+  title: string;
+  targetClass?: string;
+  targetStream?: string;
+  classGrade?: string;
+  stream?: string;
+  subjectId?: string;
+  subjectName?: string;
+  department?: string;
+  startDate: string;
+  endDate?: string;
+  isActive: boolean;
+  assignedByUserId: string;
+  assignedByName: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SchoolRegulation {
+  id: string;
+  schoolId: string;
+  code: string;
+  title: string;
+  category:
+    | 'Academic'
+    | 'Conduct & Discipline'
+    | 'Finance & Fees'
+    | 'Attendance'
+    | 'Staff Code of Conduct'
+    | 'Boarding & Welfare'
+    | 'ICT & Safety'
+    | 'Safeguarding'
+    | 'Health & Safety'
+    | 'Examination Regulations'
+    | 'Research Ethics & Plagiarism'
+    | 'Workshop & Lab Safety'
+    | 'General';
+  summary: string;
+  content: string;
+  effectiveDate: string;
+  audience: ('All' | 'Staff' | 'Teachers' | 'Students' | 'Parents' | string)[];
+  status: 'Draft' | 'Pending Approval' | 'Published' | 'Archived';
+  version: number;
+  requiresAcknowledgement: boolean;
+  createdByUserId: string;
+  createdByName: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RegulationAcknowledgement {
+  id: string;
+  schoolId: string;
+  regulationId: string;
+  version: number;
+  userId: string;
+  userName: string;
+  userRole: string;
+  acknowledgedAt: string;
+}
+
+export interface ReportTemplate {
+  id: string;
+  schoolId: string;
+  name: string;
+  description?: string;
+  category: 'Student' | 'Class' | 'Academic' | 'Subject' | 'Examination' | 'Attendance' | 'Finance' | 'Staff';
+  selectedFields: string[];
+  filters: {
+    academicYear?: string;
+    term?: string;
+    classGrade?: string;
+    stream?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    fromDate?: string;
+    toDate?: string;
+    status?: string;
+    subjectId?: string;
+  };
+  customHeader?: string;
+  customFooter?: string;
+  includeBranding?: boolean;
+  branding?: {
+    includeSchoolLogo?: boolean;
+    headerText?: string;
+    footerText?: string;
+  };
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ============================================================================
+// V9.0: THREE-SECTOR UNIVERSAL EDUCATION SYSTEM DOMAIN MODELS
+// ============================================================================
+
+export type EducationSector = 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+
+export type InstitutionSubType =
+  | 'NURSERY'
+  | 'PRIMARY'
+  | 'NURSERY_PRIMARY'
+  | 'O_LEVEL'
+  | 'A_LEVEL'
+  | 'O_AND_A_LEVEL'
+  | 'UNIVERSITY'
+  | 'COLLEGE'
+  | 'TECHNICAL_VOCATIONAL'
+  | 'PROFESSIONAL_TRAINING';
+
+export type AcademicPeriodSystem = 'TERMS' | 'SEMESTERS' | 'TRIMESTERS' | 'MODULAR';
+
+export type GradingModelType =
+  | 'PRIMARY_COMPETENCY_AND_PLE'
+  | 'UGANDA_UNEB_AND_CBC'
+  | 'HIGHER_ED_GPA_5_0'
+  | 'HIGHER_ED_GPA_4_0'
+  | 'ECTS_GRADING'
+  | 'TVET_COMPETENCY_BASED'
+  | 'PASS_FAIL';
+
+export interface AcademicRulesConfig {
+  id?: string;
+  schoolId: string;
+  educationSector: EducationSector;
+  gradingModel: GradingModelType;
+  creditUnitLabel?: 'CU' | 'ECTS' | 'Credits';
+  periodSystem: AcademicPeriodSystem;
+  passMarkPercent: number;
+  minimumAttendancePercentForExam: number;
+  promotionMinimumAveragePercent: number;
+  maxCreditsPerSemester: number;
+  minCreditsPerSemester: number;
+  graduationMinimumCredits: number;
+  probationGpaThreshold: number;
+  goodStandingGpaThreshold: number;
+  requireFeeClearanceForExams: boolean;
+  requireFeeClearanceForTranscripts: boolean;
+  requireFeeClearanceForReports: boolean;
+  allowCarryoverCourses: boolean;
+  enableResearchSupervision: boolean;
+  enableInternshipTracking: boolean;
+  enableTvetWorkshops: boolean;
+  enableALevelCombinations: boolean;
+  enableCompetencyDescriptors: boolean;
+  gpaScaleMax: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface Campus {
+  id: string;
+  schoolId: string;
+  code: string;
+  name: string;
+  location: string;
+  isMain: boolean;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+}
+
+export interface Faculty {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  code: string;
+  name: string;
+  deanName?: string;
+  deanUserId?: string;
+  description?: string;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+}
+
+export interface AcademicProgramme {
+  id: string;
+  schoolId: string;
+  facultyId?: string;
+  facultyName?: string;
+  departmentName?: string;
+  programmeCode: string;
+  programmeName: string;
+  awardLevel: 'Certificate' | 'Diploma' | 'Bachelor Degree' | 'Postgraduate Diploma' | 'Masters' | 'PhD' | 'TVET Trade Certificate';
+  durationYears: number;
+  minimumCredits: number;
+  gradingModel: GradingModelType;
+  studyModes: ('Full-Time' | 'Part-Time' | 'Evening' | 'Weekend' | 'Distance / Online')[];
+  status: 'Active' | 'Archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CourseUnit {
+  id: string;
+  schoolId: string;
+  programmeId?: string;
+  programmeName?: string;
+  facultyId?: string;
+  department?: string;
+  courseCode: string;
+  courseTitle: string;
+  creditUnits: number;
+  studyLevel: string; // e.g. 'Year 1 - Semester 1'
+  classification: 'Core' | 'Elective' | 'Audit' | 'Practical / Workshop' | 'Research';
+  prerequisites: string[]; // courseCode list
+  lecturerId?: string;
+  lecturerName?: string;
+  passMarkPercent: number;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+}
+
+export interface CourseRegistrationRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  registrationNumber: string;
+  programmeId?: string;
+  programmeName?: string;
+  academicYear: string;
+  semester: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  creditUnits: number;
+  attemptType: 'Normal' | 'Retake' | 'Audit' | 'Carryover';
+  status: 'Registered' | 'Approved' | 'Dropped' | 'Deferred' | 'Completed';
+  registeredAt: string;
+  approvedBy?: string;
+  score?: number | null;
+  letterGrade?: string;
+  gradePoint?: number;
+  passed?: boolean;
+}
+
+export interface ResearchSupervisionRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  programmeName: string;
+  title: string;
+  researchType: 'Capstone Project' | 'Dissertation' | 'Thesis' | 'TVET Trade Project';
+  supervisorName: string;
+  stage: 'Proposal' | 'Literature & Methodology' | 'Data Collection' | 'Draft Review' | 'Viva / Defense' | 'Cleared';
+  progressPercent: number;
+  status: 'Active' | 'Completed' | 'Deferred';
+  updatedAt: string;
+}
+
+export interface InternshipPlacementRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  programmeName: string;
+  hostOrganization: string;
+  industrySupervisor?: string;
+  academicSupervisor?: string;
+  startDate: string;
+  endDate: string;
+  assessmentScore?: number;
+  competencyOutcome?: 'Outstanding' | 'Competent' | 'In Progress' | 'Needs Repeat';
+  status: 'Active' | 'Completed' | 'Pending Clearance';
+  updatedAt: string;
+}
+
+export interface TvetWorkshopRecord {
+  id: string;
+  schoolId: string;
+  code: string;
+  workshopName: string;
+  tradeArea: string;
+  instructorName: string;
+  capacity: number;
+  safetyCompliant: boolean;
+  status: 'Active' | 'Maintenance';
+  createdAt: string;
+}
+
+export interface GuardianPickupLog {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  date: string;
+  pickupTime: string;
+  guardianName: string;
+  guardianPhone: string;
+  relationship: string;
+  verificationMethod: 'School ID Card' | 'National ID' | 'Guardian Registry Match' | 'Phone OTP / Call Verified';
+  pickupCode: string;
+  releasedBy: string;
+  status: 'Verified & Released' | 'Held Pending Confirmation';
+  notes?: string;
+  createdAt: string;
+}
+
+export interface SickBayVisitLog {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  date: string;
+  checkInTime: string;
+  symptoms: string;
+  temperatureCelsius?: string;
+  actionTaken: string;
+  guardianNotified: boolean;
+  clearanceStatus: 'In Sick Bay' | 'Returned to Class' | 'Picked Up by Guardian' | 'Hospital Referral';
+  attendedBy: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface NurseryCompetencyRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  term: string;
+  academicYear: string;
+  languageLiteracy: 'Emerging' | 'Developing' | 'Proficient' | 'Mastered';
+  numeracyDiscovery: 'Emerging' | 'Developing' | 'Proficient' | 'Mastered';
+  socialEmotional: 'Emerging' | 'Developing' | 'Proficient' | 'Mastered';
+  motorSkillsHealth: 'Emerging' | 'Developing' | 'Proficient' | 'Mastered';
+  pleReadinessStatus?: 'On Track' | 'Needs Targeted Support' | 'PLE Ready' | 'Not Applicable';
+  teacherObservation: string;
+  assessedBy: string;
+  updatedAt: string;
+}
+
+export interface DormitoryRecord {
+  id: string;
+  schoolId: string;
+  name: string;
+  gender: 'Boys' | 'Girls' | 'Mixed';
+  levelScope: 'O_LEVEL' | 'A_LEVEL' | 'ALL';
+  capacity: number;
+  occupiedBeds: number;
+  matronOrWarden: string;
+  status: 'Active' | 'Maintenance';
+  createdAt: string;
+}
+
+export interface BedAllocationRecord {
+  id: string;
+  schoolId: string;
+  dormitoryId: string;
+  dormitoryName: string;
+  bedNumber: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  academicYear: string;
+  allocatedAt: string;
+  allocatedBy: string;
+  status: 'Active' | 'Vacated';
+}
+
+export interface ExeatPassRecord {
+  id: string;
+  schoolId: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  dormitoryName?: string;
+  reason: string;
+  destination: string;
+  escortGuardian: string;
+  departureDate: string;
+  expectedReturnDate: string;
+  actualReturnDate?: string;
+  status: 'Pending Approval' | 'Approved' | 'Signed Out' | 'Returned' | 'Declined';
+  requestedByUserId: string;
+  requestedByName: string;
+  reviewedByUserId?: string;
+  reviewedByName?: string;
+  reviewNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TvetWorkshopAsset {
+  id: string;
+  schoolId: string;
+  workshopId: string;
+  workshopName: string;
+  assetCode: string;
+  itemName: string;
+  assetType: 'Equipment' | 'Hand Tool' | 'Safety PPE' | 'Consumable';
+  totalQuantity: number;
+  availableQuantity: number;
+  condition: 'Good' | 'Needs Calibration' | 'Out of Service';
+  lastSafetyInspection: string;
+  updatedAt: string;
+}
+
+export interface TvetToolCheckoutRecord {
+  id: string;
+  schoolId: string;
+  assetId: string;
+  itemName: string;
+  workshopName: string;
+  borrowerStudentId?: string;
+  borrowerName: string;
+  quantity: number;
+  action: 'Checked Out' | 'Returned' | 'Consumed';
+  issuedBy: string;
+  safetyVerified: boolean;
+  timestamp: string;
+  notes?: string;
+}
+
+export interface InternshipLogbookEntry {
+  id: string;
+  weekLabel: string;
+  date: string;
+  activitiesCompleted: string;
+  hoursLogged: number;
+  supervisorComment?: string;
+  verifiedBySupervisor?: boolean;
+  loggedBy: string;
+  createdAt: string;
+}
+
+// ==========================================
+// V15.0 INSTITUTIONAL INTELLIGENCE & ENTERPRISE OPERATIONS TYPES
+// ==========================================
+
+export type V15AssetLifecycleStage =
+  | 'Requested'
+  | 'Approved'
+  | 'Purchased'
+  | 'Received'
+  | 'Registered'
+  | 'Assigned'
+  | 'In use'
+  | 'Under maintenance'
+  | 'Transferred'
+  | 'Retired'
+  | 'Disposed';
+
+export interface V15AssetRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  assetCode: string;
+  qrPayload: string;
+  name: string;
+  category:
+    | 'Land & Buildings'
+    | 'Classrooms & Labs'
+    | 'ICT & Computers'
+    | 'Furniture & Fittings'
+    | 'Vehicles & Transport'
+    | 'Library Books'
+    | 'Teaching Materials'
+    | 'Medical & Kitchen'
+    | 'Sports Equipment'
+    | 'Workshop Machinery';
+  lifecycleStage: V15AssetLifecycleStage;
+  department?: string;
+  location?: string;
+  custodianUserId?: string;
+  custodianName?: string;
+  serialNumber?: string;
+  purchaseCostUGX: number;
+  purchaseDate?: string;
+  warrantyExpiry?: string;
+  condition: 'Excellent' | 'Good' | 'Fair' | 'Needs Maintenance' | 'Damaged' | 'Disposed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V15AssetEventRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  assetId: string;
+  assetCode: string;
+  eventType: 'Lifecycle Transition' | 'QR Inspection' | 'Fault Report' | 'Transfer' | 'Disposal';
+  fromStage?: string;
+  toStage?: string;
+  notes?: string;
+  performedByUserId: string;
+  performedByName: string;
+  timestamp: string;
+}
+
+export interface V15InventoryItemRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  itemCode: string;
+  name: string;
+  category: string;
+  unit: string;
+  quantityOnHand: number;
+  reorderLevel: number;
+  unitCostUGX: number;
+  storeLocation: string;
+  expiryDate?: string;
+  updatedAt: string;
+}
+
+export interface V15StockMovementRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  itemId: string;
+  itemName: string;
+  movementType: 'Receipt' | 'Issue' | 'Transfer' | 'Adjustment' | 'Wastage' | 'Reconciliation';
+  quantityDelta: number;
+  previousStock: number;
+  newStock: number;
+  department?: string;
+  reason?: string;
+  performedBy: string;
+  timestamp: string;
+}
+
+export interface V15SupplierRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  name: string;
+  category: string;
+  contactPerson: string;
+  phone: string;
+  email?: string;
+  taxId?: string;
+  contractRef?: string;
+  performanceRating: number;
+  status: 'Active' | 'Probation' | 'Blacklisted';
+  createdAt: string;
+}
+
+export type V15ProcurementStage =
+  | 'Department Request'
+  | 'Department Head Review'
+  | 'Finance Review'
+  | 'Authorized Approval'
+  | 'Purchase Order'
+  | 'Delivery'
+  | 'Verification'
+  | 'Payment'
+  | 'Rejected';
+
+export interface V15ProcurementRequestRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  requestNumber: string;
+  title: string;
+  department: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  estimatedTotalUGX: number;
+  stage: V15ProcurementStage;
+  items: { name: string; quantity: number; unitPriceUGX: number; category?: string }[];
+  preferredSupplierId?: string;
+  approvalHistory: { stage: string; actorId: string; actorName: string; decision: string; note?: string; timestamp: string }[];
+  budgetId?: string;
+  financeTransactionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V15FacilityRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  code: string;
+  name: string;
+  facilityType: 'Building' | 'Block' | 'Classroom' | 'Laboratory' | 'Workshop' | 'Dormitory' | 'Sanitation' | 'Dining' | 'Sports';
+  blockOrFloor?: string;
+  capacity: number;
+  condition: 'Optimal' | 'Good' | 'Maintenance Required' | 'Unsafe';
+  allocationRestricted: boolean;
+  updatedAt: string;
+}
+
+export type V15MaintenanceStage =
+  | 'Reported'
+  | 'Reviewed'
+  | 'Assigned'
+  | 'In Progress'
+  | 'Awaiting Parts'
+  | 'Completed'
+  | 'Verified'
+  | 'Closed';
+
+export interface V15MaintenanceRequestRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  ticketCode: string;
+  facilityId?: string;
+  facilityName?: string;
+  assetId?: string;
+  workshopAssetId?: string;
+  title: string;
+  description: string;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  stage: V15MaintenanceStage;
+  reportedByUserId: string;
+  reportedByName: string;
+  assignedToName?: string;
+  partsUsed?: string;
+  repairCostUGX?: number;
+  reopenCount: number;
+  updatedAt: string;
+}
+
+export interface V15ServiceTicketRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  ticketNumber: string;
+  category:
+    | 'Student services'
+    | 'Parent inquiries'
+    | 'Admissions assistance'
+    | 'Finance inquiries'
+    | 'Academic support'
+    | 'ICT support'
+    | 'Maintenance'
+    | 'Library services'
+    | 'Transport'
+    | 'Hostel services'
+    | 'Staff requests'
+    | 'General administration';
+  subject: string;
+  description: string;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  status: 'Open' | 'Routed' | 'In Progress' | 'Escalated' | 'Resolved' | 'Closed' | 'Reopened';
+  assignedDepartment: string;
+  assignedUserName?: string;
+  isConfidential?: boolean;
+  slaDeadlineAt: string;
+  slaBreached?: boolean;
+  satisfactionRating?: number;
+  requesterUserId: string;
+  requesterName: string;
+  requesterRole: string;
+  comments: { id: string; authorName: string; authorRole: string; message: string; timestamp: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V15KnowledgeDocRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  title: string;
+  category: 'Policy' | 'SOP' | 'Circular' | 'Curriculum' | 'Governance' | 'Guide';
+  department?: string;
+  status: 'Draft' | 'Review' | 'Approved' | 'Published' | 'Archived' | 'Disposed';
+  versionNumber: number;
+  visibilityScope: 'Institution' | 'Department' | 'Role' | 'Confidential';
+  allowedRoles?: string[];
+  contentSummary: string;
+  bodyText: string;
+  updatedAt: string;
+}
+
+export interface V15GovernanceDecisionRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  meetingId?: string;
+  title: string;
+  summary: string;
+  approvedBy: string;
+  approvedAt: string;
+  status: 'Draft' | 'Approved';
+  isImmutable: boolean;
+}
+
+export interface V15RiskRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  title: string;
+  category: string;
+  likelihood: number;
+  impact: number;
+  severityScore: number;
+  ownerName: string;
+  mitigationPlan: string;
+  status: 'Open' | 'Mitigating' | 'Controlled' | 'Closed';
+  updatedAt: string;
+}
+
+export interface V15PartnershipRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  partnerName: string;
+  partnerType: 'Partner University' | 'Employer' | 'Sponsor & Donor' | 'NGO & Community' | 'Supplier';
+  contactName: string;
+  contactEmail?: string;
+  agreementStatus: 'Active' | 'Pending Renewal' | 'Expired';
+  startDate: string;
+  endDate?: string;
+  notes?: string;
+}
+
+// V16.0 Learning Intelligence, Digital Academic Delivery, Assessment, Credentials & Alumni Interfaces
+export interface V16CurriculumFramework {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  sector: 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION' | 'UNIVERSAL';
+  name: string;
+  code: string;
+  countryOrBody: string;
+  version: string;
+  status: 'Draft' | 'Review' | 'Approved' | 'Published' | 'Archived';
+  effectiveYear: string;
+  description?: string;
+  subjectMappings: { subjectCode: string; subjectName: string; levelOrGrade: string; requiredPeriodsPerWeek: number; credits?: number }[];
+  createdByUserId: string;
+  approvedByUserId?: string;
+  publishedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V16CurriculumTopic {
+  id: string;
+  schoolId: string;
+  frameworkId: string;
+  subjectCode: string;
+  subjectName: string;
+  classGrade: string;
+  termOrSemester: string;
+  title: string;
+  subtopics: string[];
+  learningOutcomes: { code: string; statement: string; competencyLevel: string }[];
+  plannedPeriods: number;
+  coveredPeriods: number;
+  orderIndex: number;
+  status: 'Planned' | 'In Progress' | 'Completed';
+}
+
+export interface V16DigitalClassroom {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  sector: 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+  title: string;
+  subjectCode: string;
+  subjectName: string;
+  classOrCohort: string;
+  teacherUserId: string;
+  teacherName: string;
+  termOrSemester: string;
+  status: 'Active' | 'Archived';
+  offlinePackageVersion: number;
+  createdAt: string;
+}
+
+export interface V16AssignmentRecord {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  classroomId: string;
+  title: string;
+  instructions: string;
+  classOrCohort: string;
+  subjectName: string;
+  dueDate: string;
+  maxScore: number;
+  rubricId?: string;
+  allowLateSubmission: boolean;
+  requiresOriginalityDeclaration?: boolean;
+  teacherUserId: string;
+  teacherName: string;
+  status: 'Draft' | 'Published' | 'Closed';
+  createdAt: string;
+}
+
+export interface V16QuestionBankItem {
+  id: string;
+  schoolId: string;
+  sector: 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+  subjectName: string;
+  subjectCode?: string;
+  classGrade: string;
+  topicId?: string;
+  topicTitle: string;
+  learningOutcomeCode?: string;
+  questionType: 'MCQ' | 'Structured' | 'Essay' | 'Practical' | 'Case Study';
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  marks: number;
+  prompt: string;
+  markingGuide?: string;
+  options?: string[];
+  version: number;
+  status: 'Draft' | 'Approved' | 'Retired';
+  usageCount: number;
+  authorUserId: string;
+  authorName: string;
+  approvedByUserId?: string;
+  createdAt: string;
+}
+
+export interface V16EarlyWarningAlert {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  studentId: string;
+  studentName: string;
+  classGrade: string;
+  sector: string;
+  severity: 'Watch' | 'Moderate' | 'High';
+  triggerType: 'Attendance Drop' | 'Repeated Failures' | 'Grade Decline' | 'Missing Assignments' | 'Competency Gap';
+  title: string;
+  explanation: string;
+  citedRecords: { type: string; referenceId: string; summary: string; date?: string }[];
+  dateRange: string;
+  limitations: string;
+  humanReviewed: boolean;
+  resolutionStatus: 'Open' | 'Under Review' | 'Intervention Active' | 'Resolved' | 'Dismissed';
+  reviewedByName?: string;
+  resolutionNotes?: string;
+  createdAt: string;
+}
+
+export interface V16VerifiedCredential {
+  id: string;
+  schoolId: string;
+  campusId?: string;
+  studentId: string;
+  holderDisplayName: string;
+  sector: string;
+  credentialType: 'Leaving Certificate' | 'O-Level Testimonial' | 'A-Level Testimonial' | 'TVET Competency Certificate' | 'Academic Transcript' | 'Diploma' | 'Degree' | 'Achievement Certificate';
+  title: string;
+  programmeOrCohort: string;
+  awardDate: string;
+  verificationCode: string;
+  hmacSignature: string;
+  status: 'Draft' | 'Approved' | 'Issued' | 'Verified' | 'Suspended' | 'Revoked' | 'Replaced';
+  revocationReason?: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  issuedByUserId?: string;
+  issuedByName?: string;
+  issuedAt?: string;
+  createdAt: string;
+}
+
+// =========================================================================
+// V17.0: THREE-SECTOR ONBOARDING, INSTITUTION REGISTRATION & GOVERNANCE
+// =========================================================================
+
+export type V17RegistrationStatus =
+  | 'DRAFT'
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED_READY_TO_PROVISION'
+  | 'PROVISIONED_ACTIVE'
+  | 'SUSPENDED';
+
+export type V17VerificationStatus = 'UNVERIFIED' | 'CHALLENGE_SENT' | 'VERIFIED' | 'FAILED';
+
+export interface V17InstitutionRecord {
+  id: string;
+  schoolName: string;
+  shortCode?: string;
+  countryCode: string;
+  country: string;
+  district?: string;
+  region?: string;
+  physicalAddress?: string;
+  telephone?: string;
+  email?: string;
+  website?: string;
+  operatingSector: EducationSector;
+  institutionSubType: InstitutionSubType;
+  academicPeriodSystem: AcademicPeriodSystem;
+  gradingModel: GradingModelType;
+  creditUnitLabel?: 'CU' | 'ECTS' | 'Credits';
+  supportedSectors: EducationSector[];
+  sectorLocked: boolean;
+  higherEdRolesEnabled?: boolean;
+  registrationStatus: V17RegistrationStatus;
+  verificationStatus: V17VerificationStatus;
+  trialStatus?: 'TRIAL_ACTIVE' | 'LEGACY_ACTIVE' | 'EXPIRED';
+  ownerUserId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  registrationId?: string;
+  registrationReference?: string;
+  sectorDetails?: Record<string, any>;
+  migratedFromVersion?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V17OnboardingDraft {
+  id: string;
+  draftToken: string;
+  sector: EducationSector;
+  institutionSubType?: InstitutionSubType;
+  currentStep: number;
+  payload: Record<string, any>;
+  status: 'DRAFT' | 'CONVERTED';
+  registrationId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V17RegistrationRecord {
+  id: string;
+  referenceCode: string;
+  sector: EducationSector;
+  institutionSubType: InstitutionSubType;
+  schoolName: string;
+  countryCode: string;
+  country: string;
+  district?: string;
+  physicalAddress?: string;
+  officialEmail: string;
+  officialPhone?: string;
+  sectorDetails: Record<string, any>;
+  ownerFullName: string;
+  ownerUsername: string;
+  ownerEmail: string;
+  ownerPhone?: string;
+  ownerRole: string;
+  ownerPasswordHash: string;
+  verificationStatus: V17VerificationStatus;
+  verificationChallengeHash?: string;
+  verificationChallengeHint?: string;
+  verificationAttempts?: number;
+  verifiedAt?: string;
+  status: V17RegistrationStatus;
+  provisionedSchoolId?: string;
+  provisionedUserId?: string;
+  provisionedAt?: string;
+  draftId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V17SectorChangeRequest {
+  id: string;
+  schoolId: string;
+  schoolName: string;
+  currentSector: EducationSector;
+  requestedSector: EducationSector;
+  requestedSubType?: InstitutionSubType;
+  reason: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  requestedByRole: string;
+  status: 'PENDING_ASSESSMENT' | 'ASSESSED_READY' | 'BLOCKED_COMPATIBILITY' | 'APPROVED' | 'REJECTED';
+  impactAssessment?: {
+    evaluatedAt: string;
+    totalStudents: number;
+    activeCombinationsCount: number;
+    higherEdProgrammesCount: number;
+    courseRegistrationsCount: number;
+    nurseryCompetenciesCount: number;
+    blockers: string[];
+    warnings: string[];
+    compatible: boolean;
+    backupSnapshotId?: string;
+  };
+  decisionByUserId?: string;
+  decisionByName?: string;
+  decisionByRole?: string;
+  decisionNotes?: string;
+  decidedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V17AmbiguousSectorFlag {
+  id: string;
+  schoolId: string;
+  schoolName: string;
+  lockedOperatingSector: EducationSector;
+  legacySchoolType?: string;
+  legacySupportedSectors?: string[];
+  status: 'OPEN_REVIEW' | 'CONFIRMED_LOCKED' | 'MIGRATED_VIA_GOVERNANCE';
+  reason: string;
+  resolvedByUserId?: string;
+  resolvedByName?: string;
+  resolutionNotes?: string;
+  flaggedAt: string;
+  resolvedAt?: string;
+}
+
+export interface V17SectorMigrationLog {
+  id: string;
+  schoolId: string;
+  action: string;
+  previousSector?: string;
+  newSector: string;
+  actor: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface SectorModuleAvailabilityMatrix {
+  sector: EducationSector;
+  subType: InstitutionSubType;
+  sectorSpecificModules: string[];
+  sharedModules: string[];
+  optionalFeatures: string[];
+  unimplementedModules: string[];
+  externalConfigRequiredModules: string[];
+  restrictedRoutes: string[];
+}
+
+// =========================================================================
+// V18.0: GLOBAL EDUCATION NETWORK, GROUPS, MOBILITY & INTEROPERABILITY
+// =========================================================================
+
+export type V18VisibilityScope = 'public' | 'network' | 'private';
+
+export interface V18NetworkProfile {
+  id: string;
+  schoolId: string;
+  institutionName: string;
+  operatingSector: EducationSector;
+  institutionSubType: InstitutionSubType;
+  countryCode: string;
+  country: string;
+  region?: string;
+  district?: string;
+  summary: string;
+  profileVisibility: V18VisibilityScope;
+  fieldVisibility: {
+    contact: V18VisibilityScope;
+    summary: V18VisibilityScope;
+    programmes: V18VisibilityScope;
+    enrollmentStats: V18VisibilityScope;
+    coordinates: V18VisibilityScope;
+  };
+  publicContactEmail?: string;
+  publicWebsite?: string;
+  verificationStatus: 'UNVERIFIED' | 'PENDING_REVIEW' | 'VERIFIED' | 'SUSPENDED' | 'REVOKED';
+  verifiedBadgeAuthority?: string;
+  verifiedAt?: string;
+  verifiedCoordinates?: { lat: number; lng: number; verifiedSource: string } | null;
+  discoverableOnPublicMap: boolean;
+  programmesSummary: string[];
+  accreditationSummary?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type V18PartnerCategory =
+  | 'School'
+  | 'University'
+  | 'TVET'
+  | 'Employer'
+  | 'NGO'
+  | 'Donor'
+  | 'Sponsor'
+  | 'Research Institute'
+  | 'EdTech Partner';
+
+export interface V18PartnerProfile {
+  id: string;
+  schoolId: string;
+  partnerName: string;
+  category: V18PartnerCategory;
+  countryCode: string;
+  country: string;
+  region?: string;
+  website?: string;
+  contactEmail?: string;
+  summary: string;
+  sectorsSupported: EducationSector[];
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'SUSPENDED' | 'REVOKED';
+  verifiedByUserId?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type V18InvitationStatus = 'PENDING_RESPONSE' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'ENDED';
+
+export interface V18PartnershipInvitation {
+  id: string;
+  senderSchoolId: string;
+  senderName: string;
+  targetSchoolId?: string;
+  targetPartnerId?: string;
+  targetName: string;
+  partnershipType: string;
+  objectives: string;
+  agreementTerms?: string;
+  attachmentRef?: string;
+  status: V18InvitationStatus;
+  activities: { id: string; title: string; date: string; status: 'Planned' | 'Completed'; loggedBy: string }[];
+  respondedByName?: string;
+  respondedAt?: string;
+  endedReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V18CollaborationSpace {
+  id: string;
+  hostSchoolId: string;
+  hostSchoolName: string;
+  title: string;
+  collaborationType: 'Joint Project' | 'Inter-School Debate' | 'STEM Exhibition' | 'Teacher PD' | 'Shared Curriculum';
+  allowedSectors: EducationSector[];
+  participantSchoolIds: string[];
+  moderationPolicy: 'SAFECORE_MODERATED';
+  status: 'Active' | 'Archived' | 'Suspended';
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface V18CollaborationActivity {
+  id: string;
+  spaceId: string;
+  authorSchoolId: string;
+  authorSchoolName: string;
+  authorUserId: string;
+  authorName: string;
+  title: string;
+  content: string;
+  moderationStatus: 'PENDING_MODERATION' | 'APPROVED' | 'FLAGGED';
+  moderatedByName?: string;
+  moderationReason?: string;
+  createdAt: string;
+}
+
+export interface V18NetworkMessageRecord {
+  id: string;
+  senderSchoolId: string;
+  recipientTarget: string;
+  channel: 'IN_APP_NETWORK' | 'EMAIL' | 'SMS' | 'WHATSAPP';
+  subject: string;
+  body: string;
+  deliveryStatus: 'DELIVERED_IN_APP' | 'UNCONFIGURED_PROVIDER' | 'QUEUED' | 'FAILED';
+  providerNote?: string;
+  retryCount: number;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface V18EducationGroup {
+  id: string;
+  groupName: string;
+  groupCode: string;
+  headquartersCountry: string;
+  governanceModel: 'FEDERATED_GROUP' | 'TRUST_PROPRIETOR' | 'MINISTRY_CLUSTER' | 'FAITH_BASED_NETWORK';
+  description: string;
+  ownerUserId: string;
+  ownerName: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V18GroupMembership {
+  id: string;
+  groupId: string;
+  schoolId: string;
+  schoolName: string;
+  operatingSector: EducationSector;
+  status: 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+  sharingPolicy: {
+    enrollmentStats: boolean;
+    attendanceSummary: boolean;
+    financeSummary: boolean;
+    academicSummary: boolean;
+    staffSummary: boolean;
+  };
+  invitedByName: string;
+  authorizedByName?: string;
+  joinedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type V18GroupRoleName =
+  | 'Group Owner'
+  | 'Group Administrator'
+  | 'Group Executive'
+  | 'Group Finance Officer'
+  | 'Group Academic Director'
+  | 'Institution Head'
+  | 'Institution Administrator';
+
+export interface V18GroupRoleAssignment {
+  id: string;
+  groupId: string;
+  userId: string;
+  userName: string;
+  groupRole: V18GroupRoleName;
+  targetSchoolIds: string[];
+  expiresAt?: string;
+  status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+  assignedByName: string;
+  revokedReason?: string;
+  createdAt: string;
+}
+
+export interface V18OpportunityProgram {
+  id: string;
+  schoolId: string;
+  sponsorPartnerId?: string;
+  providerName: string;
+  providerVerified: boolean;
+  category: 'SCHOLARSHIP' | 'SPONSORSHIP' | 'INTERNSHIP' | 'APPRENTICESHIP' | 'EMPLOYMENT' | 'COMPETITION' | 'EVENT' | 'TEACHER_PD';
+  title: string;
+  description: string;
+  targetSectors: EducationSector[];
+  eligibilityCriteria: string;
+  fundingOrStipendUGX: number;
+  slotsAvailable: number;
+  deadlineDate: string;
+  visibilityScope: 'public' | 'network' | 'school';
+  status: 'OPEN' | 'REVIEWING' | 'CLOSED';
+  createdAt: string;
+}
+
+export interface V18OpportunityApplication {
+  id: string;
+  programId: string;
+  programTitle: string;
+  applicantSchoolId: string;
+  studentId?: string;
+  applicantName: string;
+  applicantSector: EducationSector;
+  statement: string;
+  eligibilityMatchScore: number;
+  eligibilityExplanation: string;
+  status: 'DRAFT' | 'SUBMITTED' | 'UNDER_REVIEW' | 'SHORTLISTED' | 'AWARDED' | 'REJECTED' | 'RENEWAL_DUE' | 'WITHDRAWN';
+  humanReviewerRequired: boolean;
+  reviewedByName?: string;
+  reviewDecisionNote?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V18TransferPackage {
+  id: string;
+  transferCode: string;
+  currentStep: number;
+  studentId: string;
+  studentName: string;
+  sourceSchoolId: string;
+  sourceSchoolName: string;
+  sourceSector: EducationSector;
+  sourceClassOrLevel: string;
+  destinationSchoolId?: string;
+  destinationSchoolName: string;
+  destinationSector: EducationSector;
+  destinationCountryCode: string;
+  consents: {
+    guardianOrStudentAcademicConsent: boolean;
+    consentActorName?: string;
+    consentRecordedAt?: string;
+    financeBalanceConsent: boolean;
+    medicalRecordsConsent: boolean;
+    safeguardingConsent: boolean;
+  };
+  academicSnapshot: {
+    attendanceRatePercent: number;
+    subjectsSummary: { name: string; scoreOrGrade: string }[];
+    credentialsCount: number;
+    sourceRecordImmutable: boolean;
+  };
+  sensitiveIncluded: {
+    feeBalanceUGX?: number;
+    medicalNotesIncluded: boolean;
+    safeguardingSummaryIncluded: boolean;
+  };
+  compatibilityEvaluation: {
+    status: 'SAME_SECTOR_COMPATIBLE' | 'CROSS_SECTOR_REQUIRES_BRIDGING' | 'INCOMPATIBLE_WITHOUT_ASSESSMENT';
+    recommendedPlacement: string;
+    notes: string;
+  };
+  executiveRelease?: {
+    releasedByUserId: string;
+    releasedByName: string;
+    releasedAt: string;
+  };
+  packageSignature?: string;
+  payloadHash?: string;
+  tamperVerified?: boolean;
+  duplicateCheckResult?: {
+    checkedAt: string;
+    potentialMatchesCount: number;
+    matchedStudentIds: string[];
+  };
+  fieldMappingPreview?: { sourceField: string; targetField: string; sampleValue: string }[];
+  status:
+    | 'DRAFT'
+    | 'GUARDIAN_CONSENT_RECORDED'
+    | 'SENSITIVE_CONSENT_REVIEWED'
+    | 'EXECUTIVE_RELEASE_APPROVED'
+    | 'SIGNED_PACKAGE_ISSUED'
+    | 'TRANSMITTED'
+    | 'RECEIVED_DUPLICATE_CHECKED'
+    | 'MAPPING_PREVIEWED'
+    | 'ACCEPTED_ENROLLED'
+    | 'REJECTED'
+    | 'CANCELLED';
+  acceptedByName?: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface V18AuthorityProfile {
+  id: string;
+  countryCode: string;
+  countryName: string;
+  authorityName: string;
+  authorityCode: string;
+  supportedSectors: EducationSector[];
+  submissionMode: 'LIVE_API' | 'EXPORT_ONLY';
+  apiConfigured: boolean;
+  requiredFields: string[];
+  schemaVersion: string;
+  createdAt: string;
+}
+
+export interface V18AuthoritySubmission {
+  id: string;
+  schoolId: string;
+  authorityProfileId: string;
+  authorityCode: string;
+  authorityName: string;
+  sector: EducationSector;
+  reportingPeriod: string;
+  status: 'DRAFT' | 'VALIDATED' | 'APPROVED_FOR_EXPORT' | 'EXPORT_ONLY' | 'PENDING_INTEGRATION' | 'SUBMITTED';
+  validationIssues: string[];
+  computedPayload: Record<string, any>;
+  checksumSha256: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  submittedNote?: string;
+  createdAt: string;
+}
+
+export interface V18InteropSchema {
+  id: string;
+  schemaCode: string;
+  version: string;
+  countryCode: string;
+  sector: EducationSector;
+  title: string;
+  gradeScale: string[];
+  requiredFields: string[];
+  status: 'ACTIVE' | 'DEPRECATED';
+  createdAt: string;
+}
+
+export interface V18BenchmarkResult {
+  cohortId: string;
+  sector: EducationSector;
+  minimumPeerThreshold: number;
+  actualPeerCount: number;
+  privacySatisfied: boolean;
+  privacyMessage?: string;
+  coveragePercent: number;
+  missingInstitutionsCount: number;
+  observedMetrics: {
+    metric: string;
+    institutionValue: number | null;
+    peerMedianValue: number | null;
+    peerRangeMin?: number | null;
+    peerRangeMax?: number | null;
+    dataBasis: 'MEASURED_OBSERVED';
+  }[];
+  forecastMetrics: {
+    metric: string;
+    projectedValue: number;
+    methodologyNote: string;
+    dataBasis: 'ADVISORY_FORECAST';
+  }[];
+  limitationsDisclosure: string;
+  generatedAt: string;
+}
+
+
+
+
+

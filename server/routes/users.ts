@@ -23,7 +23,7 @@ router.get('/', requireAuth, (req: any, res) => {
 // POST create user (Protected - Admin & School Owner & Headteacher)
 router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
-    const { fullName, username, email, phone, employeeNumber, role, status, password, creatorUserId, creatorUsername } = req.body;
+    const { fullName, username, email, phone, employeeNumber, role, secondaryRoles, status, password, creatorUserId, creatorUsername, campusId, department } = req.body;
     if (!username || !fullName) {
       return res.status(400).json({ error: 'Full name and username are required.' });
     }
@@ -37,15 +37,23 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
     const userSchoolId = req.user?.schoolId;
     const initialPassword = password || 'SchoolSoul@2026';
     const hashedPassword = await hashPassword(initialPassword);
-    const newUser = {
+    const primaryRole = role || 'Teacher';
+    const cleanSecondaryRoles = Array.isArray(secondaryRoles)
+      ? Array.from(new Set(secondaryRoles.map((r: any) => String(r).trim()).filter((r: string) => r && r !== primaryRole)))
+      : [];
+
+    const newUser: any = {
       id: 'usr-' + Date.now(),
       schoolId: userSchoolId || req.body.schoolId || db.schoolProfile?.id || 'default',
+      campusId: campusId ? String(campusId).trim() : undefined,
+      department: department ? String(department).trim() : undefined,
       fullName: String(fullName).trim(),
       username: String(username).trim(),
       email: email ? String(email).trim() : '',
       phone: phone ? String(phone).trim() : '',
       employeeNumber: employeeNumber || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-      role: role || 'Teacher',
+      role: primaryRole,
+      secondaryRoles: cleanSecondaryRoles,
       status: status || 'Active',
       passwordHash: hashedPassword,
       failedLoginAttempts: 0,
@@ -62,7 +70,7 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
       username: creatorUsername || req.user?.username || 'Admin',
       userRole: req.user?.role || 'Administrator',
       action: 'USER_CREATE',
-      details: `Created new user ${newUser.username} (${newUser.role}) with Argon2id`,
+      details: `Created new user ${newUser.username} (${newUser.role}${cleanSecondaryRoles.length ? ` + ${cleanSecondaryRoles.join(', ')}` : ''}) with Argon2id`,
     });
 
     writeServerDB(db);
@@ -78,13 +86,13 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
 router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req: any, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
+    const updates = { ...req.body };
     const db = readServerDB();
 
     const index = db.users.findIndex((u) => u.id === id);
     if (index === -1) return res.status(404).json({ error: 'User not found' });
 
-    const existing = db.users[index];
+    const existing: any = db.users[index];
 
     // Tenant Isolation Check
     const userSchoolId = req.user?.schoolId;
@@ -96,6 +104,17 @@ router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'H
     // Prevent direct password overwrite via generic update route
     delete updates.passwordHash;
     delete updates.password;
+
+    const nextPrimaryRole = updates.role || existing.role;
+    if (updates.secondaryRoles !== undefined) {
+      updates.secondaryRoles = Array.isArray(updates.secondaryRoles)
+        ? Array.from(new Set(updates.secondaryRoles.map((r: any) => String(r).trim()).filter((r: string) => r && r !== nextPrimaryRole)))
+        : [];
+    }
+
+    const roleChanged =
+      (updates.role && updates.role !== existing.role) ||
+      (updates.secondaryRoles !== undefined && JSON.stringify(updates.secondaryRoles) !== JSON.stringify(existing.secondaryRoles || []));
 
     db.users[index] = {
       ...db.users[index],
@@ -109,8 +128,10 @@ router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'H
       userId: updates.editorUserId || req.user?.id || 'admin',
       username: updates.editorUsername || req.user?.username || 'Admin',
       userRole: req.user?.role || 'Administrator',
-      action: 'USER_UPDATE',
-      details: `Updated user profile for ${db.users[index].username}`,
+      action: roleChanged ? 'ROLE_ASSIGNED' : 'USER_UPDATE',
+      details: roleChanged
+        ? `Updated role assignments for ${db.users[index].username}: Primary '${db.users[index].role}'${(db.users[index] as any).secondaryRoles?.length ? `, Extra: ${(db.users[index] as any).secondaryRoles.join(', ')}` : ''}`
+        : `Updated user profile for ${db.users[index].username}`,
     });
 
     writeServerDB(db);
@@ -197,15 +218,18 @@ router.get('/approval-requests', requireAuth, requireRoles('Administrator', 'Sch
 router.post('/approval-requests/:id/approve', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
   try {
     const { id } = req.params;
-    const { effectiveRole, approvedRole, comment } = req.body;
+    const { effectiveRole, approvedRole, secondaryRoles, comment } = req.body;
     const db = readServerDB();
 
     if (!db.accountRequests) db.accountRequests = [];
     const request = db.accountRequests.find((r) => r.id === id);
     if (!request) return res.status(404).json({ error: 'Approval request not found.' });
 
-    const user = db.users.find((u) => u.id === request.userId || u.username.toLowerCase() === request.username.toLowerCase());
+    const user: any = db.users.find((u) => u.id === request.userId || u.username.toLowerCase() === request.username.toLowerCase());
     const finalRole = approvedRole || effectiveRole || request.requestedRole || request.memberCategory || 'Teacher';
+    const cleanSecondary = Array.isArray(secondaryRoles)
+      ? Array.from(new Set(secondaryRoles.map((r: any) => String(r).trim()).filter((r: string) => r && r !== finalRole)))
+      : [];
 
     const now = new Date().toISOString();
     const operatorId = (req as any).user?.id || 'admin';
@@ -228,6 +252,7 @@ router.post('/approval-requests/:id/approve', requireAuth, requireRoles('Adminis
       user.status = 'Active';
       user.approvalStatus = 'APPROVED';
       user.role = finalRole;
+      if (cleanSecondary.length > 0) user.secondaryRoles = cleanSecondary;
       user.approvedRole = finalRole;
       user.approvedBy = operatorId;
       user.approvedAt = now;

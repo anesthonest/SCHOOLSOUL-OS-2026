@@ -1,653 +1,604 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Users,
-  ShieldCheck,
-  Activity,
-  DatabaseBackup,
-  RefreshCw,
-  Bell,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
   Building2,
-  UserPlus,
-  ArrowRight,
-  TrendingUp,
+  ShieldCheck,
+  RefreshCw,
+  WifiOff,
+  AlertTriangle,
+  Users,
+  Database,
+  Calendar,
   GraduationCap,
-  Sparkles,
-  CreditCard,
+  Lock,
+  BookOpen,
+  FileCheck,
+  Settings,
+  Globe,
+  BadgeCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
-import { fetchAllUsers, fetchAuditLogs } from '../services/api';
-import type { User, AuditLog } from '../types';
-import { Badge } from '../components/common/Badge';
-import { Skeleton } from '../components/ui/LoadingSpinner';
-import { EmptyState } from '../components/ui/EmptyState';
+import { useLocalization } from '../context/LocalizationContext';
+import { checkRouteAccess } from '../security/accessControl';
+import { fetchWorkspaceDashboard, type WorkspaceDashboardPayload } from '../services/workspaceApi';
+import { fetchV19SchoolCountryConfig, fetchV19VerificationOverview } from '../services/v19FrameworkApi';
+import {
+  getSectorTerminology,
+  EDUCATION_SECTOR_PRESETS,
+  resolveInstitutionSector,
+} from '../services/sectorConfig';
+import {
+  fetchCampuses,
+  fetchFaculties,
+  fetchProgrammes,
+  fetchCourseRegistrations,
+} from '../services/higherEdApi';
+import { WorkspaceHeaderBanner } from '../components/dashboard/WorkspaceHeaderBanner';
+import { RoleKpiGrid } from '../components/dashboard/RoleKpiGrid';
+import { CoreOperationsGrid } from '../components/dashboard/CoreOperationsGrid';
+import { PendingTasksPanel } from '../components/dashboard/PendingTasksPanel';
+import { RoleFocusedPanels } from '../components/dashboard/RoleFocusedPanels';
 import { SchoolQRInviteCard } from '../components/dashboard/SchoolQRInviteCard';
+import { SectorWorkspaceOverview } from '../components/dashboard/SectorWorkspaceOverview';
 
 interface DashboardProps {
   onNavigate: (view: string) => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
-  const { user, activeRole, schoolProfile } = useAuth();
-  const { isOnline, pendingQueueCount, triggerSyncNow, isSyncing } = useSync();
+  const { user, activeRole, schoolProfile, hasPermission, refreshSchoolProfile } = useAuth();
+  const { language, direction, t } = useLocalization();
+  const {
+    isOnline,
+    isSyncing,
+    syncStatus,
+    pendingQueueCount,
+    lastSyncTime,
+    lastSyncMessage,
+    triggerSyncNow,
+  } = useSync();
 
-  const [usersCount, setUsersCount] = useState<number>(0);
-  const [usersList, setUsersList] = useState<User[]>([]);
-  const [recentAudits, setRecentAudits] = useState<AuditLog[]>([]);
+  const [workspace, setWorkspace] = useState<WorkspaceDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedTermFilter, setSelectedTermFilter] = useState<string>('ALL');
+  const [v19Summary, setV19Summary] = useState<{
+    countryCode: string;
+    countryPackVersion?: string;
+    currencyCode: string;
+    timeZone?: string;
+    verificationStatus?: string;
+    govtAccreditation?: string;
+  } | null>(null);
+  const [higherEdStats, setHigherEdStats] = useState<{
+    campuses: number;
+    faculties: number;
+    programmes: number;
+    registrations: number;
+  } | null>(null);
+
+  const sectorInfo = resolveInstitutionSector(schoolProfile);
+  const terms = getSectorTerminology(schoolProfile);
 
   useEffect(() => {
-    async function loadData() {
+    let cancelled = false;
+    async function load() {
       setLoading(true);
       try {
-        const users = await fetchAllUsers();
-        setUsersList(users);
-        setUsersCount(users.length);
-
-        const logs = await fetchAuditLogs();
-        setRecentAudits(logs.slice(0, 6));
-      } catch (err) {
-        console.warn('Dashboard data load error:', err);
+        const data = await fetchWorkspaceDashboard(user, activeRole);
+        if (!cancelled) {
+          setWorkspace(data);
+        }
+        if (terms.isHigherEd) {
+          const [campuses, faculties, programmes, registrations] = await Promise.all([
+            fetchCampuses().catch(() => []),
+            fetchFaculties().catch(() => []),
+            fetchProgrammes().catch(() => []),
+            fetchCourseRegistrations().catch(() => []),
+          ]);
+          if (!cancelled) {
+            setHigherEdStats({
+              campuses: campuses.length,
+              faculties: faculties.length,
+              programmes: programmes.length,
+              registrations: registrations.filter((r) => r.status !== 'Dropped').length,
+            });
+          }
+        } else if (!cancelled) {
+          setHigherEdStats(null);
+        }
+        // Load V19 global country/verification summary non-blockingly for authorized roles
+        const canFetchV19Config = user
+          ? checkRouteAccess(user, activeRole, 'global-country-config', hasPermission, undefined, schoolProfile).allowed
+          : false;
+        const canFetchV19Verify = user
+          ? checkRouteAccess(user, activeRole, 'institution-verification', hasPermission, undefined, schoolProfile).allowed
+          : false;
+        if (canFetchV19Config || canFetchV19Verify) {
+          const [cfgRes, vfyRes] = await Promise.all([
+            canFetchV19Config ? fetchV19SchoolCountryConfig().catch(() => null) : Promise.resolve(null),
+            canFetchV19Verify ? fetchV19VerificationOverview().catch(() => null) : Promise.resolve(null),
+          ]);
+          if (!cancelled && (cfgRes?.config || vfyRes?.ownVerification)) {
+            setV19Summary({
+              countryCode: cfgRes?.config?.countryCode || vfyRes?.ownVerification?.countryCode || schoolProfile?.countryCode || 'UG',
+              countryPackVersion: cfgRes?.config?.countryPackVersion,
+              currencyCode: cfgRes?.config?.currencyCode || (schoolProfile as any)?.currency || 'UGX',
+              timeZone: cfgRes?.config?.timeZone,
+              verificationStatus: vfyRes?.ownVerification?.status,
+              govtAccreditation: vfyRes?.ownVerification?.officialGovernmentAccreditation,
+            });
+          }
+        } else if (!cancelled) {
+          setV19Summary(null);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    loadData();
-  }, []);
+    load();
+    const handleSettingsRefresh = () => {
+      refreshSchoolProfile().catch(() => {});
+      load();
+    };
+    window.addEventListener('schoolsoul-settings-updated', handleSettingsRefresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('schoolsoul-settings-updated', handleSettingsRefresh);
+    };
+  }, [user, activeRole, terms.isHigherEd, sectorInfo.sector, sectorInfo.subType]);
 
-  const currentDateStr = new Date().toLocaleDateString('en-UG', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
-
-  if (loading) {
+  if (loading || !workspace) {
     return (
-      <div className="space-y-6 animate-pulse" role="status" aria-label="Loading dashboard...">
-        <div className="h-44 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      <div className="space-y-6" role="status" aria-label="Loading workspace...">
+        <div className="h-32 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
-          <div className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
-          <div className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
-          <div className="h-28 rounded-xl bg-slate-200 dark:bg-slate-800" />
+          <div className="h-28 rounded-xl bg-slate-200/80 dark:bg-slate-800/80" />
+          <div className="h-28 rounded-xl bg-slate-200/80 dark:bg-slate-800/80" />
+          <div className="h-28 rounded-xl bg-slate-200/80 dark:bg-slate-800/80" />
+          <div className="h-28 rounded-xl bg-slate-200/80 dark:bg-slate-800/80" />
         </div>
-        <div className="h-64 rounded-xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-64 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80" />
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6 animate-fade-in">
-      {/* 1. Welcome Header Banner Widget */}
-      <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-blue-700 via-blue-800 to-indigo-900 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 skew-x-12 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-white text-xs font-semibold backdrop-blur-xs flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                {activeRole} Workspace
-              </span>
-              <span className="text-xs text-blue-200 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                {currentDateStr}
-              </span>
-            </div>
+  const isExecutiveOrAdmin =
+    workspace.user.workspaceType === 'SCHOOL_OWNER_ADMIN' ||
+    workspace.user.workspaceType === 'HEADTEACHER';
 
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Welcome back, {user?.fullName || 'User'}!
-            </h1>
-            <p className="mt-1 text-sm text-blue-100 max-w-xl">
-              {schoolProfile?.schoolName || 'SchoolSoul V1'} • {schoolProfile?.academicTerm || 'Term I'}{' '}
-              {schoolProfile?.academicYear || '2026'}
+  const schoolName =
+    schoolProfile?.schoolName ||
+    (schoolProfile as any)?.name ||
+    workspace.school.schoolName;
+
+  const formattedSyncTime = lastSyncTime
+    ? new Date(lastSyncTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  let syncStatusLabel = 'Server Reachable — Ready to Sync';
+  let syncStatusTone = 'text-slate-600 dark:text-slate-300';
+  let SyncIcon: React.ElementType = ShieldCheck;
+
+  if (isSyncing || syncStatus === 'SYNCING') {
+    syncStatusLabel = 'Syncing with school server...';
+    syncStatusTone = 'text-blue-600 dark:text-blue-400';
+    SyncIcon = RefreshCw;
+  } else if (!isOnline || syncStatus === 'OFFLINE') {
+    syncStatusLabel =
+      pendingQueueCount > 0
+        ? `Working Offline (${pendingQueueCount} change${pendingQueueCount === 1 ? '' : 's'} queued)`
+        : 'Working Offline — Local Cache Active';
+    syncStatusTone = 'text-amber-700 dark:text-amber-400';
+    SyncIcon = WifiOff;
+  } else if (syncStatus === 'SYNC_ERROR') {
+    syncStatusLabel = lastSyncMessage || 'Sync Failed — Saved Locally';
+    syncStatusTone = 'text-rose-600 dark:text-rose-400';
+    SyncIcon = AlertTriangle;
+  } else if (pendingQueueCount > 0) {
+    syncStatusLabel = `Online — ${pendingQueueCount} local change${pendingQueueCount === 1 ? '' : 's'} pending`;
+    syncStatusTone = 'text-amber-700 dark:text-amber-400';
+    SyncIcon = RefreshCw;
+  } else if (syncStatus === 'SYNCED' && formattedSyncTime) {
+    syncStatusLabel = `Server Synced (${formattedSyncTime})`;
+    syncStatusTone = 'text-emerald-700 dark:text-emerald-400';
+    SyncIcon = ShieldCheck;
+  }
+
+  const showTotalSystemUsersCard =
+    Boolean(workspace.systemSummary?.canViewSystemUsers) &&
+    typeof workspace.systemSummary?.totalSystemUsers === 'number';
+  const canOpenUsersView = user
+    ? checkRouteAccess(user, activeRole, 'users', hasPermission, undefined, schoolProfile).allowed
+    : false;
+  const canOpenCalendarView = user
+    ? checkRouteAccess(user, activeRole, 'academic-calendar', hasPermission, undefined, schoolProfile).allowed
+    : false;
+  const canOpenSettingsView = user
+    ? checkRouteAccess(user, activeRole, 'settings', hasPermission, undefined, schoolProfile).allowed
+    : false;
+  const activeDbEngine =
+    workspace.systemSummary?.databaseEngine ||
+    (isOnline ? 'Local Atomic JSON + IndexedDB (Offline-Ready)' : 'Local IndexedDB Cache (Offline)');
+  const baseTermLabel =
+    terms.isHigherEd && String(workspace.school.academicTerm || '').startsWith('Term')
+      ? 'Semester 1'
+      : workspace.school.academicTerm || (terms.isHigherEd ? 'Semester 1' : 'Term 1');
+  const activeTermDisplay = selectedTermFilter === 'ALL' ? baseTermLabel : selectedTermFilter;
+  const academicPeriodLabel =
+    selectedTermFilter === 'ALL'
+      ? workspace.systemSummary?.academicPeriod || `${baseTermLabel} · ${workspace.school.academicYear}`
+      : `${selectedTermFilter} · ${workspace.school.academicYear}`;
+  const periodOptions = terms.isHigherEd
+    ? ['ALL', 'Semester 1', 'Semester 2', 'Summer Term']
+    : ['ALL', 'Term 1', 'Term 2', 'Term 3'];
+
+  const activePreset = EDUCATION_SECTOR_PRESETS[sectorInfo.sector];
+  const activeSubTypeLabel =
+    activePreset.subTypes.find((st) => st.id === sectorInfo.subType)?.label || sectorInfo.subType;
+
+  return (
+    <div className="space-y-6">
+      <WorkspaceHeaderBanner
+        workspace={workspace}
+        isSyncing={isSyncing}
+        onSync={triggerSyncNow}
+        onNavigate={onNavigate}
+      />
+
+      {/* Original Central Dashboard System Information Cards */}
+      <section
+        id="dashboard-system-info-cards"
+        aria-label="School System Overview Cards"
+        className={`grid grid-cols-1 gap-4 ${
+          showTotalSystemUsersCard ? 'md:grid-cols-3' : 'md:grid-cols-2'
+        }`}
+      >
+        {showTotalSystemUsersCard && (
+          <button
+            id="card-total-system-users"
+            type="button"
+            disabled={!canOpenUsersView}
+            onClick={() => canOpenUsersView && onNavigate('users')}
+            className="text-left p-4 sm:p-5 rounded-xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:cursor-default"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Active Tenant Accounts
+              </p>
+              <p className="text-xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
+                {workspace.systemSummary?.totalSystemUsers?.toLocaleString()}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Registered users in {schoolName}
+              </p>
+            </div>
+            <Users className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+          </button>
+        )}
+
+        <div
+          id="card-database-engine"
+          className="p-4 sm:p-5 rounded-xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3"
+        >
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Database &amp; Sync Engine
+            </p>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white mt-1 truncate">
+              {activeDbEngine}
+            </p>
+            <p className={`text-[11px] font-medium mt-0.5 truncate ${syncStatusTone}`}>
+              {syncStatusLabel}
             </p>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <button
-              onClick={() => onNavigate('commercial-value-center')}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
-            >
-              <CreditCard className="w-4 h-4" /> Commercial & Value Center
-            </button>
-            <button
-              onClick={() => onNavigate('v9-hub')}
-              className="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" /> V9 Engagement Hub
-            </button>
-            <button
-              id="dashboard-sync-btn"
-              onClick={triggerSyncNow}
-              disabled={isSyncing}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md border border-white/20 transition-all flex items-center gap-2"
-            >
-              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing...' : 'Sync Server'}</span>
-            </button>
-            <button
-              id="dashboard-settings-btn"
-              onClick={() => onNavigate('settings')}
-              className="px-4 py-2 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-bold transition-all shadow-md"
-            >
-              School Settings
-            </button>
-          </div>
+          <Database className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
         </div>
-      </div>
 
-      {/* 2. Quick Key Metrics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Total Users */}
         <div
-          onClick={() => onNavigate('users')}
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer group"
+          id="card-academic-period"
+          className="p-4 sm:p-5 rounded-xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-3"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total System Users</span>
-            <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
+          <div className="flex items-start justify-between gap-3">
+            <button
+              type="button"
+              disabled={!canOpenCalendarView}
+              onClick={() => canOpenCalendarView && onNavigate('academic-calendar')}
+              className="min-w-0 text-left cursor-pointer disabled:cursor-default"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Academic Period
+              </p>
+              <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5 truncate tabular-nums">
+                {academicPeriodLabel}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                Active focus: {activeTermDisplay}
+              </p>
+            </button>
+            <Calendar className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">{usersCount}</span>
-            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5">
-              <TrendingUp className="w-3.5 h-3.5" />
-              Active Users
-            </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>Manage accounts</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-          </div>
-        </div>
 
-        {/* Metric 2: Offline Status & Queue */}
-        <div
-          onClick={() => onNavigate('health')}
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Database Engine</span>
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${isOnline ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400' : 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400'}`}>
-              <Activity className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">IndexedDB</span>
-            <Badge variant={isOnline ? 'success' : 'warning'}>
-              {isOnline ? 'Online' : 'Offline Mode'}
-            </Badge>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>{pendingQueueCount} pending sync items</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-          </div>
-        </div>
-
-        {/* Metric 3: Active Academic Term */}
-        <div
-          onClick={() => onNavigate('settings')}
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Academic Period</span>
-            <div className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-xl font-bold text-slate-900 dark:text-slate-100">
-              {schoolProfile?.academicTerm || 'Term I'}
-            </span>
-            <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
-              {schoolProfile?.academicYear || '2026'}
-            </span>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>{schoolProfile?.schoolType || 'Secondary'} Level</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-          </div>
-        </div>
-
-        {/* Metric 4: Backup & Security */}
-        <div
-          onClick={() => onNavigate('backup')}
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Data Vault & Backup</span>
-            <div className="w-9 h-9 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
-              <DatabaseBackup className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-slate-900 dark:text-slate-100">Encrypted</span>
-            <Badge variant="info">Ready</Badge>
-          </div>
-          <div className="mt-3 text-[11px] text-slate-400 flex items-center justify-between">
-            <span>Export database JSON</span>
-            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Quick Actions Bar - Role Aware */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center justify-between">
-          <span>{activeRole} Quick Actions & Operational Engines</span>
-          <span className="text-[10px] text-blue-500 font-normal">Adaptive role workspace</span>
-        </h3>
-        
-        {/* Parent Role Quick Actions */}
-        {(activeRole === 'Parent' || activeRole === 'Guardian') && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-            <button
-              id="quick-action-parent-portal"
-              onClick={() => onNavigate('parent-portal')}
-              className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <Users className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-bold">My Children Portal</span>
-            </button>
-            <button
-              onClick={() => onNavigate('direct-messaging')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-slate-700 dark:text-slate-200 hover:text-sky-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Bell className="w-5 h-5 text-sky-600" />
-              <span className="text-xs font-semibold">Teacher Messages</span>
-            </button>
-            <button
-              onClick={() => onNavigate('announcements')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Sparkles className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-semibold">Announcements</span>
-            </button>
-            <button
-              onClick={() => onNavigate('events-management')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-200 hover:text-purple-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Building2 className="w-5 h-5 text-purple-600" />
-              <span className="text-xs font-semibold">School Calendar</span>
-            </button>
-            <button
-              onClick={() => onNavigate('consent-forms')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 hover:text-amber-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <CheckCircle2 className="w-5 h-5 text-amber-600" />
-              <span className="text-xs font-semibold">Consent Slips</span>
-            </button>
-            <button
-              onClick={() => onNavigate('ptm-meetings')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-700 dark:text-slate-200 hover:text-cyan-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Users className="w-5 h-5 text-cyan-600" />
-              <span className="text-xs font-semibold">PTA Meetings</span>
-            </button>
-          </div>
-        )}
-
-        {/* Student Role Quick Actions */}
-        {activeRole === 'Student' && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-            <button
-              onClick={() => onNavigate('v9-student-portfolio')}
-              className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <GraduationCap className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-bold">My Portfolio</span>
-            </button>
-            <button
-              onClick={() => onNavigate('v25-learnguard')}
-              className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <Sparkles className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-bold">LearnGuard Safe App</span>
-            </button>
-            <button
-              onClick={() => onNavigate('homework-assignments')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-200 hover:text-indigo-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-              <span className="text-xs font-semibold">My Homework</span>
-            </button>
-            <button
-              onClick={() => onNavigate('timetable-engine')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-200 hover:text-purple-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Clock className="w-5 h-5 text-purple-600" />
-              <span className="text-xs font-semibold">Timetable</span>
-            </button>
-            <button
-              onClick={() => onNavigate('v9-student-voice')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-slate-700 dark:text-slate-200 hover:text-sky-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Bell className="w-5 h-5 text-sky-600" />
-              <span className="text-xs font-semibold">Student Voice</span>
-            </button>
-            <button
-              onClick={() => onNavigate('v9-school-clubs')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 hover:text-amber-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Users className="w-5 h-5 text-amber-600" />
-              <span className="text-xs font-semibold">Clubs & Societies</span>
-            </button>
-          </div>
-        )}
-
-        {/* Teacher Role Quick Actions */}
-        {activeRole === 'Teacher' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
-            <button
-              onClick={() => onNavigate('teacher-gradebook')}
-              className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <GraduationCap className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-bold">Teacher Gradebook</span>
-            </button>
-            <button
-              onClick={() => onNavigate('student-attendance')}
-              className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-bold">Class Attendance</span>
-            </button>
-            <button
-              onClick={() => onNavigate('lesson-planner')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-200 hover:text-purple-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Activity className="w-5 h-5 text-purple-600" />
-              <span className="text-xs font-semibold">Lesson Planner</span>
-            </button>
-            <button
-              onClick={() => onNavigate('homework-assignments')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-200 hover:text-indigo-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <CheckCircle2 className="w-5 h-5 text-indigo-600" />
-              <span className="text-xs font-semibold">Homework & Tasks</span>
-            </button>
-            <button
-              onClick={() => onNavigate('assessment-exams')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-700 dark:text-slate-200 hover:text-cyan-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Building2 className="w-5 h-5 text-cyan-600" />
-              <span className="text-xs font-semibold">Assessments & Exams</span>
-            </button>
-            <button
-              onClick={() => onNavigate('staff-attendance-leave')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 hover:text-amber-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Users className="w-5 h-5 text-amber-600" />
-              <span className="text-xs font-semibold">Staff Leave</span>
-            </button>
-          </div>
-        )}
-
-        {/* Bursar / Finance Role Quick Actions */}
-        {(activeRole === 'Bursar' || activeRole === 'Finance Officer') && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
-            <button
-              onClick={() => onNavigate('finance-hub')}
-              className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <Activity className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-bold">Finance Operations Hub</span>
-            </button>
-            <button
-              onClick={() => onNavigate('payment-processing')}
-              className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 transition-all text-left flex flex-col items-start gap-2 shadow-xs"
-            >
-              <TrendingUp className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-bold">Payment & MoMo</span>
-            </button>
-            <button
-              onClick={() => onNavigate('student-fee-accounts')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-200 hover:text-purple-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Users className="w-5 h-5 text-purple-600" />
-              <span className="text-xs font-semibold">Student Fee Accounts</span>
-            </button>
-            <button
-              onClick={() => onNavigate('fee-structures')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-200 hover:text-indigo-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Building2 className="w-5 h-5 text-indigo-600" />
-              <span className="text-xs font-semibold">Fee Structures</span>
-            </button>
-            <button
-              onClick={() => onNavigate('income-expenditure')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 hover:text-amber-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Activity className="w-5 h-5 text-amber-600" />
-              <span className="text-xs font-semibold">Cashbook & Expenses</span>
-            </button>
-            <button
-              onClick={() => onNavigate('financial-reports')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-700 dark:text-slate-200 hover:text-cyan-600 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <DatabaseBackup className="w-5 h-5 text-cyan-600" />
-              <span className="text-xs font-semibold">Financial Statements</span>
-            </button>
-          </div>
-        )}
-
-        {/* Administration, Headteacher & Executive Roles Quick Actions */}
-        {activeRole !== 'Parent' && activeRole !== 'Guardian' && activeRole !== 'Student' && activeRole !== 'Teacher' && activeRole !== 'Bursar' && activeRole !== 'Finance Officer' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-3">
-            <button
-              id="quick-action-parent-portal"
-              onClick={() => onNavigate('parent-portal')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/40 text-slate-700 dark:text-slate-200 hover:text-purple-600 dark:hover:text-purple-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Users className="w-5 h-5 text-purple-600" />
-              <span className="text-xs font-semibold">Parent Portal</span>
-            </button>
-
-            <button
-              id="quick-action-direct-messaging"
-              onClick={() => onNavigate('direct-messaging')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-slate-700 dark:text-slate-200 hover:text-sky-600 dark:hover:text-sky-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Bell className="w-5 h-5 text-sky-600" />
-              <span className="text-xs font-semibold">Messaging</span>
-            </button>
-
-            <button
-              id="quick-action-finance-hub"
-              onClick={() => onNavigate('finance-hub')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Activity className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-semibold">Finance Hub</span>
-            </button>
-
-            <button
-              id="quick-action-momo-pay"
-              onClick={() => onNavigate('payment-processing')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <TrendingUp className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-semibold">MoMo & Fees</span>
-            </button>
-
-            <button
-              id="quick-action-operations"
-              onClick={() => onNavigate('daily-operations')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <Activity className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-semibold">Operations</span>
-            </button>
-
-            <button
-              id="quick-action-student-att"
-              onClick={() => onNavigate('student-attendance')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <CheckCircle2 className="w-5 h-5 text-blue-600" />
-              <span className="text-xs font-semibold">Student Roll</span>
-            </button>
-
-            <button
-              id="quick-action-admissions"
-              onClick={() => onNavigate('admissions')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 text-slate-700 dark:text-slate-200 hover:text-cyan-600 dark:hover:text-cyan-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <GraduationCap className="w-5 h-5 text-cyan-600" />
-              <span className="text-xs font-semibold">Admissions</span>
-            </button>
-
-            <button
-              id="quick-action-backup"
-              onClick={() => onNavigate('backup')}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 border border-slate-200 dark:border-slate-700 transition-all text-left flex flex-col items-start gap-2"
-            >
-              <DatabaseBackup className="w-5 h-5 text-emerald-600" />
-              <span className="text-xs font-semibold">Backup DB</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* 4. Two-Column Details Area */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Recent Activity Feed & User Roster Summary */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Audit Logs Stream */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-blue-600" />
-                Recent System Audit Trail
-              </h3>
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 w-full sm:w-auto sm:self-start flex-wrap">
+            {periodOptions.map((termOption) => (
               <button
-                id="view-all-audit-logs-btn"
-                onClick={() => onNavigate('audit')}
-                className="text-xs text-blue-600 hover:text-blue-500 font-semibold"
+                key={termOption}
+                type="button"
+                onClick={() => setSelectedTermFilter(termOption)}
+                className={`px-3 py-1.5 min-h-[38px] sm:min-h-[32px] rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                  selectedTermFilter === termOption
+                    ? 'bg-white dark:bg-[#0b1429] text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
               >
-                View All Logs
+                {termOption === 'ALL' ? 'Current' : termOption}
               </button>
-            </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
-            <div className="space-y-3">
-              {recentAudits.length === 0 ? (
-                <EmptyState
-                  title="No Audit Logs Recorded Yet"
-                  description="System actions, grade entries, fee reconciliations, and staff logins will appear in this authoritative ledger."
-                  actionLabel="Inspect Audit System"
-                  onAction={() => onNavigate('audit')}
-                />
-              ) : (
-                recentAudits.map((log) => (
-                  <div
-                    key={log.id}
-                    className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <Badge variant="primary">{log.action}</Badge>
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">
-                          {log.username} ({log.userRole})
-                        </span>
-                      </div>
-                      <p className="text-slate-600 dark:text-slate-300">{log.details}</p>
-                    </div>
-                    <span className="text-[10px] text-slate-400 font-mono whitespace-nowrap shrink-0">
-                      {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                ))
+      {/* Dedicated Single-Sector Institution Environment Panel */}
+      <section
+        id="dashboard-dedicated-sector-panel"
+        aria-label="Dedicated Education Sector Environment"
+        className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-4"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {activePreset.label}
+                </h3>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold">
+                  Dedicated Sector Environment
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  · {activeSubTypeLabel}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                {activePreset.description}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              id="dedicated-sector-rules-shortcut-btn"
+              type="button"
+              onClick={() => onNavigate('policy-centre')}
+              className="px-3.5 py-2 min-h-[40px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <FileCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              SchoolSoul Rules
+            </button>
+            {canOpenSettingsView && (
+              <button
+                id="dedicated-sector-governance-btn"
+                type="button"
+                onClick={() => onNavigate('settings-sector')}
+                className="px-3.5 py-2 min-h-[40px] rounded-lg bg-slate-900 dark:bg-blue-700 hover:bg-slate-800 dark:hover:bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Settings className="w-4 h-4 shrink-0" />
+                Sector &amp; Governance
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Active Sector Dedicated Quick Entry Strip */}
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            {terms.isHigherEd ? (
+              <GraduationCap className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            ) : (
+              <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            )}
+            <div className="text-xs">
+              <span className="font-bold text-slate-900 dark:text-white">
+                {terms.isHigherEd
+                  ? 'Higher Education & TVET:'
+                  : terms.isPrimary
+                  ? 'Primary Education:'
+                  : sectorInfo.subType === 'O_LEVEL'
+                  ? 'Secondary O-Level (S1–S4):'
+                  : 'Secondary O-Level & A-Level:'}
+              </span>{' '}
+              <span className="text-slate-600 dark:text-slate-400 tabular-nums">
+                {terms.isHigherEd && higherEdStats
+                  ? `${higherEdStats.campuses} Campuses · ${higherEdStats.faculties} Faculties · ${higherEdStats.programmes} Programmes · ${higherEdStats.registrations} Course Registrations`
+                  : terms.isPrimary
+                  ? `Pupils (${workspace.executiveSummary?.totalStudents ?? workspace.academicSummary?.totalStudents ?? 0}) · Competency Grading & Learning Areas`
+                  : sectorInfo.subType === 'O_LEVEL'
+                  ? `${workspace.academicSummary?.totalClasses ?? workspace.executiveSummary?.totalClasses ?? 0} Classes · ${workspace.academicSummary?.totalSubjects ?? workspace.executiveSummary?.totalSubjects ?? 0} Subjects · NCDC CBC & UCE`
+                  : `${workspace.academicSummary?.totalClasses ?? workspace.executiveSummary?.totalClasses ?? 0} Classes · ${workspace.academicSummary?.totalSubjects ?? workspace.executiveSummary?.totalSubjects ?? 0} Subjects · O-Level & A-Level Combinations`}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              id="sector-entry-structure-btn"
+              type="button"
+              onClick={() => onNavigate('academic-structure')}
+              className="px-3 py-2 min-h-[40px] rounded-lg bg-blue-700 hover:bg-blue-600 text-white font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {terms.structureLabel}
+            </button>
+            <button
+              id="sector-entry-units-btn"
+              type="button"
+              onClick={() => onNavigate('subject-management')}
+              className="px-3 py-2 min-h-[40px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              {terms.unitPlural}
+            </button>
+            {sectorInfo.sector === 'SECONDARY' &&
+              sectorInfo.subType !== 'O_LEVEL' &&
+              workspace.campusServices?.enableALevelCombinations !== false && (
+                <button
+                  id="sector-entry-alevel-btn"
+                  type="button"
+                  onClick={() => onNavigate('a-level-combinations')}
+                  className="px-3 py-2 min-h-[40px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  A-Level Combinations
+                </button>
               )}
-            </div>
-          </div>
-
-          {/* User Roles Breakdown */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-600" />
-                Staff & User Roster Overview
-              </h3>
-              <button
-                onClick={() => onNavigate('users')}
-                className="text-xs text-blue-600 hover:text-blue-500 font-semibold"
-              >
-                Manage Users
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {usersList.slice(0, 6).map((u) => (
-                <div key={u.id} className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 text-xs">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{u.fullName}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{u.role}</p>
-                  <Badge variant={u.status === 'Active' ? 'success' : 'danger'} size="sm" className="mt-1">
-                    {u.status}
-                  </Badge>
-                </div>
-              ))}
-            </div>
+            <button
+              id="sector-entry-assessment-btn"
+              type="button"
+              onClick={() => onNavigate('class-lists-mark-sheets')}
+              className="px-3 py-2 min-h-[40px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              {terms.isHigherEd ? 'Exams & GPA Grading' : 'Mark Sheets & Grading'}
+            </button>
+            <button
+              id="sector-entry-reports-btn"
+              type="button"
+              onClick={() => onNavigate(terms.isHigherEd ? 'certificates-transcripts' : 'report-cards')}
+              className="px-3 py-2 min-h-[40px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer whitespace-nowrap"
+            >
+              {terms.isHigherEd ? 'Transcripts & Degree Audit' : terms.reportLabel}
+            </button>
           </div>
         </div>
+      </section>
 
-        {/* Right 1 Col: School QR & Invitation Card, Profile & Health Panel */}
-        <div className="space-y-6">
-          {/* Dedicated Institutional QR & Invite Gateway Panel */}
-          <SchoolQRInviteCard />
+      {/* V19.0 Global Framework & Localization Summary Strip (Role-Scoped) */}
+      {(() => {
+        const v19Links = [
+          { id: 'global-country-config', label: t('nav.globalFramework', 'Country & Language') },
+          { id: 'qualification-mapping', label: t('nav.qualificationMapping', 'Qualification Mapping') },
+          { id: 'institution-verification', label: t('nav.institutionVerification', 'Verification') },
+          { id: 'global-finance', label: t('nav.globalFinance', 'Multi-Currency FX') },
+          { id: 'student-mobility', label: t('nav.studentMobility', 'Student Mobility') },
+          { id: 'authority-interop', label: t('nav.authorityInterop', 'Authority Interop') },
+          { id: 'ecosystem-benchmarking', label: t('nav.benchmarking', 'Benchmarking') },
+        ].filter((link) =>
+          user ? checkRouteAccess(user, activeRole, link.id, hasPermission, undefined, schoolProfile).allowed : false
+        );
 
-          {/* School Identity Card */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-blue-600" />
-              School Profile
-            </h3>
+        if (v19Links.length === 0) return null;
 
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs space-y-2 text-slate-700 dark:text-slate-300">
-              <p><strong>Name:</strong> {schoolProfile?.schoolName}</p>
-              <p><strong>Registration:</strong> {schoolProfile?.registrationNumber}</p>
-              <p><strong>Type:</strong> {schoolProfile?.schoolType} ({schoolProfile?.schoolLevel})</p>
-              <p><strong>District:</strong> {schoolProfile?.district}, {schoolProfile?.region}</p>
-              <p><strong>Phone:</strong> {schoolProfile?.telephone}</p>
-              <p><strong>Email:</strong> {schoolProfile?.email}</p>
+        const displayCountry = v19Summary?.countryCode || schoolProfile?.countryCode || 'UG';
+        const displayCurrency = v19Summary?.currencyCode || (schoolProfile as any)?.currency || 'UGX';
+
+        return (
+          <section
+            id="dashboard-v19-global-panel"
+            aria-label="Global Education Framework Summary"
+            className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center shrink-0">
+                  <Globe className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div className="space-y-0.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Global Framework &amp; Localization
+                    </h3>
+                    <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                      {displayCountry}
+                      {v19Summary?.countryPackVersion ? ` · v${v19Summary.countryPackVersion}` : ''}
+                      {' · '}
+                      {displayCurrency}
+                      {' · '}
+                      {language.toUpperCase()} ({direction.toUpperCase()})
+                    </span>
+                    {v19Summary?.verificationStatus && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        <BadgeCheck className="w-3.5 h-3.5" />
+                        {v19Summary.verificationStatus}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t('verification.govtDisclaimer')}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {v19Links.map((link) => (
+                  <button
+                    key={link.id}
+                    id={`dashboard-v19-link-${link.id}`}
+                    type="button"
+                    onClick={() => onNavigate(link.id)}
+                    className="px-3 py-1.5 min-h-[38px] rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-800 dark:text-slate-100 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {link.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          </section>
+        );
+      })()}
 
-          {/* System Security & Offline Integrity */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              Security & Offline Status
+      <SectorWorkspaceOverview
+        workspace={workspace}
+        schoolProfile={schoolProfile}
+        onNavigate={onNavigate}
+      />
+
+      <RoleKpiGrid
+        kpis={workspace.kpis}
+        archetype={workspace.user.workspaceType}
+        onNavigate={onNavigate}
+      />
+
+      <CoreOperationsGrid
+        operations={workspace.permittedCoreOperations}
+        archetype={workspace.user.workspaceType}
+        onNavigate={onNavigate}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <RoleFocusedPanels workspace={workspace} onNavigate={onNavigate} />
+        </div>
+
+        <div className="space-y-5">
+          <PendingTasksPanel
+            pendingTasks={workspace.pendingTasks}
+            assignedResponsibilities={workspace.assignedResponsibilities || []}
+            notices={workspace.notices}
+            regulations={workspace.regulations}
+            availableServices={workspace.availableServices}
+            archetype={workspace.user.workspaceType}
+            onNavigate={onNavigate}
+          />
+
+          {isExecutiveOrAdmin && <SchoolQRInviteCard />}
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              {terms.institutionNoun} Information
             </h3>
-
-            <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                <span className="font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Local Offline DB
-                </span>
-                <span className="font-mono font-bold">ACTIVE</span>
-              </div>
-
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                <span className="font-semibold flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-blue-600" />
-                  Lockout Policy
-                </span>
-                <span className="font-mono font-bold">5 FAILS / 15 MIN</span>
-              </div>
-
-              <div className="flex items-center justify-between p-2.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                <span className="font-semibold flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-indigo-600" />
-                  Inactivity Lock
-                </span>
-                <span className="font-mono font-bold">15 MINS</span>
-              </div>
+            <p className="text-slate-700 dark:text-slate-300">
+              <strong className="font-semibold text-slate-900 dark:text-slate-100">Name:</strong> {schoolName}
+            </p>
+            {schoolProfile?.registrationNumber && (
+              <p className="text-slate-700 dark:text-slate-300 tabular-nums">
+                <strong className="font-semibold text-slate-900 dark:text-slate-100">Registration:</strong> {schoolProfile.registrationNumber}
+              </p>
+            )}
+            {schoolProfile?.district && (
+              <p className="text-slate-700 dark:text-slate-300">
+                <strong className="font-semibold text-slate-900 dark:text-slate-100">Location:</strong> {schoolProfile.district}, {schoolProfile.region || schoolProfile.country || 'Uganda'}
+              </p>
+            )}
+            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 text-[11px]">
+              <SyncIcon className={`w-3.5 h-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span className={`font-medium ${syncStatusTone}`}>{syncStatusLabel}</span>
             </div>
           </div>
         </div>

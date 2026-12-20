@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { v7Api } from '../services/v7Api';
 import type { InventoryItem } from '../types';
+import { V15InventoryServerPanel } from '../components/v15/V15AssetsAndInventoryPanels';
 
 export const InventoryManagementPage: React.FC = () => {
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -94,6 +95,8 @@ export const InventoryManagementPage: React.FC = () => {
           <span>Add Stock Item</span>
         </button>
       </div>
+
+      <V15InventoryServerPanel />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

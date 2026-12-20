@@ -55,7 +55,8 @@ import { PasswordInput } from '../components/ui/PasswordInput';
 import { Select } from '../components/ui/Select';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { PublicLandingPage } from './PublicLandingPage';
-import { SchoolSetupWizard } from './SchoolSetupWizard';
+import { SectorRegistrationPage } from './SectorRegistrationPage';
+import type { EducationSector } from '../types';
 
 export const Login: React.FC = () => {
   const { login, schoolProfile } = useAuth();
@@ -82,6 +83,16 @@ export const Login: React.FC = () => {
       }
     }
     return 'LANDING';
+  });
+  const [selectedSector, setSelectedSector] = useState<EducationSector>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const s = String(params.get('sector') || '').toUpperCase();
+      if (s === 'PRIMARY' || s === 'SECONDARY' || s === 'HIGHER_EDUCATION') {
+        return s as EducationSector;
+      }
+    }
+    return 'SECONDARY';
   });
   const [activeTab, setActiveTab] = useState<'LOGIN' | 'REGISTER' | 'STATUS'>(() => {
     if (typeof window !== 'undefined') {
@@ -475,13 +486,17 @@ export const Login: React.FC = () => {
     setEscalationError('');
   };
 
-  // If in public landing mode, render the public landing experience
+  // If in public landing mode, render the Three-Sector Welcome entry
   if (viewMode === 'LANDING') {
     return (
       <PublicLandingPage
         onGoToAuth={(initialTab) => {
           if (initialTab) setActiveTab(initialTab);
           setViewMode('AUTH');
+        }}
+        onSelectSector={(sector) => {
+          setSelectedSector(sector);
+          setViewMode('REGISTER_SCHOOL');
         }}
         onGoToRegisterSchool={() => {
           setViewMode('REGISTER_SCHOOL');
@@ -492,11 +507,17 @@ export const Login: React.FC = () => {
     );
   }
 
-  // If in School Registration mode, render the authoritative School Registration Wizard (Step 1 — School Information & Country Identity)
+  // If in School Registration mode, render the V17 Sector-Specific Registration Wizard
   if (viewMode === 'REGISTER_SCHOOL') {
     return (
-      <SchoolSetupWizard
-        onBackToLanding={() => setViewMode('LANDING')}
+      <SectorRegistrationPage
+        initialSector={selectedSector}
+        onBackToWelcome={() => setViewMode('LANDING')}
+        onGoToSignIn={(prefillUsername) => {
+          if (prefillUsername) setUsernameOrEmail(prefillUsername);
+          setActiveTab('LOGIN');
+          setViewMode('AUTH');
+        }}
         onGoToJoinExisting={() => {
           setActiveTab('REGISTER');
           setViewMode('AUTH');

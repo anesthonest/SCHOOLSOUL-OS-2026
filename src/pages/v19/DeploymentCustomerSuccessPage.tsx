@@ -314,8 +314,8 @@ export const DeploymentCustomerSuccessPage: React.FC = () => {
               { label: 'Operating System Compatibility', desc: 'Windows 10/11, Server 2019/2022, Ubuntu/Debian', ok: checks.osCompatibility },
               { label: 'SchoolSoul Connect LAN Switch Discovery', desc: 'Port 3000 broadcast & peer-to-peer binding', ok: checks.networkLAN },
               { label: 'IndexedDB & SQLite Database Gateway', desc: 'Encrypted storage schema initialized', ok: checks.dbInit },
-              { label: 'System Administrator Super-User Account', desc: 'Cryptographic credentials created', ok: checks.adminAccount },
-              { label: 'Offline License Cryptographic Validation', desc: 'RSA-4096 signature & HW fingerprint bound', ok: checks.licenseKey },
+              { label: 'System Administrator Super-User Account', desc: 'Protected login account created', ok: checks.adminAccount },
+              { label: 'Offline License Verification', desc: 'Official signature and school computer linked', ok: checks.licenseKey },
               { label: 'Automatic Backup Vault Schedule', desc: 'Daily encrypted `.ssbak` schedule active', ok: checks.backupConfig },
               { label: 'SchoolSoul Connect Peer Nodes', desc: 'Ready for LAN tablet & desktop discovery', ok: checks.connectConfig },
             ].map((item, idx) => (

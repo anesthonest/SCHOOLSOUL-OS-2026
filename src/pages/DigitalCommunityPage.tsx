@@ -121,6 +121,8 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportTarget, setReportTarget] = useState<{ type: 'MESSAGE' | 'USER' | 'GROUP'; id: string; name?: string; content?: string } | null>(null);
   const [showResolveReportModal, setShowResolveReportModal] = useState<CommunityReport | null>(null);
+  const [communityNotice, setCommunityNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmDeleteMessageId, setConfirmDeleteMessageId] = useState<string | null>(null);
 
   // Form States for Group Creation
   const [newGroupName, setNewGroupName] = useState('');
@@ -359,7 +361,7 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
       setMessages((prev) => [...prev, newMsg]);
       scrollToBottom();
     } catch (err: any) {
-      alert(err.message || 'File upload failed');
+      setCommunityNotice({ type: 'error', text: err?.message || 'File upload failed.' });
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -380,10 +382,15 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
     }
   };
 
-  const handleDeleteMessage = async (messageId: string) => {
-    if (!confirm('Are you sure you want to remove this message?')) return;
-    await digitalCommunityApi.deleteMessage(messageId, activeUser.schoolId);
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  const handleDeleteMessage = (messageId: string) => {
+    setConfirmDeleteMessageId(messageId);
+  };
+
+  const confirmDeleteMessageAction = async () => {
+    if (!confirmDeleteMessageId) return;
+    await digitalCommunityApi.deleteMessage(confirmDeleteMessageId, activeUser.schoolId);
+    setMessages((prev) => prev.filter((m) => m.id !== confirmDeleteMessageId));
+    setConfirmDeleteMessageId(null);
   };
 
   // ----------------------------------------------------
@@ -511,7 +518,10 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
 
     setReports((prev) => [newRep, ...prev]);
     setShowReportModal(false);
-    alert('Thank you. Your safeguarding report has been submitted confidentially to the school moderation desk.');
+    setCommunityNotice({
+      type: 'success',
+      text: 'Thank you. Your safety report has been sent privately to the school moderation team.',
+    });
   };
 
   const handleResolveReport = async (e: React.FormEvent) => {
@@ -550,6 +560,20 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
 
   return (
     <div className="space-y-6">
+      {communityNotice && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            communityNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{communityNotice.text}</span>
+          <button type="button" onClick={() => setCommunityNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* ---------------------------------------------------- */}
       {/* HEADER & SUMMARY METRICS BANNER */}
       {/* ---------------------------------------------------- */}
@@ -2129,6 +2153,31 @@ export const DigitalCommunityPage: React.FC<DigitalCommunityPageProps> = ({ curr
         currentUser={activeUser}
         onOpenGroupChat={handleOpenGroupChat}
       />
+
+      {confirmDeleteMessageId && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">Remove Message?</h3>
+            <p className="text-xs text-slate-600">Are you sure you want to remove this message?</p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMessageId(null)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteMessageAction}
+                className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

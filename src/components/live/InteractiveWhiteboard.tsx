@@ -58,6 +58,8 @@ export const InteractiveWhiteboard: React.FC<InteractiveWhiteboardProps> = ({
   const [strokes, setStrokes] = useState<WhiteboardStroke[]>(initialStrokes);
   const currentPathRef = useRef<{ x: number; y: number }[]>([]);
   const startPointRef = useRef<{ x: number; y: number } | null>(null);
+  const [textPrompt, setTextPrompt] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
 
   // Redraw all strokes on canvas
   const redrawCanvas = useCallback(() => {
@@ -217,27 +219,34 @@ export const InteractiveWhiteboard: React.FC<InteractiveWhiteboardProps> = ({
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!canDraw) return;
     const coords = getCanvasCoords(e);
+
+    if (activeTool === 'TEXT') {
+      setIsDrawing(false);
+      setTextPrompt({ x: coords.x, y: coords.y, value: '' });
+      return;
+    }
+
     setIsDrawing(true);
     startPointRef.current = coords;
     currentPathRef.current = [coords];
+  };
 
-    if (activeTool === 'TEXT') {
-      const textInput = prompt('Enter annotation text:');
-      if (textInput && textInput.trim()) {
-        const newStroke: WhiteboardStroke = {
-          id: `stroke-${Date.now()}`,
-          tool: 'TEXT',
-          color: currentColor,
-          width: strokeWidth,
-          points: [coords],
-          text: textInput.trim(),
-          timestamp: Date.now(),
-        };
-        setStrokes((prev) => [...prev, newStroke]);
-        if (onStrokeDrawn) onStrokeDrawn(newStroke);
-      }
-      setIsDrawing(false);
+  const handleSubmitTextAnnotation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (textPrompt && textPrompt.value.trim()) {
+      const newStroke: WhiteboardStroke = {
+        id: `stroke-${Date.now()}`,
+        tool: 'TEXT',
+        color: currentColor,
+        width: strokeWidth,
+        points: [{ x: textPrompt.x, y: textPrompt.y }],
+        text: textPrompt.value.trim(),
+        timestamp: Date.now(),
+      };
+      setStrokes((prev) => [...prev, newStroke]);
+      if (onStrokeDrawn) onStrokeDrawn(newStroke);
     }
+    setTextPrompt(null);
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -295,10 +304,13 @@ export const InteractiveWhiteboard: React.FC<InteractiveWhiteboardProps> = ({
   };
 
   const handleClear = () => {
-    if (window.confirm('Clear all whiteboard drawings?')) {
-      setStrokes([]);
-      if (onClearBoard) onClearBoard();
-    }
+    setShowClearConfirm(true);
+  };
+
+  const confirmClearBoard = () => {
+    setStrokes([]);
+    if (onClearBoard) onClearBoard();
+    setShowClearConfirm(false);
   };
 
   const handleExportPNG = () => {
@@ -495,6 +507,60 @@ export const InteractiveWhiteboard: React.FC<InteractiveWhiteboardProps> = ({
           onMouseLeave={handleMouseUp}
           className="w-full h-full block touch-none"
         />
+
+        {textPrompt && (
+          <form
+            onSubmit={handleSubmitTextAnnotation}
+            style={{ left: Math.max(12, Math.min(textPrompt.x, 480)), top: Math.max(64, Math.min(textPrompt.y, 360)) }}
+            className="absolute z-30 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl shadow-xl p-2 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={textPrompt.value}
+              onChange={(e) => setTextPrompt({ ...textPrompt, value: e.target.value })}
+              placeholder="Type note here..."
+              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white outline-none"
+            />
+            <button type="submit" className="px-2.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-semibold">
+              Add
+            </button>
+            <button
+              type="button"
+              onClick={() => setTextPrompt(null)}
+              className="px-2 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs"
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+
+        {showClearConfirm && (
+          <div className="absolute inset-0 z-30 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 max-w-xs w-full space-y-3 shadow-2xl">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Clear Whiteboard?</h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                All drawings and notes on this board will be cleared for everyone.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowClearConfirm(false)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmClearBoard}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                >
+                  Clear Board
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

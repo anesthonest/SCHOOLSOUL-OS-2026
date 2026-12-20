@@ -564,7 +564,7 @@ export const FinalSystemIntegrityHardeningPage: React.FC = () => {
                 </div>
                 <h4 className="font-bold text-xs text-slate-900 dark:text-white">Permission Matrix</h4>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Granular capabilities (View, Create, Edit, Delete, Approve, Export, Manage Users) validated on both client and backend routes.
+                  Clear permission controls (View, Create, Edit, Delete, Approve, Export, Manage Users) checked on both the screen and server.
                 </p>
               </div>
 

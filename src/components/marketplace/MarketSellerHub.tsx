@@ -114,18 +114,18 @@ export const MarketSellerHub: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-200">
+    <div className="space-y-6">
       {/* Header Banner */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 text-white shadow-md border border-slate-700 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-semibold uppercase tracking-wider mb-2">
+          <div className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 text-xs font-semibold uppercase tracking-wider mb-1">
             <Wallet className="w-3.5 h-3.5" />
             <span>Student & Department Enterprise Hub</span>
           </div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">
+          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Seller Dashboard & Revenue Earnings
           </h2>
-          <p className="text-slate-300 text-sm mt-1 max-w-xl">
+          <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1 max-w-xl">
             Track product sales, manage available inventory, and request payout disbursements verified by the School Bursar.
           </p>
         </div>
@@ -134,7 +134,7 @@ export const MarketSellerHub: React.FC<Props> = ({
           <button
             type="button"
             onClick={onOpenCreateListing}
-            className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-xl text-sm transition-colors shadow flex items-center gap-2"
+            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition-colors flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>List New Product</span>
@@ -142,7 +142,7 @@ export const MarketSellerHub: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setIsPayoutModalOpen(true)}
-            className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold rounded-xl text-sm border border-white/20 transition-colors flex items-center gap-2"
+            className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-semibold rounded-xl text-xs border border-slate-200 dark:border-slate-700 transition-colors flex items-center gap-2 cursor-pointer"
           >
             <ArrowUpRight className="w-4 h-4" />
             <span>Request Payout</span>
@@ -152,73 +152,73 @@ export const MarketSellerHub: React.FC<Props> = ({
 
       {/* Balance & Revenue Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
             <span className="text-xs font-semibold">Available Net Balance</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900">
-            {(balanceData?.availableBalance || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500">UGX</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+            {(balanceData?.availableBalance || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">UGX</span>
           </p>
-          <p className="text-[11px] text-emerald-600 mt-1 font-medium flex items-center gap-1">
+          <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-medium flex items-center gap-1">
             <CheckCircle className="w-3 h-3" />
             <span>Ready for Bursar disbursement</span>
           </p>
         </div>
 
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
             <span className="text-xs font-semibold">Gross Product Sales</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900">
-            {(balanceData?.grossSales || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500">UGX</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+            {(balanceData?.grossSales || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">UGX</span>
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Across all completed orders</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Across all completed orders</p>
         </div>
 
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
             <span className="text-xs font-semibold">Vocational Fund (10%)</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Building className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900">
-            {(balanceData?.commissionDeducted || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500">UGX</span>
+          <p className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
+            {(balanceData?.commissionDeducted || 0).toLocaleString()} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">UGX</span>
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">School workshop & lab reinvestment</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">School workshop & lab reinvestment</p>
         </div>
 
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-slate-500 mb-2">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
             <span className="text-xs font-semibold">Active Products Listed</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center">
               <Package className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900">{myListings.length}</p>
-          <p className="text-[11px] text-slate-500 mt-1">
+          <p className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">{myListings.length}</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
             {myListings.filter((i) => i.inventoryCount > 0).length} in stock
           </p>
         </div>
       </div>
 
       {/* Seller's Products Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div className="bg-white dark:bg-[#0b1429] rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div>
-            <h3 className="font-bold text-slate-900 text-base">Your Product Catalog</h3>
-            <p className="text-xs text-slate-500">Products submitted by your account / club</p>
+            <h3 className="font-bold text-slate-900 dark:text-white text-base">Your Product Catalog</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Products submitted by your account / club</p>
           </div>
           <button
             type="button"
             onClick={onOpenCreateListing}
-            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition-colors"
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Item</span>
@@ -227,16 +227,16 @@ export const MarketSellerHub: React.FC<Props> = ({
 
         {myListings.length === 0 ? (
           <div className="p-12 text-center text-slate-400 space-y-3">
-            <Package className="w-10 h-10 mx-auto text-slate-300" />
-            <p className="text-sm font-medium text-slate-600">No products listed yet</p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <Package className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700" />
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">No products listed yet</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
               Start selling student projects, crafts, biology honey, or canteen snacks by clicking "Add Item".
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
+              <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-800">
                 <tr>
                   <th className="px-5 py-3">Product</th>
                   <th className="px-4 py-3">Category</th>
@@ -246,14 +246,14 @@ export const MarketSellerHub: React.FC<Props> = ({
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {myListings.map((item) => {
                   const img = item.primaryImage || item.images?.[0];
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
+                          <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shrink-0">
                             {img ? (
                               <img src={img} alt={item.title} className="w-full h-full object-cover" />
                             ) : (
@@ -266,26 +266,26 @@ export const MarketSellerHub: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => onSelectProduct(item)}
-                              className="font-bold text-slate-900 hover:text-amber-600 transition-colors line-clamp-1 text-left"
+                              className="font-bold text-slate-900 dark:text-white hover:text-amber-600 dark:hover:text-amber-400 transition-colors line-clamp-1 text-left cursor-pointer"
                             >
                               {item.title}
                             </button>
-                            <p className="text-[11px] text-slate-400">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
                               {item.studentCreator || 'Student Leader'} • {item.grade || 'General'}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3.5 text-slate-600">{item.category}</td>
-                      <td className="px-4 py-3.5 font-bold text-slate-900">{item.price.toLocaleString()} UGX</td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">{item.category}</td>
+                      <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white font-mono tabular-nums">{item.price.toLocaleString()} UGX</td>
+                      <td className="px-4 py-3.5 font-mono tabular-nums">
                         <span
                           className={`font-semibold ${
                             item.inventoryCount === 0
-                              ? 'text-rose-600'
+                              ? 'text-rose-600 dark:text-rose-400'
                               : item.inventoryCount <= 5
-                              ? 'text-amber-600'
-                              : 'text-emerald-700'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
                           }`}
                         >
                           {item.inventoryCount} units
@@ -293,12 +293,12 @@ export const MarketSellerHub: React.FC<Props> = ({
                       </td>
                       <td className="px-4 py-3.5">
                         <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold ${
                             item.status === 'Active'
-                              ? 'bg-emerald-100 text-emerald-800'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                               : item.status === 'Sold Out'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-slate-100 text-slate-700'
+                              ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {item.status}
@@ -308,7 +308,7 @@ export const MarketSellerHub: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onOpenEditListing(item)}
-                          className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-colors"
+                          className="px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold transition-colors cursor-pointer"
                         >
                           Edit Media & Stock
                         </button>
@@ -324,19 +324,19 @@ export const MarketSellerHub: React.FC<Props> = ({
 
       {/* Payout Request Modal */}
       {isPayoutModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 flex items-center justify-center font-bold">
                   <ArrowUpRight className="w-4 h-4" />
                 </div>
-                <h3 className="font-bold text-slate-900 text-base">Request Bursar Payout</h3>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">Request Bursar Payout</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsPayoutModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 text-sm font-bold"
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white text-sm font-bold cursor-pointer"
               >
                 ✕
               </button>
@@ -346,8 +346,8 @@ export const MarketSellerHub: React.FC<Props> = ({
               <div
                 className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
                   payoutStatusMessage.type === 'success'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
                 }`}
               >
                 {payoutStatusMessage.type === 'success' ? (
@@ -360,15 +360,15 @@ export const MarketSellerHub: React.FC<Props> = ({
             )}
 
             <form onSubmit={handleRequestPayout} className="space-y-4">
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs flex justify-between items-center">
-                <span className="text-slate-600">Available Balance:</span>
-                <span className="font-bold text-slate-900">
+              <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-xs flex justify-between items-center">
+                <span className="text-slate-600 dark:text-slate-400">Available Balance:</span>
+                <span className="font-bold text-slate-900 dark:text-white font-mono tabular-nums">
                   {(balanceData?.availableBalance || 0).toLocaleString()} UGX
                 </span>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Payout Amount (UGX) *
                 </label>
                 <input
@@ -379,19 +379,19 @@ export const MarketSellerHub: React.FC<Props> = ({
                   required
                   value={payoutAmount}
                   onChange={(e) => setPayoutAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none font-mono tabular-nums"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">Minimum withdrawal: 10,000 UGX</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">Minimum withdrawal: 10,000 UGX</p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Disbursement Method *
                 </label>
                 <select
                   value={payoutMethod}
                   onChange={(e) => setPayoutMethod(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
                 >
                   <option value="Cash Collection at Bursar Desk">Cash Collection at Bursar Desk</option>
                   <option value="MTN / Airtel Mobile Money Transfer">MTN / Airtel Mobile Money Transfer</option>
@@ -400,7 +400,7 @@ export const MarketSellerHub: React.FC<Props> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Recipient Account / ID Details
                 </label>
                 <input
@@ -408,7 +408,7 @@ export const MarketSellerHub: React.FC<Props> = ({
                   placeholder="e.g. Student ID: S4-042 or Phone: +256 772 000000"
                   value={accountDetails}
                   onChange={(e) => setAccountDetails(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                  className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
                 />
               </div>
 
@@ -416,14 +416,14 @@ export const MarketSellerHub: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setIsPayoutModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingPayout || (balanceData?.availableBalance || 0) < 10000}
-                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors shadow"
+                  className="px-5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
                 >
                   {isSubmittingPayout ? 'Submitting...' : 'Submit Request'}
                 </button>

@@ -43,6 +43,8 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { getSectorTerminology } from '../../services/sectorConfig';
 import {
   fetchMarketListings,
   deleteMarketListing,
@@ -72,6 +74,7 @@ import { MarketCanteenFastStock } from '../../components/marketplace/MarketCante
 import { MarketDisputesModal } from '../../components/marketplace/MarketDisputesModal';
 import { MarketOrderReceiptModal } from '../../components/marketplace/MarketOrderReceiptModal';
 import { MarketHelpRulesModal } from '../../components/marketplace/MarketHelpRulesModal';
+import { getMarketPlaceholderDataUri } from '../../utils/placeholderMedia';
 import type {
   MarketplaceItem,
   MarketplaceOrder,
@@ -86,6 +89,8 @@ interface StudentMarketplacePageProps {
 }
 
 export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ onNavigate }) => {
+  const { user: authUser, activeRole: authRole, schoolProfile } = useAuth();
+  const terms = getSectorTerminology(schoolProfile);
   // Navigation & Tabs
   const [activeTab, setActiveTab] = useState<
     'catalog' | 'canteen' | 'seller-hub' | 'my-listings' | 'moderation' | 'orders'
@@ -116,6 +121,8 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
+  const [priceRange, setPriceRange] = useState<'ALL' | 'UNDER_10K' | '10K_50K' | 'OVER_50K'>('ALL');
+  const [selectedVendor, setSelectedVendor] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'newest' | 'price-asc' | 'price-desc' | 'stock' | 'rating'>('newest');
   const [inStockOnly, setInStockOnly] = useState(false);
 
@@ -128,6 +135,9 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   const [refundOrderDialog, setRefundOrderDialog] = useState<MarketplaceOrder | null>(null);
   const [refundReason, setRefundReason] = useState('Item damaged or mismatch upon inspection');
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
+  const [actionErrorNotice, setActionErrorNotice] = useState<string | null>(null);
+  const [pesapalCheckoutBanner, setPesapalCheckoutBanner] = useState<{ orderNumber: string; url: string } | null>(null);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
 
   // Delivery Dispatch & PIN Verification state
   const [dispatchOrderDialog, setDispatchOrderDialog] = useState<MarketplaceOrder | null>(null);
@@ -189,31 +199,32 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   }, [cartItems]);
 
   useEffect(() => {
-    try {
-      const storedUser = localStorage.getItem('schoolsoul_user');
-      if (storedUser) {
-        setCurrentUser(JSON.parse(storedUser));
-      } else {
-        // Default student enterprise account
-        setCurrentUser({
-          id: 'usr-student-1',
-          username: 'student_leader',
-          fullName: 'Amina Kwame',
-          role: 'Student',
-          schoolId: 'school-001',
-          status: 'ACTIVE',
-        } as any);
+    if (authUser) {
+      setCurrentUser({
+        ...authUser,
+        role: (authRole as RoleType) || authUser.role,
+      });
+    } else {
+      try {
+        const storedUser = localStorage.getItem('schoolsoul_user');
+        if (storedUser) {
+          setCurrentUser(JSON.parse(storedUser));
+        }
+      } catch {
+        // safe fallback
       }
-
-      const schoolId = localStorage.getItem('schoolsoul_active_school_id') || 'school-001';
-      setActiveSchoolId(schoolId);
-    } catch {
-      // safe fallback
     }
+
+    const schoolId =
+      schoolProfile?.id ||
+      (authUser as any)?.schoolId ||
+      localStorage.getItem('schoolsoul_active_school_id') ||
+      'school-001';
+    setActiveSchoolId(schoolId);
 
     loadMarketData();
     loadWishlist();
-  }, []);
+  }, [authUser?.id, authRole, schoolProfile?.id]);
 
   const loadMarketData = async () => {
     setIsLoading(true);
@@ -392,6 +403,16 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       return false;
     }
 
+    // Price Range
+    if (priceRange === 'UNDER_10K' && item.price >= 10000) return false;
+    if (priceRange === '10K_50K' && (item.price < 10000 || item.price > 50000)) return false;
+    if (priceRange === 'OVER_50K' && item.price <= 50000) return false;
+
+    // Vendor / Seller Filter
+    if (selectedVendor !== 'ALL' && (item.studentCreator || item.sellerName || '') !== selectedVendor) {
+      return false;
+    }
+
     // In-Stock Only
     if (inStockOnly && item.inventoryCount <= 0) {
       return false;
@@ -410,6 +431,11 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
     return true;
   });
 
+  const availableVendors = Array.from(
+    new Set(items.map((i) => i.studentCreator || i.sellerName).filter(Boolean) as string[])
+  );
+  const lowStockCount = items.filter((i) => i.inventoryCount > 0 && i.inventoryCount <= 5).length;
+
   // Sorting
   const sortedItems = [...filteredItems].sort((a, b) => {
     if (sortBy === 'price-asc') return a.price - b.price;
@@ -427,40 +453,40 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 text-slate-100 min-h-screen">
+    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 text-slate-900 dark:text-slate-100">
       {/* ---------------------------------------------------- */}
       {/* Top Breadcrumb & Return Navigation Bar */}
       {/* ---------------------------------------------------- */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2 border-b border-slate-800/80">
-        <div className="flex items-center gap-2 text-xs text-slate-400">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800/80">
+        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
           <button
             type="button"
             onClick={() => (onNavigate ? onNavigate('dashboard') : window.history.back())}
-            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold flex items-center gap-1.5 transition cursor-pointer border border-slate-700 shadow-sm"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold flex items-center gap-1.5 transition cursor-pointer border border-slate-200 dark:border-slate-700"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to SchoolSoul</span>
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600" />
           <span className="text-slate-500">Student Voice & Public</span>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-          <span className="text-amber-400 font-semibold">School Market & Enterprise</span>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600" />
+          <span className="text-amber-600 dark:text-amber-400 font-semibold">School Market & Enterprise</span>
         </div>
 
         {/* Role Simulator Selector */}
-        <div className="flex items-center gap-2 bg-slate-900/90 border border-slate-800 p-1.5 rounded-2xl shadow-xs">
-          <span className="text-[11px] text-slate-400 font-medium px-2 flex items-center gap-1">
-            <UserIcon className="w-3 h-3 text-amber-400" /> Role:
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 p-1.5 rounded-2xl">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium px-2 flex items-center gap-1">
+            <UserIcon className="w-3 h-3 text-amber-500 dark:text-amber-400" /> Role:
           </span>
           {(['Student', 'Teacher', 'Bursar', 'Administrator', 'Parent'] as RoleType[]).map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => handleSwitchSimulatedRole(r)}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
                 userRole === r.toLowerCase()
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               {r}
@@ -471,37 +497,76 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
 
       {/* Success Notification Alert */}
       {actionSuccessNotice && (
-        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-between animate-in fade-in duration-200">
+        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{actionSuccessNotice}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionSuccessNotice(null)}
-            className="text-emerald-400 hover:text-white text-xs underline cursor-pointer"
+            className="text-emerald-700 dark:text-emerald-400 hover:underline text-xs cursor-pointer"
           >
             Dismiss
           </button>
         </div>
       )}
 
+      {actionErrorNotice && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between">
+          <span>{actionErrorNotice}</span>
+          <button
+            type="button"
+            onClick={() => setActionErrorNotice(null)}
+            className="text-rose-700 dark:text-rose-400 hover:underline text-xs cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {pesapalCheckoutBanner && (
+        <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-blue-800 dark:text-blue-200 text-xs font-semibold flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Pesapal checkout is ready for order <strong>#{pesapalCheckoutBanner.orderNumber}</strong>.
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href={pesapalCheckoutBanner.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Open Pesapal Checkout
+            </a>
+            <button
+              type="button"
+              onClick={() => setPesapalCheckoutBanner(null)}
+              className="text-blue-700 dark:text-blue-300 hover:underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ---------------------------------------------------- */}
       {/* Header Bar with Action Hub */}
       {/* ---------------------------------------------------- */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 p-6 rounded-3xl shadow-xl">
+      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 p-6 rounded-2xl">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1.5">
-              <ShoppingBag className="w-3.5 h-3.5" /> School Marketplace Ecosystem
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 flex items-center gap-1.5">
+              <ShoppingBag className="w-3.5 h-3.5" /> {terms.institutionNoun} Marketplace Ecosystem
             </span>
-            <span className="text-xs text-slate-400 font-mono">Pesapal 3.0 Verified & Bursar Integrated</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Pesapal 3.0 Verified &amp; Bursar Integrated</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white flex items-center gap-2">
-            School Market & Student Enterprise Showcase
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+            {terms.isHigherEd ? 'Campus Market & Student Venture Showcase' : 'School Market & Student Enterprise Showcase'}
           </h1>
-          <p className="text-xs text-slate-400 max-w-2xl">
-            Promoting student vocational enterprise, biology honey harvest, robotics prototypes, crafts, and fast canteen passes with verified QR collection tokens.
+          <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
+            Promoting {terms.learnerSingular.toLowerCase()} vocational enterprise, biology honey harvest, robotics prototypes, crafts, and fast canteen passes with verified QR collection tokens.
           </p>
         </div>
 
@@ -511,10 +576,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={() => setIsRulesModalOpen(true)}
-            className="px-3 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border border-slate-700"
+            className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer border border-slate-200 dark:border-slate-700"
             title="Market Rules & Policies"
           >
-            <BookOpen className="w-4 h-4 text-amber-400" />
+            <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <span className="hidden sm:inline">Rules</span>
           </button>
 
@@ -522,12 +587,12 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={() => setIsWishlistOpen(true)}
-            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 relative transition cursor-pointer border border-slate-700"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 relative transition cursor-pointer border border-slate-200 dark:border-slate-700"
             title="Saved Wishlist"
           >
-            <Heart className="w-4 h-4 text-rose-400" />
+            <Heart className="w-4 h-4 text-rose-500 dark:text-rose-400" />
             {wishlist.length > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-600 text-white rounded-full text-[10px] font-bold flex items-center justify-center shadow">
+              <span className="absolute -top-1 -right-1 w-5 h-5 bg-rose-600 text-white rounded-full text-[10px] font-bold flex items-center justify-center">
                 {wishlist.length}
               </span>
             )}
@@ -537,13 +602,13 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            className="px-3.5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-lg transition cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 transition cursor-pointer"
             title="Open Shopping Cart"
           >
             <ShoppingBag className="w-4 h-4" />
             <span>Cart</span>
             {totalCartCount > 0 && (
-              <span className="px-1.5 py-0.2 bg-slate-950 text-amber-400 rounded-full text-[11px] font-black">
+              <span className="px-1.5 py-0.2 bg-slate-950 text-amber-400 rounded-full text-[11px] font-mono tabular-nums font-bold">
                 {totalCartCount}
               </span>
             )}
@@ -553,7 +618,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={() => setIsDisputesOpen(true)}
-            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-amber-400 relative transition cursor-pointer border border-slate-700"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 relative transition cursor-pointer border border-slate-200 dark:border-slate-700"
             title="Disputes & Help Desk"
           >
             <ShieldAlert className="w-4 h-4" />
@@ -563,7 +628,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={loadMarketData}
-            className="p-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer border border-slate-700"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer border border-slate-200 dark:border-slate-700"
             title="Refresh Market Catalog"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -574,7 +639,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 font-bold text-xs flex items-center gap-1.5 shadow transition cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-800 dark:border-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <Plus className="w-4 h-4 text-amber-400" />
               <span>Sell Product</span>
@@ -602,30 +667,41 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Summary KPI Cards */}
       {/* ---------------------------------------------------- */}
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-              <Package className="w-3.5 h-3.5 text-amber-400" /> Active Products
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+              <Package className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" /> Active Listings
             </span>
-            <div className="text-xl font-black text-white font-mono">{stats.activeProducts}</div>
+            <div className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">{stats.activeProducts}</div>
+            <p className="text-[10px] text-slate-500 font-mono tabular-nums">{stats.mediaCount} photos • {stats.videoCount} videos</p>
           </div>
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-              <ImageIcon className="w-3.5 h-3.5 text-blue-400" /> Media Photos
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+              <DollarSign className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Total GMV (UGX)
             </span>
-            <div className="text-xl font-black text-blue-400 font-mono">{stats.mediaCount}</div>
+            <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+              {Number(stats.totalRevenue || 0).toLocaleString()}
+            </div>
           </div>
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-              <VideoIcon className="w-3.5 h-3.5 text-purple-400" /> Video Demonstrations
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+              <Wallet className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" /> {terms.institutionNoun} Fees (UGX)
             </span>
-            <div className="text-xl font-black text-purple-400 font-mono">{stats.videoCount}</div>
+            <div className="text-xl font-bold text-blue-600 dark:text-blue-400 font-mono tabular-nums">
+              {Number(stats.totalSchoolMarketFees || 0).toLocaleString()}
+            </div>
           </div>
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
-            <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" /> Orders Processed
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" /> Orders Processed
             </span>
-            <div className="text-xl font-black text-emerald-400 font-mono">{stats.totalOrders}</div>
+            <div className="text-xl font-bold text-purple-600 dark:text-purple-400 font-mono tabular-nums">{stats.totalOrders}</div>
+          </div>
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" /> Low-Stock Alerts
+            </span>
+            <div className="text-xl font-bold text-rose-600 dark:text-rose-400 font-mono tabular-nums">{lowStockCount}</div>
           </div>
         </div>
       )}
@@ -633,14 +709,14 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* ---------------------------------------------------- */}
       {/* View Tabs Bar */}
       {/* ---------------------------------------------------- */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2.5 overflow-x-auto">
         <button
           type="button"
           onClick={() => setActiveTab('catalog')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
             activeTab === 'catalog'
-              ? 'bg-amber-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
           }`}
         >
           <ShoppingBag className="w-3.5 h-3.5" />
@@ -650,10 +726,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
         <button
           type="button"
           onClick={() => setActiveTab('canteen')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
             activeTab === 'canteen'
-              ? 'bg-amber-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
           }`}
         >
           <Coffee className="w-3.5 h-3.5" />
@@ -663,10 +739,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
         <button
           type="button"
           onClick={() => setActiveTab('seller-hub')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
             activeTab === 'seller-hub'
-              ? 'bg-amber-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
           }`}
         >
           <Wallet className="w-3.5 h-3.5" />
@@ -676,10 +752,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
         <button
           type="button"
           onClick={() => setActiveTab('my-listings')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
             activeTab === 'my-listings'
-              ? 'bg-amber-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
           }`}
         >
           <Tag className="w-3.5 h-3.5" />
@@ -689,10 +765,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
         <button
           type="button"
           onClick={() => setActiveTab('orders')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
             activeTab === 'orders'
-              ? 'bg-amber-500 text-slate-950 shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900'
+              ? 'bg-amber-500 text-slate-950'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
           }`}
         >
           <QrCode className="w-3.5 h-3.5" />
@@ -703,10 +779,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           <button
             type="button"
             onClick={() => setActiveTab('moderation')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
               activeTab === 'moderation'
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
@@ -746,25 +822,25 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* ---------------------------------------------------- */}
       {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && (
         <div className="space-y-3">
-          <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search Input */}
             <div className="relative flex-1">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search products, student crafts, farm honey, STEM projects..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
               />
             </div>
 
             {/* Filters & Sorting */}
-            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <div className="flex items-center gap-2 flex-wrap">
               <select
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
               >
                 <option value="All Categories">All Categories</option>
                 {categories.map((c) => (
@@ -775,9 +851,33 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
               </select>
 
               <select
+                value={priceRange}
+                onChange={(e) => setPriceRange(e.target.value as any)}
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="ALL">All Prices</option>
+                <option value="UNDER_10K">Under 10,000 UGX</option>
+                <option value="10K_50K">10,000 – 50,000 UGX</option>
+                <option value="OVER_50K">Over 50,000 UGX</option>
+              </select>
+
+              <select
+                value={selectedVendor}
+                onChange={(e) => setSelectedVendor(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+              >
+                <option value="ALL">All Sellers</option>
+                {availableVendors.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+
+              <select
                 value={sortBy}
                 onChange={(e: any) => setSortBy(e.target.value)}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
               >
                 <option value="newest">Sort: Newest</option>
                 <option value="price-asc">Price: Low to High</option>
@@ -789,10 +889,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
               <button
                 type="button"
                 onClick={() => setInStockOnly(!inStockOnly)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   inStockOnly
-                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    ? 'bg-amber-50 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Filter className="w-3 h-3" />
@@ -801,15 +901,15 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
             </div>
           </div>
 
-          {/* Interactive Category Pills */}
+          {/* Interactive Category Chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
             <button
               type="button"
               onClick={() => setSelectedCategory('All Categories')}
-              className={`px-3 py-1.5 rounded-full font-semibold transition whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-lg font-semibold transition whitespace-nowrap cursor-pointer ${
                 selectedCategory === 'All Categories'
-                  ? 'bg-amber-500 text-slate-950 shadow-xs'
-                  : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               All ({items.length})
@@ -819,10 +919,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                 key={c.name}
                 type="button"
                 onClick={() => setSelectedCategory(c.name)}
-                className={`px-3 py-1.5 rounded-full font-semibold transition whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg font-semibold transition whitespace-nowrap cursor-pointer ${
                   selectedCategory === c.name
-                    ? 'bg-amber-500 text-slate-950 shadow-xs'
-                    : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {c.name} ({c.count})
@@ -838,13 +938,14 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && (
         <>
           {sortedItems.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {sortedItems.map((item) => {
+                const placeholderUri = getMarketPlaceholderDataUri(item.title, item.category);
                 const primaryImg =
                   item.primaryImage ||
                   item.mediaImages?.find((img) => img.isPrimary)?.url ||
                   item.images?.[0] ||
-                  'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=600';
+                  placeholderUri;
 
                 const hasVideo = Boolean(item.video && item.video.status === 'ready');
                 const imageCount = item.mediaImages?.length || item.images?.length || 0;
@@ -854,30 +955,29 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                 return (
                   <div
                     key={item.id}
-                    className="p-4 rounded-3xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-xl flex flex-col justify-between hover:border-slate-700 transition group"
+                    className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-4 flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-700 transition group"
                   >
                     {/* Media Thumbnail Container */}
-                    <div className="relative w-full aspect-4/3 rounded-2xl overflow-hidden bg-slate-950 border border-slate-800">
+                    <div className="relative w-full aspect-4/3 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                       <img
                         src={primaryImg}
                         alt={item.title}
                         loading="lazy"
                         referrerPolicy="no-referrer"
                         onClick={() => setSelectedProductDetail(item)}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 cursor-pointer"
+                        className="w-full h-full object-cover cursor-pointer"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src =
-                            'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=600';
+                          (e.target as HTMLImageElement).src = placeholderUri;
                         }}
                       />
 
                       {/* Top Badges */}
                       <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-950/80 backdrop-blur-md text-amber-400 border border-slate-800 shadow">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-900/85 text-amber-300 border border-slate-700">
                           {item.category}
                         </span>
                         {item.isPublished === false && (
-                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-500/90 text-slate-950 shadow">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500 text-slate-950">
                             Draft
                           </span>
                         )}
@@ -887,10 +987,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                       <button
                         type="button"
                         onClick={() => handleToggleWishlist(item)}
-                        className={`absolute top-2.5 right-2.5 p-2 rounded-xl backdrop-blur-md transition-colors shadow ${
+                        className={`absolute top-2.5 right-2.5 p-2 rounded-xl transition-colors cursor-pointer ${
                           isSaved
-                            ? 'bg-rose-600/90 text-white'
-                            : 'bg-slate-950/70 text-slate-300 hover:text-rose-400'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-slate-900/75 text-slate-200 hover:text-rose-400'
                         }`}
                         title={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
                       >
@@ -900,12 +1000,12 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                       {/* Media Badges */}
                       <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1">
                         {imageCount > 1 && (
-                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-slate-950/80 backdrop-blur-md text-white border border-slate-800 flex items-center gap-1 shadow">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono tabular-nums font-bold bg-slate-900/85 text-white border border-slate-700 flex items-center gap-1">
                             <ImageIcon className="w-3 h-3 text-blue-400" /> {imageCount}
                           </span>
                         )}
                         {hasVideo && (
-                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-slate-950/80 backdrop-blur-md text-purple-300 border border-slate-800 flex items-center gap-1 shadow">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-900/85 text-purple-300 border border-slate-700 flex items-center gap-1">
                             <VideoIcon className="w-3 h-3 text-purple-400" /> Video Demo
                           </span>
                         )}
@@ -915,14 +1015,14 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                     {/* Content */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-lg">
+                        <span className="text-xs font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 px-2 py-0.5 rounded-md">
                           {item.price.toLocaleString()} {item.currency || 'UGX'}
                         </span>
                         <span
-                          className={`text-[10px] font-mono px-2 py-0.5 rounded-lg ${
+                          className={`text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-md ${
                             isOutOfStock
-                              ? 'text-rose-400 bg-rose-500/10 border border-rose-500/20'
-                              : 'text-amber-400 bg-amber-500/10 border border-amber-500/20'
+                              ? 'text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20'
+                              : 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20'
                           }`}
                         >
                           {isOutOfStock ? 'Sold Out' : `${item.inventoryCount} in stock`}
@@ -931,7 +1031,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
 
                       <h2
                         onClick={() => setSelectedProductDetail(item)}
-                        className="text-base font-bold text-white leading-snug hover:text-amber-400 transition cursor-pointer line-clamp-1"
+                        className="text-base font-bold text-slate-900 dark:text-white leading-snug hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer line-clamp-1"
                       >
                         {item.title}
                       </h2>
@@ -939,8 +1039,8 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                       {/* Rating & Review summary */}
                       <div className="flex items-center gap-2 text-xs">
                         {item.averageRating ? (
-                          <div className="flex items-center gap-1 text-amber-400 font-bold">
-                            <Star className="w-3.5 h-3.5 fill-amber-400" />
+                          <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-bold font-mono tabular-nums">
+                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
                             <span>{item.averageRating}</span>
                             <span className="text-slate-500 font-normal">
                               ({item.reviewCount || 1})
@@ -951,36 +1051,36 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                         )}
                       </div>
 
-                      <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 leading-relaxed">
                         {item.description || 'No detailed description provided.'}
                       </p>
 
-                      <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
                         <span className="truncate max-w-[60%]">
-                          By: <strong className="text-slate-200">{item.studentCreator}</strong>
+                          By: <strong className="text-slate-800 dark:text-slate-200">{item.studentCreator}</strong>
                         </span>
                         <span className="font-mono text-slate-500 flex items-center gap-1">
-                          <QrCode className="w-3 h-3 text-amber-400" /> {item.qrCode}
+                          <QrCode className="w-3 h-3 text-amber-500 dark:text-amber-400" /> {item.qrCode}
                         </span>
                       </div>
                     </div>
 
                     {/* Actions */}
-                    <div className="pt-2 border-t border-slate-800 space-y-2">
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                       {activeTab === 'moderation' ? (
                         /* Staff Moderation Actions */
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => handleModerateItem(item.id, 'Approved')}
-                            className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition"
+                            className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" /> Approve
                           </button>
                           <button
                             type="button"
                             onClick={() => handleModerateItem(item.id, 'Rejected')}
-                            className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition"
+                            className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-1 transition cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" /> Reject
                           </button>
@@ -991,7 +1091,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                           <button
                             type="button"
                             onClick={() => handleOpenEditModal(item)}
-                            className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+                            className="flex-1 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition border border-slate-200 dark:border-slate-700"
                           >
                             <Edit3 className="w-3.5 h-3.5" /> Edit & Media
                           </button>
@@ -1000,8 +1100,8 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                             onClick={() => handleTogglePublish(item)}
                             className={`p-2 rounded-xl text-xs font-bold cursor-pointer transition ${
                               item.isPublished !== false
-                                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20'
+                                : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20'
                             }`}
                             title={item.isPublished !== false ? 'Unpublish to Draft' : 'Publish Product'}
                           >
@@ -1010,7 +1110,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteItem(item)}
-                            className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-bold cursor-pointer transition"
+                            className="p-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 text-xs font-bold cursor-pointer transition"
                             title="Delete Listing"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1023,7 +1123,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                             type="button"
                             disabled={isOutOfStock}
                             onClick={() => handleAddToCart(item)}
-                            className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 disabled:opacity-50 transition cursor-pointer border border-slate-700"
+                            className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 disabled:opacity-50 transition cursor-pointer border border-slate-200 dark:border-slate-700"
                             title="Quick Add to Cart"
                           >
                             <ShoppingBag className="w-4 h-4" />
@@ -1034,8 +1134,8 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                             disabled={isOutOfStock}
                             className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition ${
                               !isOutOfStock
-                                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
                             }`}
                           >
                             <Package className="w-4 h-4" />
@@ -1049,10 +1149,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
               })}
             </div>
           ) : (
-            <div className="p-12 text-center rounded-3xl bg-slate-900/50 border border-slate-800 space-y-3">
-              <ShoppingBag className="w-12 h-12 text-slate-600 mx-auto" />
-              <h3 className="text-base font-bold text-white">No Marketplace Products Found</h3>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <div className="p-12 text-center rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3">
+              <ShoppingBag className="w-12 h-12 text-slate-400 dark:text-slate-600 mx-auto" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">No Marketplace Products Found</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                 No items match your active search filters or category. Try clearing filters or publish a new student enterprise product.
               </p>
               <button
@@ -1072,16 +1172,16 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* ---------------------------------------------------- */}
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <div className="p-5 rounded-3xl bg-slate-900/90 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center gap-1">
+                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 flex items-center gap-1">
                   <QrCode className="w-3 h-3" /> Pickup Token Registry
                 </span>
-                <span className="text-xs text-slate-400 font-mono">Bursar & Enterprise Desk</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Bursar & Enterprise Desk</span>
               </div>
-              <h2 className="text-lg font-bold text-white mt-1">Verified Orders & Pickup Scheduling</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white mt-1">Verified Orders & Pickup Scheduling</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Manage collection slips, QR verification tokens, cancellations, refunds, and pickup status updates.
               </p>
             </div>
@@ -1095,14 +1195,14 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                   placeholder="Search order #, buyer, phone..."
                   value={orderSearchQuery}
                   onChange={(e) => setOrderSearchQuery(e.target.value)}
-                  className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 w-48 sm:w-60"
+                  className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500 w-48 sm:w-60"
                 />
               </div>
 
               <select
                 value={orderFilterStatus}
                 onChange={(e) => setOrderFilterStatus(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
               >
                 <option value="ALL">All Statuses ({allOrders.length})</option>
                 <option value="Approved & Scheduled">Approved & Scheduled</option>
@@ -1135,10 +1235,10 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
 
             if (filteredOrders.length === 0) {
               return (
-                <div className="p-12 text-center rounded-3xl bg-slate-900/50 border border-slate-800 space-y-3">
-                  <QrCode className="w-12 h-12 text-slate-600 mx-auto" />
-                  <h3 className="text-base font-bold text-white">No Matching Orders Found</h3>
-                  <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                <div className="p-12 text-center rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3">
+                  <QrCode className="w-12 h-12 text-slate-400 dark:text-slate-600 mx-auto" />
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">No Matching Orders Found</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                     No orders match your active filter. Place orders from the catalog or adjust filter options.
                   </p>
                   <button
@@ -1147,7 +1247,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                       setOrderFilterStatus('ALL');
                       setOrderSearchQuery('');
                     }}
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 font-bold text-xs inline-flex items-center gap-1.5 transition"
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400 font-bold text-xs inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     Reset Order Filters
                   </button>
@@ -1165,30 +1265,30 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                   return (
                     <div
                       key={order.id}
-                      className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 shadow-lg flex flex-col justify-between"
+                      className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-4 flex flex-col justify-between"
                     >
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
-                            <span className="px-2.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20">
                               {order.orderNumber || order.id}
                             </span>
-                            <span className="text-[11px] text-slate-400 font-mono">
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                               {new Date(order.createdAt || Date.now()).toLocaleDateString()}
                             </span>
                           </div>
 
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
                               isCancelled
-                                ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                                ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20'
                                 : isRefunded
-                                ? 'bg-purple-500/10 text-purple-400 border-purple-500/20'
+                                ? 'bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-500/20'
                                 : isCompleted
-                                ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                                ? 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/20'
                                 : order.status === 'Ready for Pickup'
-                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20'
+                                : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
                             }`}
                           >
                             {order.status || 'Approved & Scheduled'}
@@ -1197,105 +1297,105 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
 
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <h3 className="text-sm font-bold text-white">{item.title}</h3>
-                            <p className="text-xs text-slate-400">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
                               By {item.studentCreator || 'Vocational Enterprise Workshop'}
                             </p>
                           </div>
                           <div className="text-right">
-                            <span className="text-xs font-mono font-black text-emerald-400 block">
+                            <span className="text-xs font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400 block">
                               {order.totalPrice?.toLocaleString()} {item.currency || 'UGX'}
                             </span>
-                            <span className="text-[10px] text-slate-400">{order.quantity} units</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">{order.quantity} units</span>
                           </div>
                         </div>
 
-                        <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 space-y-1.5 text-xs text-slate-300">
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Buyer:</span>
-                            <strong className="text-white">{order.buyerName}</strong>
+                            <span className="text-slate-500 dark:text-slate-400">Buyer:</span>
+                            <strong className="text-slate-900 dark:text-white">{order.buyerName}</strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Contact:</span>
-                            <span className="font-mono text-slate-300">{order.buyerPhone}</span>
+                            <span className="text-slate-500 dark:text-slate-400">Contact:</span>
+                            <span className="font-mono text-slate-700 dark:text-slate-300">{order.buyerPhone}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Fulfillment:</span>
-                            <span className="text-amber-300 font-semibold">
+                            <span className="text-slate-500 dark:text-slate-400">Fulfillment:</span>
+                            <span className="text-amber-700 dark:text-amber-300 font-semibold">
                               {order.fulfillmentType === 'SCHOOL_PICKUP'
-                                ? '🏫 School Pickup'
+                                ? 'School Pickup'
                                 : order.fulfillmentType === 'SCHOOL_DELIVERY'
-                                ? '🏃 Classroom / Dorm Delivery'
-                                : '🛵 Campus Runner'}
+                                ? 'Classroom / Dorm Delivery'
+                                : 'Campus Runner'}
                             </span>
                           </div>
                           {order.deliveryLocation ? (
                             <div className="flex justify-between">
-                              <span className="text-slate-400">Delivery Loc:</span>
-                              <span className="text-emerald-300">{order.deliveryLocation}</span>
+                              <span className="text-slate-500 dark:text-slate-400">Delivery Loc:</span>
+                              <span className="text-emerald-700 dark:text-emerald-300">{order.deliveryLocation}</span>
                             </div>
                           ) : (
                             <div className="flex justify-between">
-                              <span className="text-slate-400">Pickup Counter:</span>
-                              <span className="text-amber-300">{order.pickupLocation || 'Bursar Desk'}</span>
+                              <span className="text-slate-500 dark:text-slate-400">Pickup Counter:</span>
+                              <span className="text-amber-700 dark:text-amber-300">{order.pickupLocation || 'Bursar Desk'}</span>
                             </div>
                           )}
                           {order.deliveryPin && (
-                            <div className="flex justify-between items-center py-1 px-2 rounded-lg bg-amber-500/10 border border-amber-500/20">
-                              <span className="text-amber-300 font-bold flex items-center gap-1">
+                            <div className="flex justify-between items-center py-1 px-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20">
+                              <span className="text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1">
                                 <Key className="w-3 h-3" /> Delivery PIN:
                               </span>
-                              <span className="font-mono font-black text-sm text-amber-400 tracking-widest">
+                              <span className="font-mono font-bold text-sm text-amber-700 dark:text-amber-400 tracking-widest tabular-nums">
                                 {order.deliveryPin}
                               </span>
                             </div>
                           )}
                           {order.deliveryPersonName && (
                             <div className="flex justify-between">
-                              <span className="text-slate-400">Runner:</span>
-                              <span className="text-cyan-300 font-semibold">{order.deliveryPersonName}</span>
+                              <span className="text-slate-500 dark:text-slate-400">Runner:</span>
+                              <span className="text-cyan-700 dark:text-cyan-300 font-semibold">{order.deliveryPersonName}</span>
                             </div>
                           )}
                           {order.subtotalPrice && order.subtotalPrice > 0 ? (
-                            <div className="flex justify-between text-[11px] text-slate-400">
+                            <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
                               <span>Products Subtotal:</span>
-                              <span className="font-mono text-slate-300">{order.subtotalPrice.toLocaleString()} {order.currency || 'UGX'}</span>
+                              <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">{order.subtotalPrice.toLocaleString()} {order.currency || 'UGX'}</span>
                             </div>
                           ) : null}
                           {order.deliveryFee && order.deliveryFee > 0 ? (
-                            <div className="flex justify-between text-[11px] text-slate-400">
+                            <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
                               <span>Delivery Fee:</span>
-                              <span className="font-mono text-slate-300">+{order.deliveryFee.toLocaleString()} {order.currency || 'UGX'}</span>
+                              <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">+{order.deliveryFee.toLocaleString()} {order.currency || 'UGX'}</span>
                             </div>
                           ) : null}
                           {order.schoolMarketFee !== undefined && order.schoolMarketFee > 0 ? (
-                            <div className="flex justify-between text-[11px] text-slate-400">
+                            <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
                               <span>School Market Fee:</span>
-                              <span className="font-mono text-amber-400 font-semibold">+{order.schoolMarketFee.toLocaleString()} {order.currency || 'UGX'}</span>
+                              <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">+{order.schoolMarketFee.toLocaleString()} {order.currency || 'UGX'}</span>
                             </div>
                           ) : null}
                           <div className="flex justify-between">
-                            <span className="text-slate-400">Payment:</span>
-                            <span className="text-slate-300 font-semibold">{order.paymentMethod || 'Bursar Counter'}</span>
+                            <span className="text-slate-500 dark:text-slate-400">Payment:</span>
+                            <span className="text-slate-700 dark:text-slate-300 font-semibold">{order.paymentMethod || 'Bursar Counter'}</span>
                           </div>
                           <div className="flex justify-between items-center">
-                            <span className="text-slate-400">Payment Status:</span>
+                            <span className="text-slate-500 dark:text-slate-400">Payment Status:</span>
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                               order.paymentStatus === 'PAID_VERIFIED'
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                                ? 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
+                                : 'bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30'
                             }`}>
                               {order.paymentStatus || 'PENDING'}
                             </span>
                           </div>
                           {order.cancellationReason && (
-                            <div className="flex justify-between text-rose-400 pt-1 border-t border-slate-800">
+                            <div className="flex justify-between text-rose-600 dark:text-rose-400 pt-1 border-t border-slate-200 dark:border-slate-800">
                               <span>Cancellation Reason:</span>
                               <span className="text-right">{order.cancellationReason}</span>
                             </div>
                           )}
                           {order.refundReason && (
-                            <div className="flex justify-between text-purple-400 pt-1 border-t border-slate-800">
+                            <div className="flex justify-between text-purple-600 dark:text-purple-400 pt-1 border-t border-slate-200 dark:border-slate-800">
                               <span>Refund Note:</span>
                               <span className="text-right">{order.refundReason}</span>
                             </div>
@@ -1304,14 +1404,14 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                       </div>
 
                       {/* Order Actions */}
-                      <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                      <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           {/* QR Token display & Print Slip Modal trigger */}
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setSelectedReceiptOrder({ order, item })}
-                              className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                              className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                               title="View and Print Official Collection Slip"
                             >
                               <QrCode className="w-3.5 h-3.5" />
@@ -1331,22 +1431,24 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                                       setActionSuccessNotice(`Order #${order.orderNumber || order.id} verified as PAID via Pesapal!`);
                                       loadMarketData();
                                     } else {
-                                      // If no pesapal session yet, create one
                                       const pRes = await initPesapalMarketPayment(order.id, currentUser, activeSchoolId);
                                       if (pRes.success && pRes.redirectUrl) {
-                                        window.open(pRes.redirectUrl, '_blank');
+                                        setPesapalCheckoutBanner({
+                                          orderNumber: order.orderNumber || order.id,
+                                          url: pRes.redirectUrl,
+                                        });
                                       } else {
-                                        alert(vRes.message || 'Payment status still pending.');
+                                        setActionErrorNotice(vRes.message || 'Payment status still pending.');
                                       }
                                     }
                                   } catch (err: any) {
-                                    alert('Payment check error: ' + err.message);
+                                    setActionErrorNotice('Payment check error: ' + (err?.message || 'Unable to verify payment.'));
                                   } finally {
                                     setIsVerifyingPaymentId(null);
                                   }
                                 }}
                                 disabled={isVerifyingPaymentId === order.id}
-                                className="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
                                 title="Verify or pay via Pesapal Mobile Money"
                               >
                                 {isVerifyingPaymentId === order.id ? (
@@ -1369,7 +1471,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                                   setDispatchOrderDialog(order);
                                   setRunnerPickupPoint(order.pickupLocation || 'School Main Dispensary / Store');
                                 }}
-                                className="px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[11px] shadow-sm transition flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[11px] transition flex items-center gap-1 cursor-pointer"
                               >
                                 <Truck className="w-3 h-3" />
                                 <span>Assign Runner</span>
@@ -1385,7 +1487,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                                   setEnteredDeliveryPin('');
                                   setPinVerificationError(null);
                                 }}
-                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow-sm transition flex items-center gap-1 cursor-pointer"
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition flex items-center gap-1 cursor-pointer"
                               >
                                 <CheckCircle className="w-3 h-3" />
                                 <span>Confirm Delivery / PIN</span>
@@ -1405,7 +1507,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                                         loadMarketData();
                                       }
                                     }}
-                                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] border border-slate-700 transition"
+                                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300 font-bold text-[11px] border border-slate-200 dark:border-slate-700 transition cursor-pointer"
                                   >
                                     Mark Ready
                                   </button>
@@ -1418,7 +1520,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                               <button
                                 type="button"
                                 onClick={() => setCancelOrderDialog(order)}
-                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                                className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition cursor-pointer"
                                 title="Cancel Order & Restore Stock"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1429,7 +1531,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                               <button
                                 type="button"
                                 onClick={() => setRefundOrderDialog(order)}
-                                className="p-1.5 rounded-xl text-slate-400 hover:text-purple-400 hover:bg-purple-500/10 transition cursor-pointer"
+                                className="p-1.5 rounded-xl text-slate-400 hover:text-purple-600 dark:hover:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-500/10 transition cursor-pointer"
                                 title="Request Refund"
                               >
                                 <RotateCcw className="w-4 h-4" />
@@ -1538,24 +1640,24 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Cancel Order Dialog Modal */}
       {/* ---------------------------------------------------- */}
       {cancelOrderDialog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-white">Cancel Order & Restore Inventory?</h3>
-              <p className="text-xs text-slate-300">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Cancel Order & Restore Inventory?</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Cancelling order <strong>#{cancelOrderDialog.orderNumber || cancelOrderDialog.id}</strong> will restore reserved inventory stock immediately.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-400">Reason for Cancellation:</label>
+              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Reason for Cancellation:</label>
               <select
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
-                className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
               >
                 <option value="Changed mind / Schedule conflict">Changed mind / Schedule conflict</option>
                 <option value="Item not ready in time">Item not ready in time</option>
@@ -1565,11 +1667,11 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
               </select>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setCancelOrderDialog(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Keep Order
               </button>
@@ -1583,7 +1685,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                     loadMarketData();
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer shadow-lg"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
               >
                 Confirm Cancellation
               </button>
@@ -1596,34 +1698,34 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Refund Request Dialog Modal */}
       {/* ---------------------------------------------------- */}
       {refundOrderDialog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="w-10 h-10 rounded-2xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4">
+            <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center">
               <RotateCcw className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-white">Request Order Refund</h3>
-              <p className="text-xs text-slate-300">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Request Order Refund</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Submit a refund request for order <strong>#{refundOrderDialog.orderNumber || refundOrderDialog.id}</strong>. The Bursar Desk will review and process the return of funds.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-400">Reason for Refund:</label>
+              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Reason for Refund:</label>
               <textarea
                 rows={3}
                 value={refundReason}
                 onChange={(e) => setRefundReason(e.target.value)}
                 placeholder="Explain the reason for the refund..."
-                className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setRefundOrderDialog(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
@@ -1637,7 +1739,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                     loadMarketData();
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer shadow-lg"
+                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer"
               >
                 Submit Refund Request
               </button>
@@ -1665,29 +1767,29 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Delete Confirmation Modal */}
       {/* ---------------------------------------------------- */}
       {confirmDeleteItem && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-            <div className="w-10 h-10 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4">
+            <div className="w-10 h-10 rounded-full bg-rose-50 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <Trash2 className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-white">Delete Product Listing?</h3>
-              <p className="text-xs text-slate-300">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Delete Product Listing?</h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Are you sure you want to permanently remove <strong>{confirmDeleteItem.title}</strong> and all associated media files? This action cannot be undone.
               </p>
             </div>
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteItem(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => handleDeleteListing(confirmDeleteItem.id)}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer shadow-lg"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
               >
                 Confirm Delete
               </button>
@@ -1700,97 +1802,102 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Dispatch Order Runner Modal */}
       {/* ---------------------------------------------------- */}
       {dispatchOrderDialog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-left">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 text-left">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-cyan-50 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
                   <Truck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Assign Campus Delivery Runner</h3>
-                  <p className="text-[11px] text-slate-400">Order #{dispatchOrderDialog.orderNumber || dispatchOrderDialog.id}</p>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Assign Campus Delivery Runner</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Order #{dispatchOrderDialog.orderNumber || dispatchOrderDialog.id}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setDispatchOrderDialog(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
+              {dispatchError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold">
+                  {dispatchError}
+                </div>
+              )}
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Destination Address</label>
-                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-emerald-400 font-medium">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Destination Address</label>
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-emerald-700 dark:text-emerald-400 font-medium">
                   {dispatchOrderDialog.deliveryLocation || 'School Campus Delivery'}
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Delivery Runner Name</label>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Delivery Runner Name</label>
                 <input
                   type="text"
                   value={runnerName}
                   onChange={(e) => setRunnerName(e.target.value)}
                   placeholder="Student Runner or Staff Courier"
-                  className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">Runner Phone</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Runner Phone</label>
                   <input
                     type="tel"
                     value={runnerPhone}
                     onChange={(e) => setRunnerPhone(e.target.value)}
                     placeholder="+256 700 000000"
-                    className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400"
+                    className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">Est. Time of Arrival</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Est. Time of Arrival</label>
                   <input
                     type="text"
                     value={runnerEta}
                     onChange={(e) => setRunnerEta(e.target.value)}
                     placeholder="15 - 20 mins"
-                    className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400"
+                    className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Inventory Collection Point</label>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Inventory Collection Point</label>
                 <input
                   type="text"
                   value={runnerPickupPoint}
                   onChange={(e) => setRunnerPickupPoint(e.target.value)}
                   placeholder="School Main Store / Bursar Counter"
-                  className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">Dispatch Instructions</label>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Dispatch Instructions</label>
                 <input
                   type="text"
                   value={runnerNotes}
                   onChange={(e) => setRunnerNotes(e.target.value)}
                   placeholder="Verify recipient identity and collect 4-digit PIN"
-                  className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setDispatchOrderDialog(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
@@ -1811,14 +1918,15 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                     activeSchoolId
                   );
                   if (res.success) {
+                    setDispatchError(null);
                     setActionSuccessNotice(`Delivery runner assigned to Order #${dispatchOrderDialog.orderNumber || dispatchOrderDialog.id}. Status changed to Out for Delivery.`);
                     setDispatchOrderDialog(null);
                     loadMarketData();
                   } else {
-                    alert(res.error || 'Failed to dispatch runner.');
+                    setDispatchError(res.error || 'Failed to assign runner.');
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer shadow-lg flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
               >
                 <Truck className="w-3.5 h-3.5" />
                 <span>Confirm & Dispatch</span>
@@ -1832,48 +1940,48 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* Confirm Delivery PIN Modal */}
       {/* ---------------------------------------------------- */}
       {confirmPinOrderDialog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-left">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full space-y-4 text-left">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                   <Key className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Confirm Delivery / Pickup</h3>
-                  <p className="text-[11px] text-slate-400">Order #{confirmPinOrderDialog.orderNumber || confirmPinOrderDialog.id}</p>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Confirm Delivery / Pickup</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Order #{confirmPinOrderDialog.orderNumber || confirmPinOrderDialog.id}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setConfirmPinOrderDialog(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Ask the recipient for their confidential <strong>4-Digit Delivery PIN</strong> or provide your PIN to complete this transaction and disburse funds.
             </p>
 
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1 text-xs">
+            <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-400">Recipient:</span>
-                <span className="font-bold text-white">{confirmPinOrderDialog.buyerName}</span>
+                <span className="text-slate-500 dark:text-slate-400">Recipient:</span>
+                <span className="font-bold text-slate-900 dark:text-white">{confirmPinOrderDialog.buyerName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Destination:</span>
-                <span className="text-emerald-300">{confirmPinOrderDialog.deliveryLocation || confirmPinOrderDialog.pickupLocation || 'Bursar Counter'}</span>
+                <span className="text-slate-500 dark:text-slate-400">Destination:</span>
+                <span className="text-emerald-700 dark:text-emerald-300">{confirmPinOrderDialog.deliveryLocation || confirmPinOrderDialog.pickupLocation || 'Bursar Counter'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Total Price:</span>
-                <span className="font-mono text-emerald-400 font-bold">{confirmPinOrderDialog.totalPrice?.toLocaleString()} UGX</span>
+                <span className="text-slate-500 dark:text-slate-400">Total Price:</span>
+                <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-bold">{confirmPinOrderDialog.totalPrice?.toLocaleString()} UGX</span>
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-slate-300">Enter 4-Digit PIN or QR Token:</label>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">Enter 4-Digit PIN or QR Token:</label>
               <input
                 type="text"
                 maxLength={20}
@@ -1883,18 +1991,18 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                   setPinVerificationError(null);
                 }}
                 placeholder="e.g. 4821 or QR-TOKEN"
-                className="w-full text-center tracking-widest font-mono text-lg font-bold p-3 rounded-xl bg-slate-950 border border-slate-700 text-amber-400 focus:outline-none focus:border-emerald-400"
+                className="w-full text-center tracking-widest font-mono text-lg font-bold p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-amber-600 dark:text-amber-400 focus:outline-none focus:border-emerald-500"
               />
               {pinVerificationError && (
-                <p className="text-xs text-rose-400 font-medium">{pinVerificationError}</p>
+                <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{pinVerificationError}</p>
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => setConfirmPinOrderDialog(null)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
@@ -1920,7 +2028,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
                     setPinVerificationError(res.error || 'PIN verification failed. Please check the recipient PIN.');
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer shadow-lg flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
               >
                 <CheckCircle className="w-3.5 h-3.5" />
                 <span>Verify & Complete</span>

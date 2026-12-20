@@ -1,32 +1,65 @@
 import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
-import { requireAuth, requireRoles } from '../middleware/authMiddleware';
+import {
+  requireAuth,
+  requireRoles,
+  requirePermission,
+  resolveTenantSchoolId,
+  belongsToTenant,
+  type AuthenticatedRequest,
+} from '../middleware/authMiddleware';
 
 const router = Router();
 
-// GET all admissions (Protected)
-router.get('/', requireAuth, (req, res) => {
+function matchesAdmissionTenant(recordSchoolId: string | undefined | null, tenantSchoolId: string, db: any): boolean {
+  const defaultSchoolId = db.schoolProfile?.id || 'school-ug-001';
+  if (!recordSchoolId) return tenantSchoolId === defaultSchoolId;
+  return belongsToTenant(recordSchoolId, tenantSchoolId);
+}
+
+function generateNextAdmNumber(db: any, schoolId: string, year: number): string {
+  const existingSet = new Set(
+    (db.students || [])
+      .filter((s: any) => belongsToTenant(s.schoolId, schoolId))
+      .map((s: any) => String(s.admissionNumber || '').toUpperCase())
+  );
+  let seq = existingSet.size + 1;
+  let candidate = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+  while (existingSet.has(candidate.toUpperCase())) {
+    seq++;
+    candidate = `ADM-${year}-${String(seq).padStart(4, '0')}`;
+  }
+  return candidate;
+}
+
+// GET all admissions (Protected & Tenant Isolated)
+router.get('/', requireAuth, requirePermission('Admissions Engine', 'View'), (req: AuthenticatedRequest, res) => {
   try {
     const db = readServerDB();
-    const { status, grade, search } = req.query;
-    let results = db.admissions || [];
+    const schoolId = resolveTenantSchoolId(req, db);
+    const { status, grade, intake, search } = req.query;
+    let results = (db.admissions || []).filter((a: any) => matchesAdmissionTenant(a.schoolId, schoolId, db));
 
     if (status && status !== 'All') {
-      results = results.filter((a) => a.status === status);
+      results = results.filter((a: any) => a.status === status);
     }
 
     if (grade && grade !== 'All') {
-      results = results.filter((a) => a.appliedGrade === grade);
+      results = results.filter((a: any) => a.appliedGrade === grade);
+    }
+
+    if (intake && intake !== 'All') {
+      results = results.filter((a: any) => String(a.academicIntake || '') === String(intake));
     }
 
     if (search && typeof search === 'string' && search.trim()) {
       const q = search.toLowerCase().trim();
       results = results.filter(
-        (a) =>
-          a.applicationNumber.toLowerCase().includes(q) ||
-          a.applicantFullName.toLowerCase().includes(q) ||
-          a.guardianName.toLowerCase().includes(q) ||
-          a.guardianPhone.includes(q)
+        (a: any) =>
+          String(a.applicationNumber || '').toLowerCase().includes(q) ||
+          String(a.applicantFullName || '').toLowerCase().includes(q) ||
+          String(a.guardianName || '').toLowerCase().includes(q) ||
+          String(a.guardianPhone || '').includes(q)
       );
     }
 
@@ -36,11 +69,14 @@ router.get('/', requireAuth, (req, res) => {
   }
 });
 
-// GET single admission by ID (Protected)
-router.get('/:id', requireAuth, (req, res) => {
+// GET single admission by ID (Protected & Tenant Isolated)
+router.get('/:id', requireAuth, requirePermission('Admissions Engine', 'View'), (req: AuthenticatedRequest, res) => {
   try {
     const db = readServerDB();
-    const application = db.admissions.find((a) => a.id === req.params.id);
+    const schoolId = resolveTenantSchoolId(req, db);
+    const application = (db.admissions || []).find(
+      (a: any) => a.id === req.params.id && matchesAdmissionTenant(a.schoolId, schoolId, db)
+    );
     if (!application) {
       return res.status(404).json({ error: 'Admission application not found' });
     }
@@ -50,52 +86,72 @@ router.get('/:id', requireAuth, (req, res) => {
   }
 });
 
-// POST create admission application (Protected or Authorized portal)
-router.post('/', requireAuth, (req, res) => {
+// POST create admission application (Protected & Tenant Scoped)
+router.post('/', requireAuth, requirePermission('Admissions Engine', 'Create'), (req: AuthenticatedRequest, res) => {
   try {
     const data = req.body;
+    if (!data.applicantFirstName || !data.applicantLastName || !data.appliedGrade) {
+      return res.status(400).json({ error: 'First name, last name, and applied class are required.' });
+    }
     const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
 
-    const count = db.admissions.length + 1;
+    const tenantAdmissions = (db.admissions || []).filter((a: any) => matchesAdmissionTenant(a.schoolId, schoolId, db));
+    const count = tenantAdmissions.length + 1;
     const year = new Date().getFullYear();
     const applicationNumber = `APP-${year}-${String(count).padStart(4, '0')}`;
 
+    const now = new Date().toISOString();
     const newApplication = {
       id: 'app-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+      schoolId,
       applicationNumber,
-      applicantFirstName: data.applicantFirstName,
-      applicantMiddleName: data.applicantMiddleName || '',
-      applicantLastName: data.applicantLastName,
+      applicantFirstName: String(data.applicantFirstName).trim(),
+      applicantMiddleName: data.applicantMiddleName ? String(data.applicantMiddleName).trim() : '',
+      applicantLastName: String(data.applicantLastName).trim(),
       applicantFullName: `${data.applicantFirstName} ${data.applicantMiddleName ? data.applicantMiddleName + ' ' : ''}${data.applicantLastName}`.trim(),
-      dateOfBirth: data.dateOfBirth,
+      dateOfBirth: data.dateOfBirth || '',
       gender: data.gender || 'Male',
       appliedGrade: data.appliedGrade,
       residenceType: data.residenceType || 'Day',
       academicYear: data.academicYear || String(year),
       status: data.status || 'Submitted',
-      submissionDate: new Date().toISOString(),
+      stage: data.stage || (data.status === 'Enquiry' ? 'Enquiry' : 'Application'),
+      educationSector: data.educationSector || db.schoolProfile?.educationSector || 'SECONDARY',
+      programmeId: data.programmeId || '',
+      programmeName: data.programmeName || '',
+      facultyName: data.facultyName || '',
+      campusName: data.campusName || '',
+      studyMode: data.studyMode || 'Full-Time',
+      academicIntake: data.academicIntake || '',
+      entryQualification: data.entryQualification || '',
+      offerIssuedAt: data.offerIssuedAt || '',
+      acceptedAt: data.acceptedAt || '',
+      submissionDate: now,
       previousSchoolName: data.previousSchoolName || '',
       previousGrade: data.previousGrade || '',
       previousAggregate: data.previousAggregate || '',
-      guardianName: data.guardianName,
-      guardianPhone: data.guardianPhone,
+      guardianName: data.guardianName || '',
+      guardianPhone: data.guardianPhone || '',
       guardianRelationship: data.guardianRelationship || 'Parent',
       guardianEmail: data.guardianEmail || '',
       guardianAddress: data.guardianAddress || '',
       medicalNotes: data.medicalNotes || '',
       specialNeeds: data.specialNeeds || '',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
 
+    if (!db.admissions) db.admissions = [];
     db.admissions.unshift(newApplication);
 
     db.auditLogs.unshift({
       id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: data.operatorUserId || (req as any).user?.id || 'registrar',
-      username: data.operatorUsername || (req as any).user?.username || 'Registrar',
-      userRole: (req as any).user?.role || 'Registrar',
+      schoolId,
+      timestamp: now,
+      userId: data.operatorUserId || req.user?.id || 'registrar',
+      username: data.operatorUsername || req.user?.username || 'Registrar',
+      userRole: req.user?.role || 'Registrar',
       action: 'ADMISSION_CREATE',
       details: `Created admission application ${newApplication.applicationNumber} for ${newApplication.applicantFullName}`,
     });
@@ -108,170 +164,216 @@ router.post('/', requireAuth, (req, res) => {
 });
 
 // PUT update admission application details or status (Protected - Admin, Headteacher, Registrar, DOS)
-router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Director of Studies (DOS)', 'Registrar'), (req, res) => {
-  try {
-    const { id } = req.params;
-    const updates = req.body;
-    const db = readServerDB();
+router.put(
+  '/:id',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Director of Studies (DOS)', 'Academic Administrator', 'Academic Registrar', 'Dean', 'Admissions Officer', 'Registrar'),
+  requirePermission('Admissions Engine', 'Edit'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const updates = req.body;
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
 
-    const index = db.admissions.findIndex((a) => a.id === id);
-    if (index === -1) return res.status(404).json({ error: 'Application not found' });
+      const index = (db.admissions || []).findIndex(
+        (a: any) => a.id === id && matchesAdmissionTenant(a.schoolId, schoolId, db)
+      );
+      if (index === -1) return res.status(404).json({ error: 'Application not found in your school' });
 
-    const existing = db.admissions[index];
-    const updated = {
-      ...existing,
-      ...updates,
-      applicantFullName: updates.applicantFirstName || updates.applicantLastName
-        ? `${updates.applicantFirstName || existing.applicantFirstName} ${updates.applicantMiddleName !== undefined ? updates.applicantMiddleName + ' ' : existing.applicantMiddleName ? existing.applicantMiddleName + ' ' : ''}${updates.applicantLastName || existing.applicantLastName}`.trim()
-        : existing.applicantFullName,
-      updatedAt: new Date().toISOString(),
-    };
+      const existing = db.admissions[index];
+      const updated = {
+        ...existing,
+        ...updates,
+        schoolId: existing.schoolId || schoolId,
+        applicantFullName:
+          updates.applicantFirstName || updates.applicantLastName
+            ? `${updates.applicantFirstName || existing.applicantFirstName} ${
+                updates.applicantMiddleName !== undefined
+                  ? updates.applicantMiddleName
+                    ? updates.applicantMiddleName + ' '
+                    : ''
+                  : existing.applicantMiddleName
+                  ? existing.applicantMiddleName + ' '
+                  : ''
+              }${updates.applicantLastName || existing.applicantLastName}`.trim()
+            : existing.applicantFullName,
+        updatedAt: new Date().toISOString(),
+      };
 
-    db.admissions[index] = updated;
+      db.admissions[index] = updated;
 
-    db.auditLogs.unshift({
-      id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: updates.operatorUserId || (req as any).user?.id || 'registrar',
-      username: updates.operatorUsername || (req as any).user?.username || 'Registrar',
-      userRole: (req as any).user?.role || 'Registrar',
-      action: 'ADMISSION_UPDATE',
-      details: `Updated admission application ${existing.applicationNumber} (${updated.status})`,
-    });
+      db.auditLogs.unshift({
+        id: 'audit-' + Date.now(),
+        schoolId,
+        timestamp: new Date().toISOString(),
+        userId: updates.operatorUserId || req.user?.id || 'registrar',
+        username: updates.operatorUsername || req.user?.username || 'Registrar',
+        userRole: req.user?.role || 'Registrar',
+        action: 'ADMISSION_UPDATE',
+        details: `Updated admission application ${existing.applicationNumber} (${updated.status})`,
+      });
 
-    writeServerDB(db);
-    res.json({ success: true, application: updated });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+      writeServerDB(db);
+      res.json({ success: true, application: updated });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
   }
-});
+);
 
-// POST enroll applicant -> automatically converts approved application into full Student Passport (Protected - Admin, Headteacher, Registrar)
-router.post('/:id/enroll', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Registrar'), (req, res) => {
-  try {
-    const { id } = req.params;
-    const { classGrade, stream, houseOrDorm, operatorUserId, operatorUsername } = req.body;
-    const db = readServerDB();
+// POST enroll applicant -> automatically converts approved application into full Student Passport (Protected)
+router.post(
+  '/:id/enroll',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar', 'Admissions Officer', 'Registrar'),
+  requirePermission('Admissions Engine', 'Edit'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { classGrade, stream, houseOrDorm, programmeId, programmeName, facultyName, campusName, studyMode, operatorUserId, operatorUsername } = req.body;
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
 
-    const application = db.admissions.find((a) => a.id === id);
-    if (!application) return res.status(404).json({ error: 'Application not found' });
+      const application = (db.admissions || []).find(
+        (a: any) => a.id === id && matchesAdmissionTenant(a.schoolId, schoolId, db)
+      );
+      if (!application) return res.status(404).json({ error: 'Application not found in your school' });
 
-    const studentCount = db.students.length + 1;
-    const year = new Date().getFullYear();
-    const studentId = `LIN-${year}-${String(Math.floor(1000 + Math.random() * 9000))}`;
-    const admissionNumber = `ADM-${year}-${String(studentCount).padStart(4, '0')}`;
-    const qrVerificationHash = `UGA-SCH-${year}-${studentId}-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
+      const year = new Date().getFullYear();
+      const studentId = `LIN-${year}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      const admissionNumber = generateNextAdmNumber(db, schoolId, year);
+      const qrVerificationHash = `UGA-SCH-${year}-${studentId}-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
 
-    const newStudent = {
-      id: 'stu-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
-      studentId,
-      admissionNumber,
-      firstName: application.applicantFirstName,
-      middleName: application.applicantMiddleName || '',
-      lastName: application.applicantLastName,
-      fullName: application.applicantFullName,
-      gender: application.gender,
-      dateOfBirth: application.dateOfBirth,
-      nationality: 'Ugandan',
-      nationalIdOrBirthCert: `BC-${Math.floor(100000 + Math.random() * 900000)}`,
-      classGrade: classGrade || application.appliedGrade,
-      stream: stream || 'A',
-      houseOrDorm: houseOrDorm || '',
-      residenceType: application.residenceType || 'Day',
-      enrolmentDate: new Date().toISOString().split('T')[0],
-      status: 'Active',
-      previousSchool: {
-        name: application.previousSchoolName || 'N/A',
-        lastGradePassed: application.previousGrade || 'N/A',
-        aggregateScore: application.previousAggregate || '',
-      },
-      medicalInfo: {
-        allergies: application.medicalNotes || 'None reported',
-        chronicConditions: 'None',
-        emergencyInstructions: 'Contact Guardian immediately',
-      },
-      specialNeeds: application.specialNeeds || '',
-      qrVerificationHash,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+      const now = new Date().toISOString();
+      const newStudent = {
+        id: 'stu-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        schoolId,
+        studentId,
+        admissionNumber,
+        firstName: application.applicantFirstName,
+        middleName: application.applicantMiddleName || '',
+        lastName: application.applicantLastName,
+        fullName: application.applicantFullName,
+        gender: application.gender || 'Male',
+        dateOfBirth: application.dateOfBirth || '',
+        nationality: 'Ugandan',
+        nationalIdOrBirthCert: `BC-${Math.floor(100000 + Math.random() * 900000)}`,
+        classGrade: classGrade || application.appliedGrade,
+        stream: stream || 'A',
+        houseOrDorm: houseOrDorm || '',
+        residenceType: application.residenceType || 'Day',
+        educationSector: application.educationSector || db.schoolProfile?.educationSector || 'SECONDARY',
+        programmeId: programmeId || application.programmeId || '',
+        programmeName: programmeName || application.programmeName || '',
+        facultyName: facultyName || application.facultyName || '',
+        campusName: campusName || application.campusName || '',
+        studyMode: studyMode || application.studyMode || 'Full-Time',
+        academicIntake: application.academicIntake || '',
+        enrolmentDate: now.split('T')[0],
+        status: 'Active',
+        previousSchool: {
+          name: application.previousSchoolName || 'N/A',
+          lastGradePassed: application.previousGrade || 'N/A',
+          aggregateScore: application.previousAggregate || '',
+        },
+        medicalInfo: {
+          allergies: application.medicalNotes || 'None reported',
+          chronicConditions: 'None',
+          emergencyInstructions: 'Contact Guardian immediately',
+        },
+        specialNeeds: application.specialNeeds || '',
+        qrVerificationHash,
+        createdAt: now,
+        updatedAt: now,
+      };
 
-    // Create Guardian record
-    const newGuardian = {
-      id: 'gdn-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
-      studentId: newStudent.id,
-      fullName: application.guardianName,
-      relationship: application.guardianRelationship || 'Parent',
-      phoneNumber: application.guardianPhone,
-      email: application.guardianEmail || '',
-      nationalId: `CM-${Math.floor(10000000 + Math.random() * 90000000)}`,
-      residentialAddress: application.guardianAddress || 'Kampala, Uganda',
-      isPrimaryContact: true,
-      isEmergencyContact: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+      const newGuardian =
+        application.guardianName && application.guardianPhone
+          ? {
+              id: 'gdn-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+              schoolId,
+              studentId: newStudent.id,
+              fullName: application.guardianName,
+              relationship: application.guardianRelationship || 'Parent',
+              phoneNumber: application.guardianPhone,
+              email: application.guardianEmail || '',
+              nationalId: `CM-${Math.floor(10000000 + Math.random() * 90000000)}`,
+              residentialAddress: application.guardianAddress || 'Kampala, Uganda',
+              isPrimaryContact: true,
+              isEmergencyContact: true,
+              createdAt: now,
+              updatedAt: now,
+            }
+          : null;
 
-    // Initial Timeline Event
-    const initialTimeline = {
-      id: 'timeline-' + Date.now(),
-      studentId: newStudent.id,
-      eventType: 'ENROLMENT',
-      title: 'Student Enrolled & Passport Created',
-      description: `Enrolled into ${newStudent.classGrade} (${newStudent.stream}) from Admission Application ${application.applicationNumber}`,
-      performedBy: operatorUsername || (req as any).user?.username || 'Registrar',
-      timestamp: new Date().toISOString(),
-    };
+      const initialTimeline = {
+        id: 'timeline-' + Date.now(),
+        studentId: newStudent.id,
+        eventType: 'ENROLMENT',
+        title: 'Student Enrolled & Passport Created',
+        description: `Enrolled into ${newStudent.classGrade} (${newStudent.stream}) from Admission Application ${application.applicationNumber}`,
+        performedBy: operatorUsername || req.user?.username || 'Registrar',
+        timestamp: now,
+      };
 
-    // Digital ID Card Record
-    const digitalId = {
-      id: 'id-' + Date.now(),
-      studentId: newStudent.id,
-      cardSerialNumber: `ID-${year}-${Math.floor(100000 + Math.random() * 900000)}`,
-      qrPayload: JSON.stringify({
-        studentId: newStudent.studentId,
-        admissionNo: newStudent.admissionNumber,
-        name: newStudent.fullName,
-        grade: newStudent.classGrade,
-        hash: qrVerificationHash,
-      }),
-      issuedAt: new Date().toISOString(),
-      expiresAt: `${year + 1}-12-31`,
-      status: 'Active',
-      issuedBy: operatorUsername || (req as any).user?.username || 'Registrar',
-    };
+      const digitalId = {
+        id: 'id-' + Date.now(),
+        schoolId,
+        studentId: newStudent.id,
+        cardSerialNumber: `ID-${year}-${Math.floor(100000 + Math.random() * 900000)}`,
+        qrPayload: JSON.stringify({
+          schoolId,
+          studentId: newStudent.studentId,
+          admissionNo: newStudent.admissionNumber,
+          name: newStudent.fullName,
+          grade: newStudent.classGrade,
+          hash: qrVerificationHash,
+        }),
+        issuedAt: now,
+        expiresAt: `${year + 1}-12-31`,
+        status: 'Active',
+        issuedBy: operatorUsername || req.user?.username || 'Registrar',
+      };
 
-    // Update application status
-    application.status = 'Enrolled';
-    application.createdStudentId = newStudent.id;
-    application.updatedAt = new Date().toISOString();
+      application.schoolId = application.schoolId || schoolId;
+      application.status = 'Enrolled';
+      application.createdStudentId = newStudent.id;
+      application.updatedAt = now;
 
-    db.students.unshift(newStudent);
-    db.guardians.push(newGuardian);
-    db.studentTimeline.unshift(initialTimeline);
-    db.digitalIdCards.unshift(digitalId);
+      if (!db.students) db.students = [];
+      if (!db.guardians) db.guardians = [];
+      if (!db.studentTimeline) db.studentTimeline = [];
+      if (!db.digitalIdCards) db.digitalIdCards = [];
 
-    db.auditLogs.unshift({
-      id: 'audit-' + Date.now(),
-      timestamp: new Date().toISOString(),
-      userId: operatorUserId || (req as any).user?.id || 'registrar',
-      username: operatorUsername || (req as any).user?.username || 'Registrar',
-      userRole: (req as any).user?.role || 'Registrar',
-      action: 'ADMISSION_APPROVE',
-      details: `Enrolled student ${newStudent.fullName} (${newStudent.studentId}) from admission ${application.applicationNumber}`,
-    });
+      db.students.unshift(newStudent);
+      if (newGuardian) db.guardians.push(newGuardian);
+      db.studentTimeline.unshift(initialTimeline);
+      db.digitalIdCards.unshift(digitalId);
 
-    writeServerDB(db);
+      db.auditLogs.unshift({
+        id: 'audit-' + Date.now(),
+        schoolId,
+        timestamp: now,
+        userId: operatorUserId || req.user?.id || 'registrar',
+        username: operatorUsername || req.user?.username || 'Registrar',
+        userRole: req.user?.role || 'Registrar',
+        action: 'ADMISSION_APPROVE',
+        details: `Enrolled student ${newStudent.fullName} (${newStudent.admissionNumber}) from admission ${application.applicationNumber}`,
+      });
 
-    res.json({
-      success: true,
-      student: newStudent,
-      guardian: newGuardian,
-      digitalId,
-    });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+      writeServerDB(db);
+
+      res.json({
+        success: true,
+        student: newStudent,
+        guardian: newGuardian,
+        digitalId,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
   }
-});
+);
 
 export default router;

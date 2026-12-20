@@ -15,15 +15,18 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+      return 'dark';
+    }
     const saved = localStorage.getItem('schoolsoul_theme_mode');
     if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
     const legacy = localStorage.getItem('schoolsoul_theme');
     if (legacy === 'dark' || legacy === 'light') return legacy;
-    return 'system';
+    return 'dark';
   });
 
   const [systemDark, setSystemDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
 

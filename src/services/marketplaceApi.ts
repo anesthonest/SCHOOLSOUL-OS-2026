@@ -32,6 +32,8 @@ export interface MarketStats {
   activeProducts: number;
   totalOrders: number;
   totalRevenue: number;
+  totalProductSales?: number;
+  totalSchoolMarketFees?: number;
   mediaCount: number;
   videoCount: number;
   currency: string;
@@ -596,15 +598,24 @@ export async function fetchMarketStats(
     }
     return await res.json();
   } catch (err: any) {
+    const stored = localStorage.getItem('schoolsoul_marketplace_items');
+    const localItems: MarketplaceItem[] = stored ? JSON.parse(stored) : [];
+    const totalOrders = localItems.reduce((sum, i) => sum + (i.orders?.length || 0), 0);
+    const totalRevenue = localItems.reduce(
+      (sum, i) => sum + (i.orders || []).reduce((os, o) => os + Number(o.totalPrice || 0), 0),
+      0
+    );
     return {
       success: true,
       data: {
-        totalProducts: 3,
-        activeProducts: 3,
-        totalOrders: 0,
-        totalRevenue: 0,
-        mediaCount: 4,
-        videoCount: 1,
+        totalProducts: localItems.length,
+        activeProducts: localItems.filter((i) => i.isPublished !== false).length,
+        totalOrders,
+        totalRevenue,
+        totalProductSales: totalRevenue,
+        totalSchoolMarketFees: 0,
+        mediaCount: localItems.reduce((sum, i) => sum + (i.mediaImages?.length || i.images?.length || 0), 0),
+        videoCount: localItems.filter((i) => Boolean(i.video)).length,
         currency: 'UGX',
       },
     };
@@ -908,11 +919,11 @@ export async function fetchSellerBalance(
     return {
       success: true,
       data: {
-        grossSales: 125000,
+        grossSales: 0,
         platformCommissionRate: '10%',
-        commissionDeducted: 12500,
+        commissionDeducted: 0,
         totalWithdrawn: 0,
-        availableBalance: 112500,
+        availableBalance: 0,
         currency: 'UGX',
         payouts: [],
       },

@@ -3,7 +3,20 @@
 // Multi-Country, Multi-Curriculum, Universal Education Architecture
 // ============================================================================
 
-export type SupportedCountryCode = 'UG' | 'KE' | 'TZ' | 'RW' | 'GH' | 'NG' | 'ZA' | 'INTL';
+export type SupportedCountryCode =
+  | 'UG'
+  | 'KE'
+  | 'TZ'
+  | 'RW'
+  | 'BI'
+  | 'CD'
+  | 'SS'
+  | 'ET'
+  | 'GH'
+  | 'NG'
+  | 'ZA'
+  | 'INTL'
+  | (string & {});
 
 export type CurriculumType =
   | 'COMPETENCY_BASED'

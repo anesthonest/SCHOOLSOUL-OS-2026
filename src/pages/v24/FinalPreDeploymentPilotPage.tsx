@@ -106,7 +106,7 @@ export const FinalPreDeploymentPilotPage: React.FC = () => {
     { id: 'CHK-07', category: 'LAN & SchoolSoul Connect', title: 'mDNS Peer Discovery & Multi-Station Lock Engine', description: 'Simultaneous writes by Bursar, Headteacher, and DOS synchronized cleanly.', status: 'PASSED', details: 'LAN mesh handles mDNS fallback smoothly.' },
     { id: 'CHK-08', category: 'Disaster Recovery', title: 'Simulated Power Loss & Checksum Database Restore', description: 'Interrupted write transactions rolled back cleanly without record corruption.', status: 'PASSED', details: '100% database recovery verified.' },
     { id: 'CHK-09', category: 'Digital Subscription', title: 'Student-Based Billing & 30-Day Unlocked Trial', description: 'Dynamic calculation across Bands 1-7 based on active student population.', status: 'PASSED', details: 'No manual code dependency. Clock-rollback detection active.' },
-    { id: 'CHK-10', category: 'SurePay Integration', title: 'Server-Side Cryptographic Payment Verification', description: 'Payment -> Server Verification -> Digital Entitlement -> Auto-Activation flow.', status: 'PASSED', details: 'Frontend auto-activation bypass blocked.' },
+    { id: 'CHK-10', category: 'SurePay Integration', title: 'Server-Side Payment Verification', description: 'Payment -> Server Verification -> Digital Entitlement -> Auto-Activation flow.', status: 'PASSED', details: 'Frontend auto-activation bypass blocked.' },
   ]);
 
   // --- RBAC MATRIX DATA ---
@@ -154,7 +154,7 @@ export const FinalPreDeploymentPilotPage: React.FC = () => {
       setSurepayLog((prev) => [
         ...prev,
         `[00:02] Mobile Money PIN confirmed by subscriber. Gateway Callback Received: TX_HASH=${txId}`,
-        `[00:03] Executing Server-Side Cryptographic Verification against VINEXSAH Ledger...`,
+        `[00:03] Checking payment safely on the VINEXSAH Server...`,
       ]);
 
       setTimeout(() => {
@@ -220,7 +220,7 @@ VERIFIED SUBSYSTEMS & INSPECTION MATRIX:
 [x] 9. Offline-First IndexedDB Persistence & Interrupted Sync Recovery
 [x] 10. Database Integrity & Automated Backup Verification
 [x] 11. Student-Based Subscription & 30-Day Unlocked Free Trial
-[x] 12. SurePay Server-Side Cryptographic Payment Verification (No Client Bypass)
+[x] 12. SurePay Server-Side Payment Verification (No Client Bypass)
 [x] 13. Digital Licensing & Monotonic Anti-Clock-Rollback Protection
 [x] 14. Universal Institutional Feedback Center
 [x] 15. Student Project Marketplace & Document Management Permissions
@@ -587,7 +587,7 @@ Director of Quality Assurance, VINEXSAH TECHNOLOGIES: APPROVED FOR DEPLOYMENT
                 SurePay Server-Side Payment Verification & Disaster Recovery
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Validates true end-to-end cryptographic entitlement without frontend status tampering.
+                Checks real server-side payment approval without allowing screen-side shortcuts.
               </p>
             </div>
           </div>
@@ -631,7 +631,7 @@ Director of Quality Assurance, VINEXSAH TECHNOLOGIES: APPROVED FOR DEPLOYMENT
                     {surepayStatus === 'PENDING'
                       ? 'Dispatching Mobile Prompt...'
                       : surepayStatus === 'VERIFYING'
-                      ? 'Executing Cryptographic Server Verification...'
+                      ? 'Checking Payment on Server...'
                       : 'Test SurePay Server-Side Payment'}
                   </span>
                 </button>

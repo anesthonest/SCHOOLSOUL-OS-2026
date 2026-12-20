@@ -29,7 +29,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, activeView, onNa
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased">
+    <div className="min-h-screen flex overflow-x-clip bg-slate-50 dark:bg-[#040817] text-slate-900 dark:text-slate-100 font-sans antialiased">
       {/* Sidebar Navigation */}
       <Sidebar
         activeView={activeView}
@@ -51,7 +51,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, activeView, onNa
         <OfflineBanner />
 
         {/* Page Content View */}
-        <main id="app-main-content" className="flex-1 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto pb-20 lg:pb-8">
+        <main id="app-main-content" className="flex-1 min-w-0 p-4 sm:p-6 md:p-8 max-w-7xl w-full mx-auto pb-24 lg:pb-8">
           {/* Universal Back Navigation & Breadcrumbs Header */}
           <UniversalBreadcrumbHeader />
           
@@ -59,10 +59,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children, activeView, onNa
         </main>
 
         {/* Global Footer Attribution */}
-        <footer id="schoolsoul-app-footer" className="py-4 px-6 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xs mt-auto mb-16 lg:mb-0">
+        <footer id="schoolsoul-app-footer" className="py-4 px-6 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-800/90 bg-white/70 dark:bg-[#081022]/85 backdrop-blur-xs mt-auto mb-20 lg:mb-0">
           <p className="font-medium text-slate-600 dark:text-slate-300">© 2026 SchoolSoul OS. All Rights Reserved.</p>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-            Developed under the VINEXSAH TECHNOLOGIES project.
+            SchoolSoul OS — Developed by VINEXSAH TECHNOLOGIES. All rights reserved.
           </p>
         </footer>
       </div>

@@ -5,11 +5,13 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { readServerDB, type ServerDBData } from '../db/store';
 import { checkPostgresHealth } from '../db/postgresStore';
 import { cloudStorageProvider } from './cloudStorageService';
 import { backgroundWorker } from './backgroundWorker';
+import { validateEnvironment } from '../config/environmentValidator';
 
 export type SystemHealthState =
   | 'HEALTHY'
@@ -46,6 +48,12 @@ export interface ComprehensiveHealthReport {
     rssMb: number;
     heapUsedMb: number;
     heapTotalMb: number;
+    memoryPercent?: number;
+    cpuLoadPercent?: number;
+    dbLatencyMs?: number;
+    pesapalStatus?: string;
+    pesapalEnvironment?: string;
+    paymentsEnabled?: boolean;
     studentsCount: number;
     usersCount: number;
     auditLogsCount: number;
@@ -77,11 +85,14 @@ export class HealthMonitorService {
     let localDbHealth: ComponentHealth;
 
     // 1. Local Database Health
+    const dbStart = Date.now();
     try {
       db = readServerDB();
       const pgHealth = await checkPostgresHealth();
+      const dbLatencyMs = Math.max(1, Date.now() - dbStart);
       localDbHealth = {
         status: 'UP',
+        latencyMs: dbLatencyMs,
         message: pgHealth.connected
           ? 'PostgreSQL active with local persistent fallback replica'
           : 'Local atomic file storage fully operational',
@@ -89,6 +100,7 @@ export class HealthMonitorService {
           storeType: pgHealth.connected ? 'PostgreSQL' : 'LocalPersistentFileStore',
           isPgActive: pgHealth.connected,
           recordCount: (db.students?.length || 0) + (db.users?.length || 0),
+          latencyMs: dbLatencyMs,
         },
       };
     } catch (err: any) {
@@ -221,6 +233,14 @@ export class HealthMonitorService {
       this.currentIntervalMs = 45000; // 45s when healthy to save CPU
     }
 
+    const totalMemBytes = os.totalmem() || 1;
+    const freeMemBytes = os.freemem() || 0;
+    const osMemPercent = Math.min(100, Math.max(0, Math.round(((totalMemBytes - freeMemBytes) / totalMemBytes) * 100)));
+    const cpuCount = Math.max(1, os.cpus()?.length || 1);
+    const loadAvg1m = os.loadavg()[0] || 0;
+    const cpuLoadPercent = Math.min(100, Math.max(1, Math.round((loadAvg1m / cpuCount) * 100)));
+    const envReport = validateEnvironment();
+
     const report: ComprehensiveHealthReport = {
       overallState,
       timestamp: new Date().toISOString(),
@@ -240,6 +260,12 @@ export class HealthMonitorService {
         rssMb,
         heapUsedMb,
         heapTotalMb,
+        memoryPercent: osMemPercent,
+        cpuLoadPercent,
+        dbLatencyMs: localDbHealth.latencyMs || Math.max(1, Date.now() - start),
+        pesapalStatus: envReport.pesapal.status,
+        pesapalEnvironment: envReport.pesapal.environment,
+        paymentsEnabled: envReport.pesapal.paymentsEnabled,
         studentsCount: db.students?.length || 0,
         usersCount: db.users?.length || 0,
         auditLogsCount: db.auditLogs?.length || 0,

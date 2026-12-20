@@ -61,6 +61,7 @@ import {
   softDeleteEntity,
 } from '../services/recoveryService';
 import { Modal } from '../components/common/Modal';
+import { V15SandboxRecoveryPanel } from '../components/v15/V15IntelligenceAndOpsPanels';
 import type {
   BackupScheduleConfig,
   RecoverySnapshot,
@@ -562,6 +563,8 @@ export const BackupRestore: React.FC = () => {
             </div>
           </div>
 
+          <V15SandboxRecoveryPanel />
+
           {/* READINESS BADGE & FAILOVER PANEL */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
@@ -592,7 +595,7 @@ export const BackupRestore: React.FC = () => {
 
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Point-in-Time Granular Restore</span>
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Selected Time Restore</span>
                     <span className="text-xs font-black text-blue-600">{readinessReport?.recoveryCapabilitiesScore}%</span>
                   </div>
                   <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">

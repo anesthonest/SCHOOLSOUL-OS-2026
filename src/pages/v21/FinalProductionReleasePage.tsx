@@ -91,7 +91,7 @@ export const FinalProductionReleasePage: React.FC = () => {
       id: 'chk-003',
       phase: 'Phase 3: Security Hardening',
       title: 'RSA-4096 License & AES-256 GCM Backup Encryption',
-      description: 'Cryptographic validation for offline license files and backup bundle keys.',
+      description: 'Official verification for offline license files and backup files.',
       status: 'PASSED',
       severity: 'Critical',
       details: 'Verified signature checks in Mobile License Manager and Backup & Recovery engine.',
@@ -180,7 +180,7 @@ EXECUTIVE VERDICT:
 SUMMARY OF HARDENING & AUDIT PHASES:
 - Phase 1: System Inspection & Component Dependency Map -> PASSED
 - Phase 2: Zero-Gap Architecture & Navigation Review -> PASSED
-- Phase 3: Advanced Security & Cryptographic Hardening -> PASSED
+- Phase 3: Security & License Protection -> PASSED
 - Phase 4: Reliability, Chaos Testing & Crash Recovery -> PASSED
 - Phase 5: Performance Benchmarks & Memory Optimization -> PASSED
 - Phase 6: Referential Data Integrity & Sync Reconciliation -> PASSED
@@ -244,7 +244,7 @@ VINEXSAH TECHNOLOGIES ENGINEERING DIRECTATE - CERTIFIED FOR COMMERCIAL ROLLOUT.
               Final Production Hardening, Zero-Gap Audit & Release Certification
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Final engineering milestone before commercial rollout: Comprehensive zero-gap inspection, cryptographic security hardening, chaos stress testing, performance benchmarking, offline LAN mesh verification, and final production release certification.
+              Final engineering milestone before commercial rollout: Full system review, security checks, stress testing, speed testing, offline school network sync checks, and final release certification.
             </p>
           </div>
 
@@ -423,7 +423,7 @@ VINEXSAH TECHNOLOGIES ENGINEERING DIRECTATE - CERTIFIED FOR COMMERCIAL ROLLOUT.
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                Advanced Security & Cryptographic Audit
+                Security & License Verification Audit
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 RBAC session tokens, AES-256 backup encryption, RSA-4096 signature verification, and immutable audit logs.
@@ -436,7 +436,7 @@ VINEXSAH TECHNOLOGIES ENGINEERING DIRECTATE - CERTIFIED FOR COMMERCIAL ROLLOUT.
               { title: 'Role-Based Access Control (RBAC)', desc: 'Enforced across Headteacher, Bursar, DOS, Teacher & Librarian roles.', ok: true },
               { title: 'Offline RSA-4096 License Security', desc: 'Hardware fingerprint binding prevents unauthorized license sharing.', ok: true },
               { title: 'AES-256 GCM Backup Encryption', desc: 'Pre-update and daily automatic database snapshots encrypted.', ok: true },
-              { title: 'Immutable Cryptographic Audit Trail', desc: 'Every administrative action recorded in IndexedDB ledger.', ok: true },
+              { title: 'Protected Audit History', desc: 'Every administrative action is safely recorded in the audit log.', ok: true },
             ].map((s, idx) => (
               <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
                 <div>
@@ -592,7 +592,7 @@ VINEXSAH TECHNOLOGIES ENGINEERING DIRECTATE - CERTIFIED FOR COMMERCIAL ROLLOUT.
               Official Certification Verdict: ✅ ENTERPRISE RELEASE CERTIFIED – Ready for Production Deployment
             </div>
             <p>
-              Having successfully conducted full zero-gap system architecture inspection, cryptographic security hardening, chaos stress testing, rendering performance profiling, and complete end-to-end workflow validation, VINEXSAH TECHNOLOGIES hereby issues the official Enterprise Release Certification for SchoolSoul OS v1.0.
+              Having completed full system inspection, security protection checks, reliability testing, speed testing, and end-to-end school workflow verification, VINEXSAH TECHNOLOGIES hereby issues the official Enterprise Release Certification for SchoolSoul OS v1.0.
             </p>
             <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono pt-1">
               Authorized by VINEXSAH TECHNOLOGIES Engineering Directorate. Certified for immediate pilot deployment and commercial expansion across primary, secondary, and tertiary school campuses worldwide.

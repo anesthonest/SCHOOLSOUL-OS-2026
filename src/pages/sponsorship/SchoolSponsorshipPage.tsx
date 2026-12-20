@@ -41,6 +41,8 @@ import type {
   RoleType,
 } from '../../types';
 import { SponsorshipService } from '../../services/sponsorshipService';
+import { useAuth } from '../../context/AuthContext';
+import { getSectorTerminology } from '../../services/sectorConfig';
 import { SponsorRegistrationModal } from '../../components/sponsorship/SponsorRegistrationModal';
 import { ProjectSupportRequestModal } from '../../components/sponsorship/ProjectSupportRequestModal';
 import { ScholarshipApplicationModal } from '../../components/sponsorship/ScholarshipApplicationModal';
@@ -64,10 +66,16 @@ type TabType =
   | 'MESSAGING';
 
 export const SchoolSponsorshipPage: React.FC<Props> = ({
-  currentUserId = 'usr-admin-1',
-  currentUserName = 'Sister Beatrice (Administrator)',
-  currentUserRole = 'Super Administrator',
+  currentUserId,
+  currentUserName,
+  currentUserRole,
 }) => {
+  const { user, activeRole, schoolProfile } = useAuth();
+  const terms = getSectorTerminology(schoolProfile);
+  const effectiveUserId = currentUserId || user?.id || 'usr-admin-1';
+  const effectiveUserName = currentUserName || user?.fullName || user?.username || 'School Administrator';
+  const effectiveUserRole = currentUserRole || (activeRole as RoleType) || 'Super Administrator';
+
   const [activeTab, setActiveTab] = useState<TabType>('OVERVIEW');
   const [loading, setLoading] = useState(true);
 
@@ -84,11 +92,20 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
   const [auditLogs, setAuditLogs] = useState<SponsorshipAuditLog[]>([]);
   const [matchedOpps, setMatchedOpps] = useState<OpportunityMatchResult[]>([]);
   const [studentProfile, setStudentProfile] = useState<StudentOpportunityProfile | null>(null);
+  const [impactSummary, setImpactSummary] = useState<{
+    activeSupportValueUSD?: number;
+    escrowBalanceUSD?: number;
+    totalProjectsFunded?: number;
+    totalActiveSponsors?: number;
+  } | null>(null);
 
   // Filters
   const [candidateSkillFilter, setCandidateSkillFilter] = useState('');
+  const [candidateLevelFilter, setCandidateLevelFilter] = useState('');
   const [candidateSearch, setCandidateSearch] = useState('');
   const [scholarshipFilter, setScholarshipFilter] = useState('');
+  const [fundingTierFilter, setFundingTierFilter] = useState<'ALL' | 'UNDER_500' | '500_2000' | 'OVER_2000'>('ALL');
+  const [selectedCandidateDetail, setSelectedCandidateDetail] = useState<Partial<StudentOpportunityProfile> | null>(null);
 
   // Modals state
   const [showRegisterModal, setShowRegisterModal] = useState(false);
@@ -118,6 +135,12 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
   const loadAllData = async () => {
     setLoading(true);
     try {
+      const isStudentOrParent =
+        effectiveUserRole === 'Student' ||
+        effectiveUserRole === 'Parent' ||
+        user?.role === 'Student' ||
+        user?.role === 'Parent';
+
       const [
         sponsorsData,
         candidatesData,
@@ -131,6 +154,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
         logsData,
         studentOppData,
         matchedData,
+        impactData,
       ] = await Promise.all([
         SponsorshipService.getSponsors(),
         SponsorshipService.getCandidates(),
@@ -142,8 +166,9 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
         SponsorshipService.getEquipmentRecords(),
         SponsorshipService.getSafeguardingReports(),
         SponsorshipService.getAuditLogs(),
-        SponsorshipService.getStudentOpportunityProfile('usr-student-1'),
-        SponsorshipService.getMatchedOpportunities('usr-student-1'),
+        isStudentOrParent ? SponsorshipService.getStudentOpportunityProfile(effectiveUserId) : Promise.resolve(null),
+        isStudentOrParent ? SponsorshipService.getMatchedOpportunities(effectiveUserId) : Promise.resolve([]),
+        SponsorshipService.getSchoolSponsorshipImpact().catch(() => null),
       ]);
 
       setSponsors(sponsorsData);
@@ -158,6 +183,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
       setAuditLogs(logsData);
       setStudentProfile(studentOppData);
       setMatchedOpps(matchedData);
+      setImpactSummary(impactData);
     } catch (err) {
       console.error('Error loading sponsorship ecosystem data:', err);
     } finally {
@@ -206,38 +232,60 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
     const matchesSkill = candidateSkillFilter
       ? c.verifiedSkills?.some(s => s.category.toLowerCase().includes(candidateSkillFilter.toLowerCase()))
       : true;
+    const matchesLevel = candidateLevelFilter
+      ? (c.ageGradeBand || '').toLowerCase().includes(candidateLevelFilter.toLowerCase())
+      : true;
     const matchesSearch = candidateSearch
       ? c.candidateId?.toLowerCase().includes(candidateSearch.toLowerCase()) ||
         c.approvedInterests?.some(i => i.toLowerCase().includes(candidateSearch.toLowerCase()))
       : true;
-    return matchesSkill && matchesSearch;
+    return matchesSkill && matchesLevel && matchesSearch;
   });
 
+  const matchesFundingTier = (amount: number) => {
+    if (fundingTierFilter === 'UNDER_500') return amount < 500;
+    if (fundingTierFilter === '500_2000') return amount >= 500 && amount <= 2000;
+    if (fundingTierFilter === 'OVER_2000') return amount > 2000;
+    return true;
+  };
+
   const filteredScholarships = scholarships.filter(s => {
-    if (!scholarshipFilter) return true;
-    return (
+    const matchesSearch = !scholarshipFilter || (
       s.title.toLowerCase().includes(scholarshipFilter.toLowerCase()) ||
       s.sponsorName.toLowerCase().includes(scholarshipFilter.toLowerCase()) ||
       s.targetSkillCategories.some(c => c.toLowerCase().includes(scholarshipFilter.toLowerCase()))
     );
+    return matchesSearch && matchesFundingTier(Number(s.amountValue || 0));
   });
 
+  const computedPledgedUSD =
+    typeof impactSummary?.activeSupportValueUSD === 'number'
+      ? impactSummary.activeSupportValueUSD
+      : interests.reduce((sum, i: any) => sum + Number(i?.offeredValue || 0), 0) +
+        schoolPrograms.reduce((sum, p: any) => sum + Number(p?.currentFunding || 0), 0) +
+        equipmentRecords.reduce((sum, e: any) => sum + Number(e?.estimatedValue || 0), 0);
+
+  const computedEscrowUSD =
+    typeof impactSummary?.escrowBalanceUSD === 'number'
+      ? impactSummary.escrowBalanceUSD
+      : schoolPrograms.reduce((sum, p: any) => sum + Number(p?.currentFunding || 0), 0);
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-4 md:p-8 space-y-6">
+    <div className="space-y-6 text-slate-900 dark:text-slate-100">
       {/* Header Banner */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-xs">
+      <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400 text-xs font-semibold uppercase tracking-wider">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>School-Governed Opportunity Ecosystem</span>
+              <span>{terms.institutionNoun}-Governed Opportunity Ecosystem</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Sponsorship & Student Opportunity Bridge
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {terms.isHigherEd ? 'Bursary, Research Grant & Fellowship Bridge' : 'Sponsorship & Student Opportunity Bridge'}
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-3xl leading-relaxed">
-              Safely connecting verified student innovations, skills passports, and school STEM initiatives with vetted foundations,
-              corporate CSRs, and higher education partners under strict child safeguarding oversight.
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-3xl leading-relaxed">
+              Safely connecting verified {terms.learnerSingular.toLowerCase()} innovations, skills passports, and {terms.institutionNoun.toLowerCase()} initiatives with vetted foundations,
+              corporate CSRs, and higher education partners under strict safeguarding oversight.
             </p>
           </div>
 
@@ -245,14 +293,14 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           <div className="flex flex-wrap gap-2.5">
             <button
               onClick={() => setShowRegisterModal(true)}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-2"
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer"
             >
               <Building2 className="w-4 h-4" />
               <span>Register Sponsor</span>
             </button>
             <button
               onClick={() => setShowProjectModal(true)}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-2"
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition flex items-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               <span>Request Project Grant</span>
@@ -262,7 +310,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 setReportTargetSponsor({});
                 setShowReportModal(true);
               }}
-              className="px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100 rounded-xl text-xs font-semibold transition flex items-center gap-1.5"
+              className="px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
             >
               <ShieldAlert className="w-4 h-4" />
               <span>Safeguarding Report</span>
@@ -271,30 +319,34 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
         </div>
 
         {/* Global Impact Metric Ribbons */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-6 mt-6 border-t border-slate-100 dark:border-slate-800 text-center">
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-slate-900 dark:text-white">{sponsors.filter(s => s.verificationStatus === 'VERIFIED').length}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-5 mt-5 border-t border-slate-200 dark:border-slate-800 text-center">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">{sponsors.filter(s => s.verificationStatus === 'VERIFIED').length}</p>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Verified Sponsors</p>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-blue-600 dark:text-blue-400">{candidates.length}</p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-blue-600 dark:text-blue-400 font-mono tabular-nums">{candidates.length}</p>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Approved Candidates</p>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400">{projectRequests.length}</p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">{projectRequests.length}</p>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Project Grants Open</p>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-purple-600 dark:text-purple-400">{scholarships.length}</p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-purple-600 dark:text-purple-400 font-mono tabular-nums">{scholarships.length}</p>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Active Scholarships</p>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-amber-600 dark:text-amber-400">{equipmentRecords.length}</p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums">{equipmentRecords.length}</p>
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Equipment Kits</p>
           </div>
-          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-            <p className="text-xl font-bold text-indigo-600 dark:text-indigo-400">$8,620</p>
-            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Support Pledged</p>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800">
+            <p className="text-xl font-bold text-indigo-600 dark:text-indigo-400 font-mono tabular-nums">
+              ${computedPledgedUSD.toLocaleString()}
+            </p>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              Escrow: ${computedEscrowUSD.toLocaleString()}
+            </p>
           </div>
         </div>
       </div>
@@ -319,7 +371,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
               className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-xl whitespace-nowrap transition ${
                 isActive
                   ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-800'
+                  : 'bg-white dark:bg-[#0b1429] text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/60 dark:border-slate-800'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -339,7 +391,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
             <div className="space-y-6">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Spotlight 1: AI Opportunity Match for Student */}
-                <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+                <div className="lg:col-span-2 bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
                       <div className="p-2 rounded-xl bg-purple-100 dark:bg-purple-900/40 text-purple-600 dark:text-purple-400">
@@ -400,7 +452,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 </div>
 
                 {/* Spotlight 2: Safeguarding & Compliance Architecture */}
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+                <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                   <div className="flex items-center gap-2.5">
                     <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400">
                       <ShieldCheck className="w-5 h-5" />
@@ -438,7 +490,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
               </div>
 
               {/* Verified Sponsors Directory Showcase */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">Active Verified Sponsor Partners</h2>
@@ -502,7 +554,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           {activeTab === 'CANDIDATES' && (
             <div className="space-y-6">
               {/* Search & Filter Bar */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col md:flex-row gap-4 justify-between items-center">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row gap-4 justify-between items-center">
                 <div className="relative w-full md:w-80">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
@@ -514,7 +566,18 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                   />
                 </div>
 
-                <div className="flex items-center gap-2 w-full md:w-auto">
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">Level:</span>
+                  <select
+                    value={candidateLevelFilter}
+                    onChange={e => setCandidateLevelFilter(e.target.value)}
+                    className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">All Academic Levels</option>
+                    {Array.from(new Set(candidates.map(c => c.ageGradeBand).filter(Boolean))).map(lvl => (
+                      <option key={lvl} value={lvl}>{lvl}</option>
+                    ))}
+                  </select>
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">Skill Category:</span>
                   <select
                     value={candidateSkillFilter}
@@ -536,7 +599,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 {filteredCandidates.map(candidate => (
                   <div
                     key={candidate.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col justify-between space-y-4 hover:border-blue-300 dark:hover:border-blue-700 transition"
+                    className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4 hover:border-blue-300 dark:hover:border-blue-700 transition"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -602,8 +665,14 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                      <span className="text-xs text-slate-400">{candidate.verifiedProjectsCount || 0} projects completed</span>
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCandidateDetail(candidate)}
+                        className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        {candidate.verifiedProjectsCount || 0} projects • View Dossier
+                      </button>
                       <button
                         onClick={() => {
                           setInterestTarget({
@@ -647,7 +716,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 {projectRequests.map(project => (
                   <div
                     key={project.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col justify-between space-y-4"
+                    className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -714,7 +783,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
               </div>
 
               {/* School Program Labs Showcase */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">Institutional School Lab Programs</h2>
@@ -763,20 +832,32 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           {activeTab === 'SCHOLARSHIPS' && (
             <div className="space-y-6">
               {/* Scholarship Board */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col md:flex-row gap-4 justify-between items-center">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row gap-4 justify-between items-center">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">Active Scholarship & Grant Board</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Verified educational scholarships and innovation awards</p>
                 </div>
-                <div className="relative w-full md:w-72">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={scholarshipFilter}
-                    onChange={e => setScholarshipFilter(e.target.value)}
-                    placeholder="Search scholarships..."
-                    className="w-full pl-9.5 pr-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-                  />
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                  <select
+                    value={fundingTierFilter}
+                    onChange={e => setFundingTierFilter(e.target.value as any)}
+                    className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+                  >
+                    <option value="ALL">All Funding Tiers</option>
+                    <option value="UNDER_500">Under $500</option>
+                    <option value="500_2000">$500 – $2,000</option>
+                    <option value="OVER_2000">Over $2,000</option>
+                  </select>
+                  <div className="relative flex-1 md:w-64">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={scholarshipFilter}
+                      onChange={e => setScholarshipFilter(e.target.value)}
+                      placeholder="Search scholarships..."
+                      className="w-full pl-9.5 pr-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-purple-500"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -784,7 +865,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 {filteredScholarships.map(sch => (
                   <div
                     key={sch.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col justify-between space-y-4 hover:border-purple-300 dark:hover:border-purple-700 transition"
+                    className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4 hover:border-purple-300 dark:hover:border-purple-700 transition"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -841,7 +922,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           {activeTab === 'SPONSOR_VERIFICATION' && (
             <div className="space-y-6">
               {/* Sponsor Verification Table */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">Sponsor Accreditation & Risk Review</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">School Admin vetting of external educational foundations and corporate CSRs</p>
@@ -919,7 +1000,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
               </div>
 
               {/* Safeguarding Reports Resolution Vault */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">Active Safeguarding & Safety Reports</h2>
@@ -965,7 +1046,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
               </div>
 
               {/* Immutable Sponsorship Audit Trail */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">Immutable Sponsorship Audit Trail</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Timestamped record of all consent, disbursements, and clearances</p>
@@ -998,7 +1079,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           {/* TAB 6: EQUIPMENT & HARDWARE */}
           {activeTab === 'EQUIPMENT' && (
             <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex justify-between items-center">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex justify-between items-center">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">Equipment & Hardware Logistics Registry</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Tracking sponsored laptops, IoT sensor kits, and laboratory apparatus</p>
@@ -1009,7 +1090,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
                 {equipmentRecords.map(item => (
                   <div
                     key={item.id}
-                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs flex flex-col justify-between space-y-4"
+                    className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4"
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -1070,7 +1151,7 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           {/* TAB 7: MODERATED MESSAGING */}
           {activeTab === 'MESSAGING' && (
             <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900 dark:text-white">Supervised Opportunity Channels</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">All student-sponsor communication is routed through school leadership moderation</p>
@@ -1150,9 +1231,9 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
         onSuccess={loadAllData}
         sponsorId={reportTargetSponsor.id}
         sponsorName={reportTargetSponsor.name}
-        currentUserId={currentUserId}
-        currentUserName={currentUserName}
-        currentUserRole={currentUserRole as RoleType}
+        currentUserId={effectiveUserId}
+        currentUserName={effectiveUserName}
+        currentUserRole={effectiveUserRole as RoleType}
       />
 
       {activeThread && (
@@ -1166,9 +1247,58 @@ export const SchoolSponsorshipPage: React.FC<Props> = ({
           threadTitle={activeThread.title}
           sponsorId={activeThread.sponsorId}
           sponsorName={activeThread.sponsorName}
-          currentUserName={currentUserName}
-          currentUserRole={currentUserRole}
+          currentUserName={effectiveUserName}
+          currentUserRole={effectiveUserRole}
         />
+      )}
+
+      {selectedCandidateDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                  Privacy-Masked Candidate Dossier
+                </span>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                  {selectedCandidateDetail.candidateId}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {selectedCandidateDetail.ageGradeBand} • Parent Consent: {selectedCandidateDetail.parentConsentStatus || 'APPROVED'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedCandidateDetail(null)}
+                className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <p className="font-bold text-slate-700 dark:text-slate-300 mb-1">Approved Goals & Interests</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedCandidateDetail.approvedInterests || []).map((tag, idx) => (
+                    <span key={idx} className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-medium">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="font-bold text-slate-700 dark:text-slate-300 mb-1">Verified Competencies</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedCandidateDetail.verifiedSkills || []).map((sk, idx) => (
+                    <span key={idx} className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-medium">
+                      {sk.skillName} ({sk.level})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

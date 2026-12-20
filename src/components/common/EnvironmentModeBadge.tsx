@@ -27,6 +27,7 @@ export const EnvironmentModeBadge: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState(false);
 
   const loadStatus = async () => {
     const s = await getEnvironmentStatus();
@@ -50,16 +51,12 @@ export const EnvironmentModeBadge: React.FC = () => {
 
   const handlePurgeDemoData = async () => {
     if (!user) return;
-    const confirm = window.confirm(
-      'Are you sure you want to purge synthetic demo records? This will leave your system clean for live school operations.'
-    );
-    if (!confirm) return;
-
+    setConfirmPurge(false);
     setIsProcessing(true);
     const result = await purgeDemoDataForProduction(user);
     await loadStatus();
     setIsProcessing(false);
-    setFeedback(`Purged ${result.purgedStudents} demo students and related records.`);
+    setFeedback(`Removed ${result.purgedStudents} practice students and related records.`);
     setTimeout(() => setFeedback(null), 4000);
   };
 
@@ -165,14 +162,37 @@ export const EnvironmentModeBadge: React.FC = () => {
             </div>
 
             {status?.isDemoDataPresent && (
-              <button
-                onClick={handlePurgeDemoData}
-                disabled={isProcessing}
-                className="w-full py-2 px-3 rounded-xl bg-red-950/30 hover:bg-red-900/40 text-red-300 border border-red-800/40 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-red-400" />
-                Purge Demo Data for Production
-              </button>
+              confirmPurge ? (
+                <div className="p-2.5 rounded-xl bg-red-950/50 border border-red-700/50 space-y-2 text-[11px] text-red-200">
+                  <p>Remove sample practice records so only live school records remain?</p>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPurge(false)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePurgeDemoData}
+                      disabled={isProcessing}
+                      className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold"
+                    >
+                      Confirm Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmPurge(true)}
+                  disabled={isProcessing}
+                  className="w-full py-2 px-3 rounded-xl bg-red-950/30 hover:bg-red-900/40 text-red-300 border border-red-800/40 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                  Remove Sample Demo Data
+                </button>
+              )
             )}
 
             {isPilot && (

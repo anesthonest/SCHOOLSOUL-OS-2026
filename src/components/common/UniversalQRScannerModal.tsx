@@ -631,10 +631,10 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
               <RefreshCw className="w-5 h-5 text-blue-600 dark:text-blue-400 animate-spin" />
               <div>
                 <p className="text-xs font-bold text-blue-900 dark:text-blue-200">
-                  Verifying Cryptographic QR Token...
+                  Checking School QR Code...
                 </p>
                 <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                  Checking institution bounds, RBAC signature, and revocation status
+                  Checking school details, permissions, and active status
                 </p>
               </div>
             </div>

@@ -236,9 +236,7 @@ export const SchoolCommercialValueCenterPage: React.FC<SchoolCommercialValueCent
         if (order.redirectUrl) {
           setPesapalOrderRedirectUrl(order.redirectUrl);
           setPesapalOrderTrackingId(order.orderTrackingId);
-          showToast(`Pesapal Order #${order.orderTrackingId.substring(0, 8)}... created! Opening secure checkout gateway...`, 'success');
-          // Direct checkout window
-          window.open(order.redirectUrl, '_blank');
+          showToast(`Pesapal Order #${order.orderTrackingId.substring(0, 8)} created. Use the checkout link to complete payment.`, 'success');
           return;
         }
       }
@@ -1144,7 +1142,7 @@ export const SchoolCommercialValueCenterPage: React.FC<SchoolCommercialValueCent
                     <FileText className="w-4 h-4 text-emerald-400" /> Authoritative School Invoices & Receipts
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Immutable billing records with tamper-resistant SHA-256 cryptographic signatures.
+                    Official billing records protected against changes.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">

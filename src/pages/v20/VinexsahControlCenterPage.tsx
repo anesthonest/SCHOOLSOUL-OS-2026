@@ -615,7 +615,7 @@ ${schools.map((s) => `[${s.code}] ${s.name} | Tier: ${s.licenseType} | Status: $
                 License Administration & Mobile License Manager Hub
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Integrated view of all active RSA-4096 cryptographically signed school licenses.
+                View of all active officially signed school licenses.
               </p>
             </div>
           </div>
@@ -853,7 +853,7 @@ ${schools.map((s) => `[${s.code}] ${s.name} | Tier: ${s.licenseType} | Status: $
             {[
               { title: 'VINEXSAH Engineer RBAC Matrix', desc: 'Field Engineers, License Managers, and Super-Admins only.', status: 'ENFORCED' },
               { title: 'Hardware Security Key MFA', desc: 'Hardware TOTP key required for high-privilege license generation.', status: 'READY' },
-              { title: 'Immutable Audit Log Ledger', desc: 'All VCC administrative actions cryptographically recorded in IndexedDB.', status: 'ACTIVE' },
+              { title: 'Protected Audit Log', desc: 'All control center actions are safely recorded in the audit log.', status: 'ACTIVE' },
               { title: 'Encrypted Offline Database Backup', desc: 'VCC registry snapshot encrypted with AES-256 GCM key.', status: 'ENCRYPTED' },
             ].map((sec, idx) => (
               <div key={idx} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between">

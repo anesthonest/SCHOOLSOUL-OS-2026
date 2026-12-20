@@ -496,7 +496,7 @@ VINEXSAH TECHNOLOGIES EXECUTIVE DIRECTORATE - FULLY CERTIFIED.
               SchoolSoul Unified Monthly Subscription System
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Simple, transparent pricing: Pay one monthly subscription and gain 100% access to every feature in SchoolSoul OS. No confusing tiers, no feature fragmentation, RSA-4096 cryptographic offline signatures, and complete data protection guarantee.
+              Simple, clear pricing: Pay one monthly subscription to unlock every feature in SchoolSoul OS. No confusing plans, full offline license protection, and complete safety for your school records.
             </p>
           </div>
 
@@ -626,8 +626,8 @@ VINEXSAH TECHNOLOGIES EXECUTIVE DIRECTORATE - FULLY CERTIFIED.
               </div>
 
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-1">
-                <span className="text-slate-400 font-bold uppercase text-[10px]">Cryptographic License</span>
-                <p className="text-base font-bold text-indigo-600 dark:text-indigo-400">RSA-4096 Signed</p>
+                <span className="text-slate-400 font-bold uppercase text-[10px]">Verified License</span>
+                <p className="text-base font-bold text-indigo-600 dark:text-indigo-400">Official School Key</p>
                 <span className="text-[10px] text-emerald-600 font-bold">Hardware Bound</span>
               </div>
 

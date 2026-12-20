@@ -20,6 +20,8 @@ import {
 import { db } from '../db/indexedDB';
 import { isServerOnline, API_BASE, apiClient } from '../services/api';
 import { Badge } from '../components/common/Badge';
+import { useAuth } from '../context/AuthContext';
+import { getSectorTerminology, resolveInstitutionSector } from '../services/sectorConfig';
 import {
   fetchTechnicalErrors,
   resolveTechnicalError,
@@ -62,8 +64,17 @@ export interface ConflictItem {
   resolutionStatus: string;
 }
 
-export const SystemHealth: React.FC = () => {
+interface SystemHealthProps {
+  onNavigate?: (view: string) => void;
+}
+
+export const SystemHealth: React.FC<SystemHealthProps> = ({ onNavigate }) => {
+  const { schoolProfile } = useAuth();
+  const sectorInfo = resolveInstitutionSector(schoolProfile);
+  const terms = getSectorTerminology(schoolProfile);
   const [activeTab, setActiveTab] = useState<'overview' | 'resilience' | 'conflicts' | 'errors' | 'backups'>('overview');
+  const [subsystemFilter, setSubsystemFilter] = useState<'ALL' | 'DATABASE' | 'SYNC' | 'PAYMENT' | 'SYSTEM'>('ALL');
+  const [pollIntervalMs, setPollIntervalMs] = useState<number>(30000);
 
   const [dbStats, setDbStats] = useState({
     usersCount: 0,
@@ -154,9 +165,10 @@ export const SystemHealth: React.FC = () => {
 
   useEffect(() => {
     loadHealthData();
-    const interval = setInterval(loadHealthData, 30000);
+    if (pollIntervalMs <= 0) return;
+    const interval = setInterval(loadHealthData, pollIntervalMs);
     return () => clearInterval(interval);
-  }, []);
+  }, [pollIntervalMs]);
 
   const runDiagnostics = async () => {
     setTesting(true);
@@ -322,16 +334,44 @@ export const SystemHealth: React.FC = () => {
             </Badge>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Dual-storage architecture, autonomous self-healing telemetry, offline sync queue, and data integrity verification.
+            {schoolProfile?.schoolName || 'SchoolSoul OS'} · {sectorInfo.sector === 'PRIMARY' ? 'Primary Sector' : sectorInfo.sector === 'HIGHER_EDUCATION' ? 'Higher Education & TVET' : 'Secondary Sector'} · Dual-storage architecture, autonomous self-healing, offline sync queue, and integrity verification.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={pollIntervalMs}
+            onChange={(e) => setPollIntervalMs(Number(e.target.value))}
+            aria-label="Auto-Polling Interval"
+            className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1429] text-slate-700 dark:text-slate-200"
+          >
+            <option value={5000}>Poll: 5s</option>
+            <option value={30000}>Poll: 30s</option>
+            <option value={0}>Poll: Paused</option>
+          </select>
+
+          {onNavigate && (
+            <>
+              <button
+                onClick={() => onNavigate('backup')}
+                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1429] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Backup Engine
+              </button>
+              <button
+                onClick={() => onNavigate('audit')}
+                className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1429] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Audit Logs
+              </button>
+            </>
+          )}
+
           <button
             id="run-diagnostics-btn"
             onClick={runDiagnostics}
             disabled={testing}
-            className="px-3.5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl transition-all flex items-center gap-2"
+            className="px-3.5 py-2 text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl transition-all flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${testing ? 'animate-spin' : ''}`} />
             {testing ? 'Testing...' : 'Run Diagnostics'}
@@ -341,9 +381,9 @@ export const SystemHealth: React.FC = () => {
             id="trigger-self-heal-btn"
             onClick={() => triggerSelfHeal('all')}
             disabled={selfHealing}
-            className="px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-500 rounded-xl transition-all shadow-sm flex items-center gap-2"
+            className="px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-500 rounded-xl transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <Zap className={`w-3.5 h-3.5 ${selfHealing ? 'animate-pulse' : ''}`} />
+            <Zap className={`w-3.5 h-3.5 ${selfHealing ? 'animate-spin' : ''}`} />
             {selfHealing ? 'Healing...' : 'Trigger Self-Healing'}
           </button>
         </div>
@@ -395,13 +435,13 @@ export const SystemHealth: React.FC = () => {
       </div>
 
       {diagMessage && (
-        <div className="p-4 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs border border-slate-800 leading-relaxed whitespace-pre-line">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#0b1429] text-emerald-700 dark:text-emerald-300 font-mono text-xs border border-slate-200 dark:border-slate-800 leading-relaxed whitespace-pre-line">
           {diagMessage}
         </div>
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6 text-sm font-semibold">
+      <div className="flex flex-wrap border-b border-slate-200 dark:border-slate-800 gap-x-5 gap-y-2 text-sm font-semibold">
         <button
           onClick={() => setActiveTab('overview')}
           className={`pb-3 transition-colors ${
@@ -480,9 +520,78 @@ export const SystemHealth: React.FC = () => {
       {/* TAB 1: SYSTEM OVERVIEW */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          {/* Real Server Runtime & Gateway Telemetry Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1.5"><Cpu className="w-4 h-4 text-blue-500" /> CPU Load</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  {diagnosticsReport?.metrics?.cpuLoadPercent ?? 0}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-blue-600 rounded-full transition-all"
+                  style={{ width: `${Math.min(100, diagnosticsReport?.metrics?.cpuLoadPercent ?? 0)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Uptime: {diagnosticsReport?.uptimeSeconds ?? 0}s
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>OS Memory</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  {diagnosticsReport?.metrics?.memoryPercent ?? 0}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-purple-600 rounded-full transition-all"
+                  style={{ width: `${Math.min(100, diagnosticsReport?.metrics?.memoryPercent ?? 0)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                RSS: {diagnosticsReport?.metrics?.rssMb ?? 0} MB / Heap: {diagnosticsReport?.metrics?.heapUsedMb ?? 0} MB
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>DB Query Latency</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {diagnosticsReport?.metrics?.dbLatencyMs ?? diagnosticsReport?.components?.localDatabase?.latencyMs ?? 0} ms
+                </span>
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                {diagnosticsReport?.components?.localDatabase?.details?.storeType || 'LocalFileStore'}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Status: {diagnosticsReport?.components?.localDatabase?.status || 'CHECKING'}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <span>Pesapal Gateway</span>
+                <Badge variant={diagnosticsReport?.metrics?.paymentsEnabled ? 'success' : 'warning'}>
+                  {diagnosticsReport?.metrics?.pesapalStatus || 'STANDBY'}
+                </Badge>
+              </div>
+              <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Env: {diagnosticsReport?.metrics?.pesapalEnvironment || 'sandbox'}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Live Payments: {diagnosticsReport?.metrics?.paymentsEnabled ? 'Enabled' : 'Disabled (Safe Mode)'}
+              </p>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Card 1: Local IndexedDB Records */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Database className="w-5 h-5 text-blue-600" />
                 <span>Local Client IndexedDB</span>
@@ -509,10 +618,10 @@ export const SystemHealth: React.FC = () => {
             </div>
 
             {/* Card 2: Server Persistent Database */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <Server className="w-5 h-5 text-emerald-600" />
-                <span>Authoritative School Store</span>
+                <span>Authoritative {terms.institutionNoun} Store</span>
               </div>
 
               <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
@@ -523,8 +632,8 @@ export const SystemHealth: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-                  <span>Students In Master:</span>
-                  <span className="font-bold font-mono">{diagnosticsReport?.metrics?.studentsCount || 0}</span>
+                  <span>{terms.learnerPlural} In Master:</span>
+                  <span className="font-bold font-mono tabular-nums">{diagnosticsReport?.metrics?.studentsCount || 0}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                   <span>Audit Logs Stored:</span>
@@ -538,7 +647,7 @@ export const SystemHealth: React.FC = () => {
             </div>
 
             {/* Card 3: Browser Storage Quota */}
-            <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                 <HardDrive className="w-5 h-5 text-indigo-600" />
                 <span>Storage Usage Gauge</span>
@@ -563,28 +672,70 @@ export const SystemHealth: React.FC = () => {
           </div>
 
           {/* Component Diagnostics Matrix */}
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Component Health & Telemetry Status
-            </h3>
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Component Health &amp; Telemetry Status
+              </h3>
+              <div className="flex flex-wrap items-center gap-1">
+                {(['ALL', 'DATABASE', 'SYNC', 'PAYMENT', 'SYSTEM'] as const).map((sub) => (
+                  <button
+                    key={sub}
+                    onClick={() => setSubsystemFilter(sub)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      subsystemFilter === sub
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {diagnosticsReport?.components &&
-                Object.entries(diagnosticsReport.components).map(([key, comp]: [string, any]) => (
-                  <div key={key} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 capitalize">
-                        {key.replace(/([A-Z])/g, ' $1')}
-                      </span>
-                      <Badge variant={comp.status === 'UP' ? 'success' : comp.status === 'DEGRADED' ? 'warning' : 'danger'}>
-                        {comp.status}
-                      </Badge>
+                Object.entries(diagnosticsReport.components)
+                  .filter(([key]) => {
+                    if (subsystemFilter === 'ALL') return true;
+                    const k = key.toLowerCase();
+                    if (subsystemFilter === 'DATABASE') return k.includes('database') || k.includes('filesystem') || k.includes('backup');
+                    if (subsystemFilter === 'SYNC') return k.includes('sync') || k.includes('cloud') || k.includes('worker');
+                    if (subsystemFilter === 'PAYMENT') return k.includes('resilience') || k.includes('cloud');
+                    return k.includes('memory') || k.includes('resilience') || k.includes('worker');
+                  })
+                  .map(([key, comp]: [string, any]) => (
+                    <div key={key} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 capitalize">
+                          {key.replace(/([A-Z])/g, ' $1')}
+                        </span>
+                        <Badge variant={comp.status === 'UP' ? 'success' : comp.status === 'DEGRADED' ? 'warning' : 'danger'}>
+                          {comp.status}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {comp.message}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                      {comp.message}
-                    </p>
+                  ))}
+              {subsystemFilter === 'PAYMENT' && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Pesapal Gateway
+                    </span>
+                    <Badge variant={diagnosticsReport?.metrics?.paymentsEnabled ? 'success' : 'warning'}>
+                      {diagnosticsReport?.metrics?.pesapalStatus || 'STANDBY'}
+                    </Badge>
                   </div>
-                ))}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Env: {diagnosticsReport?.metrics?.pesapalEnvironment || 'sandbox'} •{' '}
+                    {diagnosticsReport?.metrics?.paymentsEnabled ? 'Enabled' : 'Disabled'}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -593,7 +744,7 @@ export const SystemHealth: React.FC = () => {
       {/* TAB 2: SELF-HEALING & RESILIENCE */}
       {activeTab === 'resilience' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -661,7 +812,7 @@ export const SystemHealth: React.FC = () => {
       {/* TAB 3: CONFLICT QUARANTINE */}
       {activeTab === 'conflicts' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -744,7 +895,7 @@ export const SystemHealth: React.FC = () => {
           </div>
 
           {/* Quarantined Operations Card */}
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -801,7 +952,7 @@ export const SystemHealth: React.FC = () => {
       {/* TAB 4: SYSTEM ERRORS & DIAGNOSTIC LOGS */}
       {activeTab === 'errors' && (
         <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -925,7 +1076,7 @@ export const SystemHealth: React.FC = () => {
                 Verified SHA-256 Backups & Recovery Engine
               </h3>
               <p className="text-xs text-slate-500">
-                Every backup is verified with cryptographic SHA-256 integrity checksums. Restores automatically create pre-restore snapshots before application.
+                Every backup is checked for file safety before saving. Restoring a backup automatically saves a safety copy first.
               </p>
             </div>
 
@@ -950,16 +1101,16 @@ export const SystemHealth: React.FC = () => {
       )}
 
       {/* Footer Attribution */}
-      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+      <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-2">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
           <ShieldCheck className="w-5 h-5 text-amber-600" />
-          <span>System Attribution & Release Provenance</span>
+          <span>System Attribution &amp; Release Provenance</span>
         </div>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          <strong>SchoolSoul OS V5</strong> Dual-Storage & Autonomous Resilience Engine developed under the <strong>VINEXSAH TECHNOLOGIES</strong> project.
+          <strong>SchoolSoul OS V10.0</strong> Dual-Storage &amp; Autonomous Resilience Engine developed under the <strong>VINEXSAH TECHNOLOGIES</strong> project.
         </p>
-        <p className="text-[11px] text-slate-500">
-          © 2026 SchoolSoul OS. All Rights Reserved. • VINEXSAH TECHNOLOGIES is currently a project/business name pending formal registration.
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          © 2026 SchoolSoul OS. All Rights Reserved. · VINEXSAH TECHNOLOGIES
         </p>
       </div>
     </div>

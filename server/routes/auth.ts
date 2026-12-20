@@ -2,10 +2,20 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { readServerDB, writeServerDB } from '../db/store';
-import { JWT_SECRET, REFRESH_SECRET, rateLimiter, requireAuth, requireRoles } from '../middleware/authMiddleware';
+import { JWT_SECRET, REFRESH_SECRET, rateLimiter, requireAuth, requireRoles, isDevUnrestrictedAccessEnabled } from '../middleware/authMiddleware';
 import { hashPassword, verifyPassword } from '../utils/passwordHash';
 
 const router = Router();
+
+// Read-only development access mode status (strictly fail-closed in production)
+router.get('/dev-mode-status', (_req, res) => {
+  const active = isDevUnrestrictedAccessEnabled();
+  res.json({
+    devUnrestrictedAccess: active,
+    nodeEnv: process.env.NODE_ENV === 'production' ? 'production' : (process.env.NODE_ENV || 'development'),
+    previewHeaderSupported: active,
+  });
+});
 
 // Login Route with lockout protection, rate limiting, and Argon2id verification with auto-upgrade
 router.post('/login', rateLimiter(15, 60000), async (req, res) => {
@@ -88,6 +98,7 @@ router.post('/login', rateLimiter(15, 60000), async (req, res) => {
 
       db.auditLogs.unshift({
         id: 'audit-' + Date.now(),
+        schoolId: user.schoolId || db.schoolProfile?.id || 'school-001',
         timestamp: new Date().toISOString(),
         userId: user.id,
         username: user.username,
@@ -121,7 +132,10 @@ router.post('/login', rateLimiter(15, 60000), async (req, res) => {
       id: user.id,
       username: user.username,
       role: user.role,
+      secondaryRoles: Array.isArray((user as any).secondaryRoles) ? (user as any).secondaryRoles : [],
       schoolId: schoolId,
+      campusId: (user as any).campusId || undefined,
+      department: (user as any).department || undefined,
     };
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: rememberMe ? '30d' : '12h' });
     const refreshToken = jwt.sign(payload, REFRESH_SECRET, { expiresIn: '30d' });
@@ -129,6 +143,7 @@ router.post('/login', rateLimiter(15, 60000), async (req, res) => {
     // Log success in audit
     db.auditLogs.unshift({
       id: 'audit-' + Date.now(),
+      schoolId,
       timestamp: new Date().toISOString(),
       userId: user.id,
       username: user.username,
@@ -160,7 +175,13 @@ router.post('/refresh-token', rateLimiter(30, 60000), (req, res) => {
   jwt.verify(refreshToken, REFRESH_SECRET, (err: any, decoded: any) => {
     if (err) return res.status(403).json({ error: 'Invalid or expired refresh token' });
     const newToken = jwt.sign(
-      { id: decoded.id, username: decoded.username, role: decoded.role, schoolId: decoded.schoolId },
+      {
+        id: decoded.id,
+        username: decoded.username,
+        role: decoded.role,
+        secondaryRoles: Array.isArray(decoded.secondaryRoles) ? decoded.secondaryRoles : [],
+        schoolId: decoded.schoolId,
+      },
       JWT_SECRET,
       { expiresIn: '12h' }
     );
@@ -297,7 +318,7 @@ router.post('/register-request', rateLimiter(20, 60000), async (req, res) => {
 
     const currentSchool = db.schoolProfile;
     const targetSchoolId = schoolId || currentSchool?.id || currentSchool?.schoolCode || 'school-001';
-    const targetSchoolName = currentSchool?.schoolName || 'SchoolSoul Academy';
+    const targetSchoolName = currentSchool?.schoolName || currentSchool?.name || 'SchoolSoul Academy';
 
     // Student specific LIN validation if provided
     let matchedStudentId = '';
@@ -538,7 +559,7 @@ router.post('/recovery/request', rateLimiter(15, 60000), async (req, res) => {
       identifier: identifier || nationalIdOrNin || studentIdOrLin || 'Unknown',
       fullName: user?.fullName || req.body.fullName || 'School Member',
       schoolId: user?.schoolId || schoolId || db.schoolProfile?.id || 'school-ug-001',
-      schoolName: db.schoolProfile?.schoolName || 'SchoolSoul OS',
+      schoolName: db.schoolProfile?.schoolName || db.schoolProfile?.name || 'SchoolSoul OS',
       userRole: user?.role || 'Staff/Student',
       contactProvided: contactProvided || (user ? (user.email || user.phone) : ''),
       newEmail: newEmail ? String(newEmail).trim() : undefined,

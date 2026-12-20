@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PublicLandingPage } from '../../src/pages/PublicLandingPage';
 import { ThemeProvider } from '../../src/context/ThemeContext';
 import { ToastProvider } from '../../src/context/ToastContext';
+import { AuthProvider } from '../../src/context/AuthContext';
+import { DemoModeProvider } from '../../src/context/DemoModeContext';
 
 // Polyfill browser globals if running in Node environment
 if (typeof globalThis.localStorage === 'undefined') {
@@ -13,6 +15,17 @@ if (typeof globalThis.localStorage === 'undefined') {
     removeItem: (key: string) => { store.delete(key); },
     clear: () => { store.clear(); },
     key: (index: number) => Array.from(store.keys())[index] || null,
+    length: 0,
+  } as any;
+}
+if (typeof globalThis.sessionStorage === 'undefined') {
+  const sStore = new Map<string, string>();
+  globalThis.sessionStorage = {
+    getItem: (key: string) => sStore.get(key) || null,
+    setItem: (key: string, val: string) => { sStore.set(key, val); },
+    removeItem: (key: string) => { sStore.delete(key); },
+    clear: () => { sStore.clear(); },
+    key: (index: number) => Array.from(sStore.keys())[index] || null,
     length: 0,
   } as any;
 }
@@ -79,39 +92,49 @@ export async function runLandingFirstScreenAudit(): Promise<FirstScreenAuditResu
         React.createElement(
           ToastProvider,
           null,
-          React.createElement(PublicLandingPage, {
-            onGoToAuth: handleGoToAuth,
-            schoolName: 'St. Jude International Academy',
-          })
+          React.createElement(
+            AuthProvider,
+            null,
+            React.createElement(
+              DemoModeProvider,
+              null,
+              React.createElement(PublicLandingPage, {
+                onGoToAuth: handleGoToAuth,
+                schoolName: 'St. Jude International Academy',
+              })
+            )
+          )
         )
       )
     );
 
-    // TEST 1: First screen contains School Branding
+    // TEST 1: First screen contains School Branding & V17 Welcome Headline
     assert(
       'FS-01',
       'First-Screen Branding',
       'School Branding & OS Title Rendered',
-      renderedHtml.includes('SchoolSoul OS') && renderedHtml.includes('One operating system for the modern school.'),
-      'Rendered SchoolSoul OS brand title and tagline "One operating system for the modern school."'
+      renderedHtml.includes('SchoolSoul OS') && renderedHtml.includes('WELCOME TO SCHOOLSOUL OS'),
+      'Rendered SchoolSoul OS brand title and WELCOME TO SCHOOLSOUL OS welcome heading'
     );
 
-    // TEST 2: First-Screen Primary LOGIN button presence
+    // TEST 2: First-Screen Sign In button presence
     assert(
       'FS-02',
       'First-Screen Actions',
-      'LOGIN Button Prominently Rendered in Viewport',
-      renderedHtml.includes('data-testid="first-screen-login-btn"') && renderedHtml.includes('LOGIN'),
-      'Found data-testid="first-screen-login-btn" with dominant LOGIN label'
+      'Sign In Button Prominently Rendered in Viewport',
+      renderedHtml.includes('data-testid="first-screen-login-btn"') && renderedHtml.includes('Sign In'),
+      'Found data-testid="first-screen-login-btn" with prominent Sign In label'
     );
 
-    // TEST 3: First-Screen Primary REGISTER SCHOOL button presence
+    // TEST 3: Three-Sector Selection Cards Prominently Rendered
     assert(
       'FS-03',
       'First-Screen Actions',
-      'REGISTER SCHOOL Button Prominently Rendered',
-      renderedHtml.includes('data-testid="first-screen-register-btn"') && renderedHtml.includes('REGISTER SCHOOL'),
-      'Found data-testid="first-screen-register-btn" with explicit REGISTER SCHOOL label'
+      'Three-Sector Selection Cards Prominently Rendered',
+      renderedHtml.includes('data-testid="sector-card-primary"') &&
+        renderedHtml.includes('data-testid="sector-card-secondary"') &&
+        renderedHtml.includes('data-testid="sector-card-higher-ed"'),
+      'Found Primary, Secondary, and Higher Education & TVET sector selection CTAs'
     );
 
     // TEST 4: Join Existing School Action Present
@@ -123,13 +146,13 @@ export async function runLandingFirstScreenAudit(): Promise<FirstScreenAuditResu
       'Found Join Existing School action routing to join workflow'
     );
 
-    // TEST 5: Short description and benefit line
+    // TEST 5: Short description and sector-tailoring benefit line
     assert(
       'FS-05',
       'Core Messaging',
       'Short Description & Benefit Line Rendered',
-      renderedHtml.includes('Manage your school from one secure, resilient platform.'),
-      'Found concise benefit line "Manage your school from one secure, resilient platform."'
+      renderedHtml.includes('Your institution. Your education sector. One powerful operating system.'),
+      'Found concise benefit line "Your institution. Your education sector. One powerful operating system."'
     );
 
     // TEST 6: Attribution present
@@ -137,8 +160,8 @@ export async function runLandingFirstScreenAudit(): Promise<FirstScreenAuditResu
       'FS-06',
       'Attribution',
       'VINEXSAH TECHNOLOGIES Attribution Present',
-      renderedHtml.includes('SchoolSoul OS — Developed by VINEXSAH TECHNOLOGIES. All rights reserved.'),
-      'Found exact attribution "SchoolSoul OS — Developed by VINEXSAH TECHNOLOGIES. All rights reserved."'
+      renderedHtml.includes('SchoolSoul OS — Developed under VINEXSAH TECHNOLOGIES. All rights reserved.'),
+      'Found exact attribution "SchoolSoul OS — Developed under VINEXSAH TECHNOLOGIES. All rights reserved."'
     );
 
     // TEST 7: Excessive Marketing Content Completely Removed
@@ -151,9 +174,8 @@ export async function runLandingFirstScreenAudit(): Promise<FirstScreenAuditResu
       !renderedHtml.includes('Ready to Transform Your School Operations') &&
       !renderedHtml.includes('Request a Demo') &&
       !renderedHtml.includes('Explore SchoolSoul') &&
-      !renderedHtml.includes('Check Application Status') &&
       !renderedHtml.includes('Watch Overview'),
-      'Verified all marketing sections, curriculum cards, and extra actions have been completely removed'
+      'Verified extraneous legacy marketing banners have been removed'
     );
 
     // TEST 8: Mobile Layout & Touch Target (min-h-[48px])
@@ -172,20 +194,20 @@ export async function runLandingFirstScreenAudit(): Promise<FirstScreenAuditResu
       'High-Contrast Styling for Dark & Light Modes',
       renderedHtml.includes('bg-blue-600') &&
       renderedHtml.includes('text-white') &&
-      renderedHtml.includes('dark:bg-slate-800') &&
-      renderedHtml.includes('dark:border-slate-600'),
-      'Verified high-contrast blue primary login styling and slate border/backgrounds for dark & light modes'
+      renderedHtml.includes('dark:bg-slate-900') &&
+      renderedHtml.includes('dark:border-slate-800'),
+      'Verified high-contrast blue primary CTA styling and slate border/backgrounds for dark & light modes'
     );
 
     // TEST 10: Clean Minimal Page Architecture
     assert(
       'FS-10',
       'Page Structure',
-      'Minimal Gateway Structure Without Duplicate Controls',
+      'Minimal Gateway Structure Without Duplicate Register Controls',
       !renderedHtml.includes('data-testid="header-login-btn"') &&
       !renderedHtml.includes('data-testid="header-register-btn"') &&
-      renderedHtml.includes('School Operating System'),
-      'Verified clean gateway structure without duplicate header controls'
+      renderedHtml.includes('Universal Three-Sector Platform'),
+      'Verified clean three-sector gateway structure without duplicate header login/register buttons'
     );
 
   } catch (err: any) {

@@ -299,6 +299,7 @@ export function recordAuthoritativeSettlement(params: {
     const paymentRecord = {
       id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       schoolId: params.schoolId,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       invoiceId: params.invoiceId,
       invoiceNumber: params.invoiceNumber || (inv ? inv.invoiceNumber : 'INV-PAID'),
       merchantReference: params.merchantReference,
@@ -322,17 +323,18 @@ export function recordAuthoritativeSettlement(params: {
       db.paymentRecords.unshift(paymentRecord);
     }
 
-    // Record in financial transactions ledger
+    // Record in financial transactions ledger (strictly SaaS scope)
     db.financialTransactions.unshift({
       id: `txn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       schoolId: params.schoolId,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       type: 'INCOME',
-      category: 'Subscription / Fee Settlement',
+      category: 'SaaS Platform Subscription',
       amount: params.amount,
       currency: params.currency,
       paymentMethod: params.paymentMethod,
       reference: receiptNum,
-      description: `Payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod} (${params.provider})`,
+      description: `SaaS Subscription Payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod} (${params.provider})`,
       date: now.split('T')[0],
       createdAt: now,
     });
@@ -1938,10 +1940,11 @@ router.post('/fees/verify', async (req, res) => {
       feeAccount.updatedAt = now;
     }
 
-    // Insert payment record
+    // Insert payment record (strictly School Fee Operations scope)
     const feeReceipt = {
       id: `fee-rec-${Date.now()}`,
       receiptNumber: receiptNum,
+      ledgerScope: 'SCHOOL_FEE_OPERATIONS',
       studentId: studentId || 'unknown',
       studentName: feeAccount?.studentName || 'Student',
       admissionNumber: feeAccount?.admissionNumber || '',
@@ -1961,10 +1964,11 @@ router.post('/fees/verify', async (req, res) => {
 
     db.paymentRecords.unshift(feeReceipt);
 
-    // Insert financial transaction
+    // Insert financial transaction (strictly School Fee Operations scope)
     db.financialTransactions.unshift({
       id: `txn-fee-${Date.now()}`,
       schoolId: feeAccount?.schoolId || db.schoolProfile?.id || 'sch-default',
+      ledgerScope: 'SCHOOL_FEE_OPERATIONS',
       type: 'INCOME',
       category: 'School Fees',
       amount: parsedAmount,

@@ -298,11 +298,7 @@ export const UniversalPaymentSelector: React.FC<UniversalPaymentSelectorProps> =
         setPesapalRedirectUrl(data.redirectUrl);
         setPesapalTrackingId(data.orderTrackingId);
         setFlowState('WAITING_USSD');
-        setStatusMessage('Pesapal secure payment session created. Complete your payment in the browser window.');
-
-        if (data.redirectUrl) {
-          window.open(data.redirectUrl, '_blank');
-        }
+        setStatusMessage('Pesapal payment session ready. Click "Open Pesapal Checkout" below to complete payment.');
       } else if (selectedMethod === 'BANK_PAYMENT') {
         if (!bankDepositRef.trim()) {
           setFlowState('IDLE');

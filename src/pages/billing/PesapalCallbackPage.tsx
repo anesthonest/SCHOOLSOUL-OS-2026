@@ -130,9 +130,9 @@ export function PesapalCallbackPage() {
                 <ShieldCheck className="w-6 h-6 text-emerald-300 absolute inset-0 m-auto" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-white">Authoritative Settlement in Progress</h3>
+                <h3 className="text-base font-bold text-white">Confirming Payment</h3>
                 <p className="text-xs text-slate-400 max-w-sm">
-                  Connecting to Pesapal API 3.0 secure verification gateway to inspect transaction status and validate cryptographically...
+                  Connecting to Pesapal to check and confirm your payment safely...
                 </p>
               </div>
               {orderTrackingId && (

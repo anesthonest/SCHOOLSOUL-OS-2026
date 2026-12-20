@@ -28,6 +28,7 @@ export const SmsEnginePage: React.FC = () => {
   const [selectedProvider, setSelectedProvider] = useState<'AfricasTalking' | 'Twilio' | 'AirtelUganda' | 'MtnUganda'>('AfricasTalking');
   const [triggerType, setTriggerType] = useState<SmsLog['triggerType']>('Manual');
   const [isSending, setIsSending] = useState(false);
+  const [smsNotice, setSmsNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     loadLogs();
@@ -67,11 +68,12 @@ export const SmsEnginePage: React.FC = () => {
         await sendBatchSms(mockRecipients, messageContent, selectedProvider, triggerType);
       }
 
-      alert('SMS successfully queued and dispatched to telecom gateway!');
+      setSmsNotice({ type: 'success', text: 'SMS message queued and sent successfully.' });
       setMessageContent('');
       await loadLogs();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setSmsNotice({ type: 'error', text: err?.message || 'Failed to send SMS message.' });
     } finally {
       setIsSending(false);
     }
@@ -97,6 +99,21 @@ export const SmsEnginePage: React.FC = () => {
           <RefreshCw className="w-3.5 h-3.5" /> Refresh Logs
         </button>
       </div>
+
+      {smsNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            smsNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{smsNotice.text}</span>
+          <button type="button" onClick={() => setSmsNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Top Provider Status Badges */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

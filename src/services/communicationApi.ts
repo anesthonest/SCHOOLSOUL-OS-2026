@@ -19,6 +19,7 @@ import type {
   EmergencyAlertRecord,
   Student,
 } from '../types';
+import { getMarketPlaceholderDataUri } from '../utils/placeholderMedia';
 
 // ==========================================
 // SEED DEFAULT INITIAL COMMUNICATION DATA
@@ -164,7 +165,7 @@ export async function seedCommunicationDataIfNeeded(): Promise<void> {
         category: 'Academic Achievements',
         summary: 'Our Senior 3 and Senior 4 ICT & Engineering club won first place in Kampala Regional Robotics competition.',
         content: 'Students designed a solar-powered automated water filtration system tailored for rural schools. The team presented before the Ministry of Education panel.',
-        featuredImageUrl: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=800&q=80',
+        featuredImageUrl: getMarketPlaceholderDataUri('National Science & Robotics Fair', 'Tech Projects'),
         authorName: 'Tr. Sarah Akello',
         authorRole: 'Teacher',
         status: 'Published',
@@ -377,33 +378,16 @@ return isSeedingCommunicationPromise;
 // PARENT PORTAL API SERVICES
 // ==========================================
 export async function getLinkedChildrenForParent(parentId?: string): Promise<Student[]> {
-  await seedCommunicationDataIfNeeded();
-  // Fetch all students or filter by guardian if specified
-  const students = await db.students.toArray();
-  return students.length > 0
-    ? students
-    : [
-        {
-          id: 'st-1',
-          studentId: 'STU-001',
-          admissionNumber: 'ADM-2026-001',
-          firstName: 'Emmanuel',
-          lastName: 'Mugisha',
-          fullName: 'Mugisha Emmanuel',
-          gender: 'Male',
-          dateOfBirth: '2012-05-14',
-          nationality: 'Ugandan',
-          nationalIdOrBirthCert: 'LIN-99018274',
-          classGrade: 'Senior 1',
-          stream: 'North',
-          residenceType: 'Day',
-          status: 'Active',
-          enrolmentDate: '2026-01-10',
-          qrVerificationHash: 'QR-STU-001-VERIFIED',
-          createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-10T00:00:00Z',
-        },
-      ];
+  if (!parentId) return [];
+  const [students, guardians] = await Promise.all([db.students.toArray(), db.guardians.toArray()]);
+  const linkedStudentIds = new Set(
+    guardians
+      .filter((g: any) => g.userId === parentId || g.id === parentId)
+      .map((g: any) => String(g.studentId))
+  );
+  return students.filter(
+    (s: any) => linkedStudentIds.has(String(s.id)) || (s.studentId && linkedStudentIds.has(String(s.studentId)))
+  );
 }
 
 // ==========================================
@@ -612,7 +596,7 @@ export async function createNewsArticle(data: Partial<SchoolNewsArticle>): Promi
     category: data.category || 'Campus Life',
     summary: data.summary || '',
     content: data.content || '',
-    featuredImageUrl: data.featuredImageUrl || 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80',
+    featuredImageUrl: data.featuredImageUrl || getMarketPlaceholderDataUri(data.title || 'School News Update', 'Books & Stationery'),
     authorName: data.authorName || 'School Journalist',
     authorRole: data.authorRole || 'Teacher',
     status: data.status || 'Draft',

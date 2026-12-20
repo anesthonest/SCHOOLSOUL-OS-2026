@@ -20,6 +20,7 @@ export const WhatsAppIntegrationPage: React.FC = () => {
   const [phone, setPhone] = useState('+256772123456');
   const [name, setName] = useState('Mugisha David');
   const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     loadLogs();
@@ -61,10 +62,11 @@ export const WhatsAppIntegrationPage: React.FC = () => {
     try {
       const tpl = templates.find((t) => t.id === selectedTemplate) || templates[0];
       await sendWhatsAppNotification(phone, name, tpl.id, tpl.body, tpl.buttons);
-      alert('WhatsApp Business API notification dispatched!');
+      setNotice({ type: 'success', text: 'WhatsApp notification sent.' });
       await loadLogs();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setNotice({ type: 'error', text: err?.message || 'Failed to send WhatsApp notification.' });
     } finally {
       setSending(false);
     }
@@ -81,6 +83,21 @@ export const WhatsAppIntegrationPage: React.FC = () => {
           Interactive WhatsApp templates, click-to-chat links, interactive quick reply buttons & delivery tracking.
         </p>
       </div>
+
+      {notice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            notice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Template Selector & Dispatch */}

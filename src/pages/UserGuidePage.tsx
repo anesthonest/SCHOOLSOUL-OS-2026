@@ -123,11 +123,6 @@ export const UserGuidePage: React.FC = () => {
     fetchDocumentMetadata();
   }, []);
 
-  const handleOpenGuide = () => {
-    // Open the official PDF URL in a new browser tab/window
-    window.open(apiOpenUrl, '_blank', 'noopener,noreferrer');
-  };
-
   const handleDownload = async () => {
     setIsDownloading(true);
     try {
@@ -172,7 +167,7 @@ export const UserGuidePage: React.FC = () => {
       number: '04',
       title: 'Fee Management & Pesapal 3.0 Integration',
       icon: CreditCard,
-      summary: 'Student fee accounts, Pesapal API 3.0 Mobile Money & Card settlements, IPN reconciliations, and cryptographic receipts.',
+      summary: 'Student fee accounts, Pesapal API 3.0 Mobile Money & Card settlements, IPN reconciliations, and verified receipts.',
     },
     {
       number: '05',
@@ -214,16 +209,17 @@ export const UserGuidePage: React.FC = () => {
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto relative z-10 shrink-0">
-          <button
+          <a
             id="btn-open-official-user-guide"
-            type="button"
-            onClick={handleOpenGuide}
+            href={apiOpenUrl}
+            target="_blank"
+            rel="noopener noreferrer"
             aria-label="Open Official User Guide in new tab"
             className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-blue-600/25 transition-all transform active:scale-95 cursor-pointer"
           >
             <ExternalLink className="w-4 h-4" />
             <span>Open Guide</span>
-          </button>
+          </a>
 
           <button
             id="btn-download-official-user-guide"

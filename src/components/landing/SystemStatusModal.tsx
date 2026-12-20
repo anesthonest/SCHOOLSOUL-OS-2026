@@ -107,10 +107,10 @@ export const SystemStatusModal: React.FC<SystemStatusModalProps> = ({ isOpen, on
       icon: <Database className="w-4 h-4 text-emerald-500" />
     },
     {
-      name: 'Tenant Cryptographic Isolation',
+      name: 'Strict School Data Separation',
       status: 'Operational',
       latency: 'Enforced',
-      detail: 'Row-level cryptographic school partition',
+      detail: 'Separate private records for each school',
       icon: <Lock className="w-4 h-4 text-emerald-500" />
     },
   ];

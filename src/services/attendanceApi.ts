@@ -8,6 +8,8 @@ import type {
   CalendarEvent,
   AttendanceAlert,
   ParentAttendanceNotification,
+  GuardianPickupLog,
+  SickBayVisitLog,
 } from '../types';
 
 // Seed sample attendance & daily operations data if empty
@@ -340,7 +342,8 @@ export async function fetchStudentAttendance(date: string, classGrade?: string, 
 export async function saveStudentAttendanceBatch(
   records: Partial<StudentAttendanceRecord>[],
   operatorUserId?: string,
-  operatorUsername?: string
+  operatorUsername?: string,
+  allowOverwrite = true
 ) {
   const now = new Date().toISOString();
   const fullRecords: StudentAttendanceRecord[] = [];
@@ -364,11 +367,15 @@ export async function saveStudentAttendanceBatch(
       updatedAt: now,
     };
 
-    // Replace existing record in Dexie for same student, date, session
     const existing = await db.studentAttendance
       .where('studentId')
       .equals(fullRec.studentId)
-      .and((r) => r.date === fullRec.date && r.session === fullRec.session)
+      .and(
+        (r) =>
+          r.date === fullRec.date &&
+          r.session === fullRec.session &&
+          (fullRec.session !== 'Lesson' || r.subject === fullRec.subject)
+      )
       .first();
 
     if (existing) {
@@ -385,17 +392,17 @@ export async function saveStudentAttendanceBatch(
       const res = await fetch(`${API_BASE}/attendance/students/batch`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ records: fullRecords, operatorUserId, operatorUsername }),
+        body: JSON.stringify({ records: fullRecords, allowOverwrite, operatorUserId, operatorUsername }),
       });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch (e) {
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save attendance');
+      return data;
+    } catch (e: any) {
+      if (e?.message && String(e.message).includes('Duplicate attendance')) throw e;
       console.warn('Backend batch attendance update failed, queued offline', e);
     }
   }
 
-  // Queue offline sync
   await queueOfflineAction('student_attendance', 'CREATE', { records: fullRecords, operatorUserId, operatorUsername });
   return { success: true, count: fullRecords.length, offline: true };
 }
@@ -794,3 +801,126 @@ export async function fetchParentNotifications() {
 
   return await db.parentNotifications.reverse().toArray();
 }
+
+// =========================================================================
+// V7.0 ATTENDANCE CORRECTIONS, SUMMARY & DOWNLOADABLE REGISTER
+// =========================================================================
+
+export async function fetchAttendanceCorrectionRequests() {
+  const res = await fetch(`${API_BASE}/attendance/correction-requests`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load attendance corrections');
+  return data.requests || [];
+}
+
+export async function submitAttendanceCorrectionRequest(payload: {
+  attendanceRecordId?: string;
+  studentId?: string;
+  date?: string;
+  session?: string;
+  requestedStatus: 'Present' | 'Absent' | 'Late' | 'Authorised Absence';
+  reason: string;
+}) {
+  const res = await fetch(`${API_BASE}/attendance/correction-requests`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to submit attendance correction request');
+  return data.correction;
+}
+
+export async function reviewAttendanceCorrectionRequest(id: string, decision: 'APPROVE' | 'REJECT', reviewNotes?: string) {
+  const res = await fetch(`${API_BASE}/attendance/correction-requests/${id}/review`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ decision, reviewNotes }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to review attendance correction');
+  return data.correction;
+}
+
+export async function fetchAttendanceSummary(filters?: { month?: string; fromDate?: string; toDate?: string; classGrade?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.month) p.set('month', filters.month);
+  if (filters?.fromDate) p.set('fromDate', filters.fromDate);
+  if (filters?.toDate) p.set('toDate', filters.toDate);
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  const res = await fetch(`${API_BASE}/attendance/summary?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load attendance summary');
+  return data;
+}
+
+export async function fetchDownloadableAttendanceRegister(filters?: { classGrade?: string; stream?: string; month?: string; fromDate?: string; toDate?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters?.stream) p.set('stream', filters.stream);
+  if (filters?.month) p.set('month', filters.month);
+  if (filters?.fromDate) p.set('fromDate', filters.fromDate);
+  if (filters?.toDate) p.set('toDate', filters.toDate);
+  const res = await fetch(`${API_BASE}/attendance/register?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch attendance register');
+  return data;
+}
+
+// =========================================================================
+// V13 PRIMARY WELFARE: GUARDIAN PICKUPS & SICK-BAY API
+// =========================================================================
+
+export async function fetchGuardianPickups(filters?: { date?: string; studentId?: string }): Promise<GuardianPickupLog[]> {
+  const p = new URLSearchParams();
+  if (filters?.date) p.set('date', filters.date);
+  if (filters?.studentId) p.set('studentId', filters.studentId);
+  const res = await fetch(`${API_BASE}/attendance/guardian-pickups?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch guardian pickups');
+  return data.pickups || [];
+}
+
+export async function createGuardianPickup(payload: Partial<GuardianPickupLog>): Promise<GuardianPickupLog> {
+  const res = await fetch(`${API_BASE}/attendance/guardian-pickups`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to log guardian pickup');
+  return data.pickup;
+}
+
+export async function fetchSickBayVisits(filters?: { date?: string; studentId?: string }): Promise<SickBayVisitLog[]> {
+  const p = new URLSearchParams();
+  if (filters?.date) p.set('date', filters.date);
+  if (filters?.studentId) p.set('studentId', filters.studentId);
+  const res = await fetch(`${API_BASE}/attendance/sick-bay?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch sick-bay logs');
+  return data.visits || [];
+}
+
+export async function createSickBayVisit(payload: Partial<SickBayVisitLog>): Promise<SickBayVisitLog> {
+  const res = await fetch(`${API_BASE}/attendance/sick-bay`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to log sick-bay visit');
+  return data.visit;
+}
+
+export async function updateSickBayVisit(id: string, payload: Partial<SickBayVisitLog>): Promise<SickBayVisitLog> {
+  const res = await fetch(`${API_BASE}/attendance/sick-bay/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update sick-bay visit');
+  return data.visit;
+}
+

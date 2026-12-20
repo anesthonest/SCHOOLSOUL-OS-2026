@@ -16,6 +16,7 @@ import type { EmergencyAlertRecord } from '../types';
 export const EmergencyAlertPage: React.FC = () => {
   const [alerts, setAlerts] = useState<EmergencyAlertRecord[]>([]);
   const [sending, setSending] = useState(false);
+  const [broadcastNotice, setBroadcastNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Broadcast Form
   const [alertTitle, setAlertTitle] = useState('Unscheduled Early School Dismissal');
@@ -52,10 +53,17 @@ export const EmergencyAlertPage: React.FC = () => {
         ['SMS', 'WhatsApp', 'Push Notification', 'In-App Alert']
       );
 
-      alert('CRITICAL EMERGENCY BROADCAST DISPATCHED TO ALL CHANNELS (SMS, WHATSAPP, IN-APP)!');
+      setBroadcastNotice({
+        type: 'success',
+        text: 'Emergency broadcast sent across SMS, WhatsApp, and in-app alerts.',
+      });
       await loadAlerts();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setBroadcastNotice({
+        type: 'error',
+        text: err?.message || 'Failed to send emergency broadcast.',
+      });
     } finally {
       setSending(false);
     }
@@ -72,6 +80,21 @@ export const EmergencyAlertPage: React.FC = () => {
           High-priority instant broadcast overriding normal queues across SMS, WhatsApp, In-App alerts & Push notifications.
         </p>
       </div>
+
+      {broadcastNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            broadcastNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{broadcastNotice.text}</span>
+          <button type="button" onClick={() => setBroadcastNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Dispatch Form */}

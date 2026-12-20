@@ -1169,7 +1169,7 @@ sponsorshipRouter.get('/matching/:studentId', (req: Request, res: Response) => {
 
   const profile = db.opportunityProfiles.find(p => p.studentId === studentId);
   if (!profile) {
-    return res.status(404).json({ error: 'Student opportunity profile not found' });
+    return res.json([]);
   }
 
   const results: OpportunityMatchResult[] = [];
@@ -1646,6 +1646,27 @@ sponsorshipRouter.get('/impact/school', (req: Request, res: Response) => {
   const schoolId = resolveSchoolId(req);
   const db = getSchoolDb(schoolId);
 
+  const pledgedFromRequests = db.interestRequests
+    .filter(r => r.status !== 'DECLINED')
+    .reduce((sum, r) => sum + Number(r.offeredValue || 0), 0);
+  const fundingFromPrograms = db.schoolPrograms
+    .reduce((sum, p) => sum + Number(p.currentFunding || 0), 0);
+  const equipmentValue = db.equipmentRecords
+    .reduce((sum, e) => sum + Number(e.estimatedValue || 0), 0);
+  const computedSupportValueUSD = Math.round(pledgedFromRequests + fundingFromPrograms + equipmentValue);
+
+  const approvedEscrowUSD = Math.round(
+    db.applications
+      .filter(a => a.status === 'APPROVED')
+      .reduce((sum, a) => {
+        const sch = db.scholarships.find(s => s.id === a.opportunityId);
+        return sum + (sch?.currency === 'USD' ? Number(sch.amountValue || 0) : 0);
+      }, 0) +
+      db.interestRequests
+        .filter(r => r.status === 'APPROVED' || r.status === 'COMPLETED')
+        .reduce((sum, r) => sum + Number(r.offeredValue || 0), 0)
+  );
+
   const summary = {
     schoolId,
     totalActiveSponsors: db.sponsors.filter(s => s.verificationStatus === 'VERIFIED').length,
@@ -1653,7 +1674,8 @@ sponsorshipRouter.get('/impact/school', (req: Request, res: Response) => {
     totalProjectsFunded: db.projectRequests.filter(p => p.status === 'FUNDED' || p.status === 'IN_PROGRESS' || p.status === 'OPEN').length,
     totalScholarshipsAwarded: db.applications.filter(a => a.status === 'APPROVED').length,
     totalEquipmentPledges: db.equipmentRecords.length,
-    activeSupportValueUSD: 8620,
+    activeSupportValueUSD: computedSupportValueUSD,
+    escrowBalanceUSD: approvedEscrowUSD,
     safeguardingComplaintsCount: db.safeguardingReports.length,
     calculatedAt: new Date().toISOString(),
   };

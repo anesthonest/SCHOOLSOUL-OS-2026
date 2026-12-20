@@ -32,6 +32,36 @@ import { docsRouter } from './server/routes/docs';
 import { qrRouter } from './server/routes/qr';
 import { feedbackRouter } from './server/routes/feedback';
 import { academicsRouter } from './server/routes/academics';
+import { financeRouter } from './server/routes/finance';
+import { staffRouter } from './server/routes/staff';
+import { regulationsRouter } from './server/routes/regulations';
+import { reportsRouter } from './server/routes/reports';
+import { workspaceRouter, searchRouter } from './server/routes/workspace';
+import { sectorRouter, rulesEngineRouter } from './server/routes/sectorRules';
+import { higherEdRouter } from './server/routes/higherEd';
+import assetsRoutes from './server/routes/assets';
+import procurementRoutes from './server/routes/procurement';
+import facilitiesRoutes from './server/routes/facilities';
+import serviceDeskRoutes from './server/routes/serviceDesk';
+import intelligenceRoutes from './server/routes/intelligence';
+import knowledgeDocsRoutes from './server/routes/knowledgeDocs';
+import governanceRoutes from './server/routes/governance';
+import partnershipsRoutes from './server/routes/partnerships';
+import integrationsRoutes from './server/routes/integrations';
+import curriculumLearningRoutes from './server/routes/curriculumLearning';
+import assessmentsV16Routes from './server/routes/assessmentsV16';
+import academicIntelligenceRoutes from './server/routes/academicIntelligence';
+import credentialsGraduationRoutes from './server/routes/credentialsGraduation';
+import alumniRoutes from './server/routes/alumni';
+import onboardingV17Routes from './server/routes/onboardingV17';
+import networkV18Routes from './server/routes/networkV18';
+import groupsV18Routes from './server/routes/groupsV18';
+import opportunitiesV18Routes from './server/routes/opportunitiesV18';
+import mobilityV18Routes from './server/routes/mobilityV18';
+import authorityBenchmarkV18Routes from './server/routes/authorityBenchmarkV18';
+import countryPacksV19Routes from './server/routes/countryPacksV19';
+import academicsMobilityV19Routes from './server/routes/academicsMobilityV19';
+import identityFinanceAuthorityV19Routes from './server/routes/identityFinanceAuthorityV19';
 import { setupLiveLearningWebSocket } from './server/services/liveLearningSocket';
 
 async function startServer() {
@@ -64,6 +94,7 @@ async function startServer() {
   // Primary API Routes
   app.use('/api', healthRoutes);
   app.use('/api/school', schoolRoutes);
+  app.use('/api/onboarding', onboardingV17Routes);
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usersRoutes);
   app.use('/api/roles', rolesRoutes);
@@ -89,6 +120,37 @@ async function startServer() {
   app.use('/api/qr', qrRouter);
   app.use('/api/feedback', feedbackRouter);
   app.use('/api/academics', academicsRouter);
+  app.use('/api/finance', financeRouter);
+  app.use('/api/staff', staffRouter);
+  app.use('/api/regulations', regulationsRouter);
+  app.use('/api/reports', reportsRouter);
+  app.use('/api/workspace', workspaceRouter);
+  app.use('/api/search', searchRouter);
+  app.use('/api/sector', sectorRouter);
+  app.use('/api/rules-engine', rulesEngineRouter);
+  app.use('/api/higher-ed', higherEdRouter);
+  app.use('/api/assets', assetsRoutes);
+  app.use('/api/procurement', procurementRoutes);
+  app.use('/api/facilities', facilitiesRoutes);
+  app.use('/api/service-desk', serviceDeskRoutes);
+  app.use('/api/intelligence', intelligenceRoutes);
+  app.use('/api/knowledge-docs', knowledgeDocsRoutes);
+  app.use('/api/governance', governanceRoutes);
+  app.use('/api/partnerships', partnershipsRoutes);
+  app.use('/api/integrations', integrationsRoutes);
+  app.use('/api/curriculum', curriculumLearningRoutes);
+  app.use('/api/assessments-v16', assessmentsV16Routes);
+  app.use('/api/academic-intelligence', academicIntelligenceRoutes);
+  app.use('/api/credentials', credentialsGraduationRoutes);
+  app.use('/api/alumni', alumniRoutes);
+  app.use('/api/network', networkV18Routes);
+  app.use('/api/groups', groupsV18Routes);
+  app.use('/api/opportunities-v18', opportunitiesV18Routes);
+  app.use('/api/mobility', mobilityV18Routes);
+  app.use('/api/v19', countryPacksV19Routes);
+  app.use('/api/v19', academicsMobilityV19Routes);
+  app.use('/api/v19', identityFinanceAuthorityV19Routes);
+  app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 
   // Serve PWA manifest and static assets
@@ -97,9 +159,23 @@ async function startServer() {
   // Development vs Production setup for Vite Single Page Application
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
+      plugins: [
+        {
+          name: 'schoolsoul-disable-hmr-ws',
+          transform(code, id) {
+            if (id.replace(/\\/g, '/').endsWith('vite/dist/client/client.mjs')) {
+              return code.replace(
+                /const transport = normalizeModuleRunnerTransport\([\s\S]*?\}\)\(\)\s*\);/,
+                `const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });`
+              );
+            }
+          },
+        },
+      ],
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
       },
       appType: 'spa',
     });

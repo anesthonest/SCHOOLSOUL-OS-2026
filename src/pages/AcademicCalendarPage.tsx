@@ -29,6 +29,8 @@ export const AcademicCalendarPage: React.FC = () => {
   // Event Modal (Create / Edit)
   const [showModal, setShowModal] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<{ id: string; title: string } | null>(null);
   const [form, setForm] = useState({
     title: '',
     eventType: 'School Event' as CalendarEventType,
@@ -87,9 +89,10 @@ export const AcademicCalendarPage: React.FC = () => {
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) {
-      alert('Event title is required');
+      setFormError('Event title is required.');
       return;
     }
+    setFormError(null);
 
     if (editingEventId) {
       await updateCalendarEvent(editingEventId, form, 'usr-admin-1', 'Administrator');
@@ -102,11 +105,15 @@ export const AcademicCalendarPage: React.FC = () => {
     await loadEvents();
   };
 
-  const handleDeleteEvent = async (id: string, title: string) => {
-    if (window.confirm(`Are you sure you want to delete "${title}" from the calendar?`)) {
-      await deleteCalendarEvent(id);
-      await loadEvents();
-    }
+  const handleDeleteEvent = (id: string, title: string) => {
+    setConfirmDeleteEvent({ id, title });
+  };
+
+  const confirmDeleteEventAction = async () => {
+    if (!confirmDeleteEvent) return;
+    await deleteCalendarEvent(confirmDeleteEvent.id);
+    setConfirmDeleteEvent(null);
+    await loadEvents();
   };
 
   const filteredEvents = events.filter((ev) => selectedTerm === 'All' || ev.term === selectedTerm);
@@ -229,6 +236,11 @@ export const AcademicCalendarPage: React.FC = () => {
             </h3>
 
             <form onSubmit={handleSaveEvent} className="space-y-4">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Event Title *</label>
                 <input
@@ -333,6 +345,34 @@ export const AcademicCalendarPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Event Confirmation Modal */}
+      {confirmDeleteEvent && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-gray-100 space-y-4">
+            <h3 className="font-bold text-gray-900 text-base">Delete Calendar Event?</h3>
+            <p className="text-xs text-gray-600">
+              Are you sure you want to delete <span className="font-bold">"{confirmDeleteEvent.title}"</span> from the calendar?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteEvent(null)}
+                className="px-4 py-2 text-xs font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteEventAction}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl"
+              >
+                Delete Event
+              </button>
+            </div>
           </div>
         </div>
       )}

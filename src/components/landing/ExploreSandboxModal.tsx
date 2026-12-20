@@ -37,7 +37,7 @@ export const ExploreSandboxModal: React.FC<ExploreSandboxModalProps> = ({
 
   const stations = [
     {
-      title: '1. Executive Leadership Cockpit',
+      title: '1. School Leadership View',
       icon: <School className="w-5 h-5 text-blue-600" />,
       tagline: 'Complete visibility into daily school attendance, enrollment, and safeguarding',
       description:
@@ -53,7 +53,7 @@ export const ExploreSandboxModal: React.FC<ExploreSandboxModalProps> = ({
       icon: <Users className="w-5 h-5 text-indigo-600" />,
       tagline: 'Complete learner lifecycle from admission to graduation and alumni tracking',
       description:
-        'Manage student biometric profiles, guardian contacts, emergency medical information, and academic histories with cryptographic student IDs.',
+        'Manage student profiles, parent contacts, emergency medical details, and academic records with verified student IDs.',
       highlights: [
         'Individual Student Digital Passport with QR verification',
         'Multi-parent and emergency contact hierarchy',

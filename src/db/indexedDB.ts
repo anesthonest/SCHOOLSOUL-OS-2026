@@ -85,6 +85,15 @@ import type {
   LiveQuiz,
   MediaItem,
   MediaProcessingJob,
+  SubjectEnrolment,
+  ALevelCombination,
+  CombinationEnrolment,
+  MarkSheet,
+  FeeReceipt,
+  AttendanceCorrectionRequest,
+  StaffResponsibility,
+  SchoolRegulation,
+  ReportTemplate,
 } from '../types';
 
 export class SchoolSoulDatabase extends Dexie {
@@ -177,6 +186,22 @@ export class SchoolSoulDatabase extends Dexie {
   liveQuizzes!: Table<LiveQuiz, string>;
   mediaItems!: Table<MediaItem, string>;
   mediaProcessingJobs!: Table<MediaProcessingJob, string>;
+  // V7.0 Operational Tables
+  subjectEnrolments!: Table<SubjectEnrolment, string>;
+  aLevelCombinations!: Table<ALevelCombination, string>;
+  combinationEnrolments!: Table<CombinationEnrolment, string>;
+  markSheets!: Table<MarkSheet, string>;
+  feeReceipts!: Table<FeeReceipt, string>;
+  attendanceCorrectionRequests!: Table<AttendanceCorrectionRequest, string>;
+  staffResponsibilities!: Table<StaffResponsibility, string>;
+  schoolRegulations!: Table<SchoolRegulation, string>;
+  reportTemplates!: Table<ReportTemplate, string>;
+  // V16 Offline Packages & Draft Queue
+  v16OfflinePackages!: Table<{ id: string; classroomId: string; title: string; resources: any[]; downloadedAt: string }, string>;
+  v16AssignmentDrafts!: Table<{ id: string; assignmentId: string; studentId: string; responseText: string; originalityDeclared: boolean; idempotencyKey: string; syncStatus: 'PENDING_SYNC' | 'SYNCED' | 'FAILED'; updatedAt: string }, string>;
+  // V19 Offline Country & Language Pack Cache
+  v19CountryCache!: Table<{ id: string; schoolId: string; countryCode: string; preferredLanguage: string; countryPack: any; schoolConfig: any; syncedAt: string }, string>;
+  v19LanguagePacks!: Table<{ id: string; code: string; name: string; nativeName: string; direction: 'ltr' | 'rtl'; translations?: Record<string, string>; updatedAt: string }, string>;
 
   constructor() {
     super('SchoolSoulLocalDB');
@@ -466,6 +491,28 @@ export class SchoolSoulDatabase extends Dexie {
       liveQuizzes: 'id, schoolId, liveClassId, status, createdAt',
       mediaItems: 'id, schoolId, mediaType, processingProfile, processingStatus, safetyStatus, uploadedByUserId, createdAt',
       mediaProcessingJobs: 'id, schoolId, mediaId, operation, status, createdAt',
+    });
+
+    this.version(9).stores({
+      subjectEnrolments: 'id, schoolId, studentId, subjectId, classGrade, academicYear, status',
+      aLevelCombinations: 'id, schoolId, code, name, isActive',
+      combinationEnrolments: 'id, schoolId, studentId, combinationId, classGrade, academicYear, status',
+      markSheets: 'id, schoolId, assessmentId, subjectId, classGrade, academicYear, term, status',
+      feeReceipts: 'id, schoolId, receiptNumber, paymentId, studentId, academicYear, term, status',
+      attendanceCorrectionRequests: 'id, schoolId, studentId, date, status',
+      staffResponsibilities: 'id, schoolId, staffId, responsibilityType, isActive',
+      schoolRegulations: 'id, schoolId, code, category, status',
+      reportTemplates: 'id, schoolId, name, category',
+    });
+
+    this.version(10).stores({
+      v16OfflinePackages: 'id, classroomId, downloadedAt',
+      v16AssignmentDrafts: 'id, assignmentId, studentId, idempotencyKey, syncStatus, updatedAt',
+    });
+
+    this.version(11).stores({
+      v19CountryCache: 'id, schoolId, countryCode, syncedAt',
+      v19LanguagePacks: 'id, code, direction, updatedAt',
     });
   }
 }

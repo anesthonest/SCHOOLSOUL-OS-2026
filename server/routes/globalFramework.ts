@@ -11,6 +11,10 @@ import { rwandaFrameworkPack } from '../../src/framework/packs/rwanda';
 import { ghanaFrameworkPack } from '../../src/framework/packs/ghana';
 import { nigeriaFrameworkPack } from '../../src/framework/packs/nigeria';
 import { southAfricaFrameworkPack } from '../../src/framework/packs/southAfrica';
+import { burundiFrameworkPack } from '../../src/framework/packs/burundi';
+import { drcFrameworkPack } from '../../src/framework/packs/drc';
+import { southSudanFrameworkPack } from '../../src/framework/packs/southSudan';
+import { ethiopiaFrameworkPack } from '../../src/framework/packs/ethiopia';
 import { internationalFrameworkPack } from '../../src/framework/packs/international';
 
 export const globalFrameworkRouter = Router();
@@ -22,6 +26,10 @@ const memoryStore = {
     kenyaFrameworkPack,
     tanzaniaFrameworkPack,
     rwandaFrameworkPack,
+    burundiFrameworkPack,
+    drcFrameworkPack,
+    southSudanFrameworkPack,
+    ethiopiaFrameworkPack,
     ghanaFrameworkPack,
     nigeriaFrameworkPack,
     southAfricaFrameworkPack,

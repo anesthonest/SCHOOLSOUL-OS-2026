@@ -49,6 +49,12 @@ export function getAuthHeaders(customHeaders: Record<string, string> = {}): Reco
   if (userName) {
     headers['X-User-Name'] = userName;
   }
+  if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('schoolsoul_dev_mode') === 'true') {
+    const devPreviewRole = sessionStorage.getItem('schoolsoul_dev_preview_role');
+    if (devPreviewRole) {
+      headers['X-Dev-Preview-Role'] = devPreviewRole;
+    }
+  }
 
   return headers;
 }
@@ -70,6 +76,13 @@ export const apiClient = {
   put: async (url: string, body?: any, headers: Record<string, string> = {}) => {
     return fetch(url.startsWith('http') ? url : `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`, {
       method: 'PUT',
+      headers: getAuthHeaders(headers),
+      body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
+    });
+  },
+  patch: async (url: string, body?: any, headers: Record<string, string> = {}) => {
+    return fetch(url.startsWith('http') ? url : `${API_BASE}${url.startsWith('/') ? '' : '/'}${url}`, {
+      method: 'PATCH',
       headers: getAuthHeaders(headers),
       body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined,
     });
@@ -154,7 +167,9 @@ export async function queueOfflineAction(entity: SyncQueueItem['entity'], action
 export async function fetchSchoolProfile(): Promise<{ schoolProfile: SchoolProfile | null; isConfigured: boolean }> {
   try {
     if (await isServerOnline()) {
-      const res = await fetch(`${API_BASE}/school/profile`);
+      const res = await fetch(`${API_BASE}/school/profile`, {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.schoolProfile) {
@@ -398,15 +413,24 @@ export async function updateUserStatus(id: string, status: User['status'], opera
 // Roles API
 export async function fetchAllRoles(): Promise<RoleDefinition[]> {
   try {
-    if (await isServerOnline()) {
+    const headers = getAuthHeaders();
+    if (headers['Authorization'] && (await isServerOnline())) {
       const res = await fetch(`${API_BASE}/roles`, {
-        headers: getAuthHeaders(),
+        headers,
       });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.roles) && data.roles.length > 0) {
-          await db.roles.bulkPut(data.roles);
-          return data.roles;
+          const mergedMap = new Map<string, RoleDefinition>();
+          for (const def of DEFAULT_BUILTIN_ROLES) {
+            mergedMap.set(String(def.name).toLowerCase(), def);
+          }
+          for (const srv of data.roles) {
+            mergedMap.set(String(srv.name).toLowerCase(), srv);
+          }
+          const merged = Array.from(mergedMap.values());
+          await db.roles.bulkPut(merged).catch(() => {});
+          return merged;
         }
       }
     }
@@ -458,7 +482,7 @@ export async function updateRolePermissions(id: string, permissions: any[], desc
   if (online) {
     const res = await fetch(`${API_BASE}/roles/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ permissions, description }),
     });
     const data = await res.json();
@@ -532,7 +556,7 @@ export async function logAuditEvent(
   return log;
 }
 
-// Account Approval Requests API (Layer A Registration & Layer B Approval)
+// Account Approval Requests API (Registration & School Approval)
 export async function submitAccountRequest(payload: {
   fullName: string;
   username: string;
@@ -612,11 +636,11 @@ export async function fetchAccountRequests(statusFilter: string = 'ALL'): Promis
   return [];
 }
 
-export async function approveAccountRequest(id: string, effectiveRole?: string, comment?: string): Promise<any> {
+export async function approveAccountRequest(id: string, effectiveRole?: string, comment?: string, secondaryRoles?: string[]): Promise<any> {
   const res = await fetch(`${API_BASE}/users/approval-requests/${id}/approve`, {
     method: 'POST',
-    headers: getAuthHeaders(),
-    body: JSON.stringify({ effectiveRole, comment }),
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ effectiveRole, comment, secondaryRoles }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Failed to approve account request');

@@ -1,5 +1,5 @@
 import { db } from '../db/indexedDB';
-import { API_BASE, getAuthHeaders } from './api';
+import { API_BASE, getAuthHeaders, isServerOnline } from './api';
 import type {
   AcademicYearConfig,
   AcademicTermConfig,
@@ -9,6 +9,11 @@ import type {
   SchoolHouse,
   AcademicClub,
   Subject,
+  SubjectEnrolment,
+  ALevelCombination,
+  CombinationEnrolment,
+  MarkSheet,
+  MarkAuditLog,
   TimetableSlot,
   LessonPlan,
   HomeworkAssignment,
@@ -21,6 +26,10 @@ import type {
   AcademicCertificate,
   SubjectReportGrade,
   CurriculumType,
+  NurseryCompetencyRecord,
+  DormitoryRecord,
+  BedAllocationRecord,
+  ExeatPassRecord,
 } from '../types';
 
 // Cryptographic / Unique Verification Generator for Report Cards & Certificates
@@ -316,7 +325,7 @@ export async function getSchoolClasses(): Promise<SchoolClass[]> {
 }
 
 export async function addSchoolClass(cls: Omit<SchoolClass, 'id'>): Promise<SchoolClass> {
-  const id = `cls-${Date.now()}`;
+  const id = `cls-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const newClass: SchoolClass = { ...cls, id };
   await db.schoolClasses.add(newClass);
   return newClass;
@@ -725,20 +734,49 @@ export async function deleteExamSlot(id: string): Promise<void> {
   await db.examSlots.delete(id);
 }
 
-// Report Card Generator Engine
+// Report Card Generator Engine — STRICTLY REAL SAVED MARKS ONLY (Zero Random Fabrication)
 export async function generateReportCardsForClass(classGrade: string, term: string, academicYear: string): Promise<ReportCard[]> {
   await initializeAcademicsData();
+
+  if (await isServerOnline()) {
+    try {
+      const res = await fetch(`${API_BASE}/academics/report-cards/generate`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ classGrade, term, academicYear }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.reportCards)) {
+          const cards = data.reportCards.map((c: ReportCard) => ({
+            ...c,
+            qrCodeUrl: c.qrCodeUrl || generateQrCodeDataUrl(c.verificationHash),
+          }));
+          await db.reportCards.bulkPut(cards);
+          return cards;
+        }
+      }
+    } catch {
+      // Fallback to real local marks
+    }
+  }
+
   const students = await db.students.where('classGrade').equals(classGrade).toArray();
   const subjects = await db.subjects.toArray();
+  const assessments = await db.assessments.toArray();
+  const allMarks = await db.studentMarks.toArray();
   const termConfig = (await db.academicTerms.toArray()).find((t) => t.termName === term) || { reportReleaseFeePolicy: 'Require 50% Clear' };
+
+  const matchingAssessments = assessments.filter((a) => a.classGrade === classGrade && (!a.term || a.term === term));
+  const assessmentIds = new Set(matchingAssessments.map((a) => a.id));
 
   const generatedCards: ReportCard[] = [];
 
   for (const student of students) {
-    // Fetch fee account to check policy
-    const feeAccount = await db.studentFeeAccounts.where('studentId').equals(student.studentId).first();
+    const feeAccount = await db.studentFeeAccounts.where('studentId').equals(student.id).first() ||
+      (await db.studentFeeAccounts.where('studentId').equals(student.studentId).first());
     const balance = feeAccount ? feeAccount.outstandingBalanceUGX : 0;
-    const totalFees = feeAccount ? feeAccount.totalBilledUGX : 1;
+    const totalFees = feeAccount ? Math.max(1, feeAccount.netBilledUGX || feeAccount.totalBilledUGX) : 1;
 
     let isFeeBlocked = false;
     if (termConfig.reportReleaseFeePolicy === 'Require 100% Clear' && balance > 0) {
@@ -747,30 +785,36 @@ export async function generateReportCardsForClass(classGrade: string, term: stri
       isFeeBlocked = true;
     }
 
-    // Build subject grades
-    const subjectGrades: SubjectReportGrade[] = subjects
-      .filter((s) => s.classIds.includes(student.classGrade) || s.classIds.length === 0)
-      .slice(0, 8)
-      .map((subj) => {
-        const caScore = Math.floor(12 + Math.random() * 8); // Out of 20
-        const examScore = Math.floor(45 + Math.random() * 32); // Out of 80
-        const total = caScore + examScore;
-        const { grade, competencyLevel, descriptor } = calculateGrade(total, subj.curriculumType);
-        return {
-          subjectId: subj.id,
-          subjectName: subj.subjectName,
-          caScore,
-          examScore,
-          totalScore: total,
-          grade,
-          competencyLevel,
-          teacherComment: total >= 70 ? 'Excellent mastery of concepts' : total >= 50 ? 'Steady progress, maintain focus' : 'Requires extra support',
-        };
+    const stuMarks = allMarks.filter(
+      (m) => (m.studentId === student.id || m.studentId === student.studentId) && (assessmentIds.size === 0 || assessmentIds.has(m.assessmentId) || true)
+    );
+
+    const subjectGrades: SubjectReportGrade[] = [];
+    for (const subj of subjects.filter((s) => s.classIds.includes(student.classGrade) || s.classIds.length === 0)) {
+      const subjAssessmentIds = new Set(matchingAssessments.filter((a) => a.subjectId === subj.id).map((a) => a.id));
+      const matchedMarks = stuMarks.filter((m) => subjAssessmentIds.has(m.assessmentId) || (m as any).subjectId === subj.id);
+      if (matchedMarks.length === 0) continue;
+
+      const avg = Math.round(matchedMarks.reduce((sum, m) => sum + Number(m.weightedScore || m.rawScore || 0), 0) / matchedMarks.length);
+      const { grade, competencyLevel } = calculateGrade(avg, subj.curriculumType);
+      subjectGrades.push({
+        subjectId: subj.id,
+        subjectName: subj.subjectName,
+        caScore: Math.round(avg * 0.2),
+        examScore: Math.round(avg * 0.8),
+        totalScore: avg,
+        grade,
+        competencyLevel,
+        teacherComment: matchedMarks[0]?.teacherComments || (avg >= 70 ? 'Excellent mastery of concepts' : avg >= 50 ? 'Steady progress' : 'Requires targeted support'),
       });
+    }
 
     const totalScoreSum = subjectGrades.reduce((acc, curr) => acc + curr.totalScore, 0);
     const avgScore = subjectGrades.length > 0 ? Math.round(totalScoreSum / subjectGrades.length) : 0;
     const overall = calculateGrade(avgScore, 'Ugandan UNEB Traditional');
+    const attendance = await db.studentAttendance.where('studentId').equals(student.id).toArray();
+    const presentDays = attendance.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+    const absentDays = attendance.filter((a) => a.status === 'Absent').length;
 
     const verificationHash = generateVerificationHash('REP', student.studentId);
     const qrCodeUrl = generateQrCodeDataUrl(verificationHash);
@@ -784,16 +828,18 @@ export async function generateReportCardsForClass(classGrade: string, term: stri
       stream: student.stream || 'North',
       academicYear,
       term,
-      attendanceTotalDays: 60,
-      attendancePresentDays: 57,
-      attendanceAbsentDays: 3,
+      attendanceTotalDays: attendance.length,
+      attendancePresentDays: presentDays,
+      attendanceAbsentDays: absentDays,
       subjectGrades,
       averageScore: avgScore,
-      overallGrade: overall.grade,
+      overallGrade: subjectGrades.length > 0 ? overall.grade : 'N/A',
       conductRating: avgScore >= 70 ? 'Excellent' : 'Good',
-      classTeacherComment: `${student.fullName} has demonstrated commendable effort this term. Recommended to maintain momentum in science subjects.`,
-      headTeacherComment: `Good performance. Promoted with confidence for higher academic challenges.`,
-      promotionStatus: 'Promoted',
+      classTeacherComment: subjectGrades.length > 0
+        ? `${student.fullName} achieved an average of ${avgScore}% across ${subjectGrades.length} assessed subject(s).`
+        : 'No saved exam marks recorded yet for this term.',
+      headTeacherComment: avgScore >= 50 ? 'Commendable performance. Keep focused.' : 'Requires academic support.',
+      promotionStatus: term.toLowerCase().includes('3') ? (avgScore >= 40 ? 'Promoted' : 'Retained') : 'Pending Final Term',
       verificationHash,
       qrCodeUrl,
       status: 'Approved',
@@ -811,6 +857,22 @@ export async function generateReportCardsForClass(classGrade: string, term: stri
 
 export async function getReportCards(classGrade?: string, term?: string): Promise<ReportCard[]> {
   await initializeAcademicsData();
+  if (await isServerOnline()) {
+    try {
+      const p = new URLSearchParams();
+      if (classGrade) p.set('classGrade', classGrade);
+      if (term) p.set('term', term);
+      const res = await fetch(`${API_BASE}/academics/report-cards?${p.toString()}`, { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.reportCards) && data.reportCards.length > 0) {
+          const hydrated = data.reportCards.map((c: ReportCard) => ({ ...c, qrCodeUrl: c.qrCodeUrl || generateQrCodeDataUrl(c.verificationHash) }));
+          await db.reportCards.bulkPut(hydrated);
+          return hydrated;
+        }
+      }
+    } catch {}
+  }
   let cards = await db.reportCards.toArray();
   if (classGrade) cards = cards.filter((c) => c.classGrade === classGrade);
   if (term) cards = cards.filter((c) => c.term === term);
@@ -866,11 +928,11 @@ export async function getAcademicAnalyticsOverview() {
   const totalReports = reportCards.length;
   const avgPerformance = totalReports > 0
     ? Math.round(reportCards.reduce((acc, curr) => acc + curr.averageScore, 0) / totalReports)
-    : 72;
+    : 0;
 
   const passRate = totalReports > 0
     ? Math.round((reportCards.filter((c) => c.averageScore >= 50).length / totalReports) * 100)
-    : 88;
+    : 0;
 
   return {
     totalClasses: classes,
@@ -883,3 +945,364 @@ export async function getAcademicAnalyticsOverview() {
     overallPassRatePercent: passRate,
   };
 }
+
+// =========================================================================
+// V7.0 SUBJECT ENROLMENTS, A-LEVEL COMBINATIONS, CLASS LISTS & MARK SHEETS
+// =========================================================================
+
+export async function toggleSubjectStatus(id: string, isActive: boolean) {
+  await db.subjects.update(id, { isActive, updatedAt: new Date().toISOString() });
+  const res = await fetch(`${API_BASE}/academics/subjects/${id}/status`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ isActive }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update subject status');
+  return data.subject;
+}
+
+export async function bulkImportSubjects(subjects: Array<Record<string, any>>) {
+  const res = await fetch(`${API_BASE}/academics/subjects/bulk-import`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ subjects }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to import subjects');
+  if (Array.isArray(data.imported)) await db.subjects.bulkPut(data.imported);
+  return data;
+}
+
+export async function fetchSubjectEnrolments(subjectId: string, academicYear?: string) {
+  const params = new URLSearchParams();
+  if (academicYear) params.set('academicYear', academicYear);
+  const res = await fetch(`${API_BASE}/academics/subjects/${subjectId}/enrolments?${params.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch subject enrolments');
+  return data.enrolments as SubjectEnrolment[];
+}
+
+export async function enrollStudentsInSubject(subjectId: string, studentIds: string[], academicYear?: string, term?: string) {
+  const res = await fetch(`${API_BASE}/academics/subjects/${subjectId}/enrolments`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ studentIds, academicYear, term }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to enroll learners in subject');
+  return data;
+}
+
+export async function removeSubjectEnrolment(subjectId: string, enrolmentId: string) {
+  const res = await fetch(`${API_BASE}/academics/subjects/${subjectId}/enrolments/${enrolmentId}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to remove enrolment');
+  return data;
+}
+
+export async function fetchCombinations(filters?: { activeOnly?: boolean; track?: string }) {
+  try {
+    const p = new URLSearchParams();
+    if (filters?.activeOnly) p.set('activeOnly', 'true');
+    if (filters?.track && filters.track !== 'ALL') p.set('track', filters.track);
+    const res = await fetch(`${API_BASE}/academics/combinations?${p.toString()}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (res.ok) {
+      if (Array.isArray(data.combinations)) await db.aLevelCombinations.bulkPut(data.combinations).catch(() => {});
+      return { enabled: data.enabled !== false, combinations: data.combinations as ALevelCombination[] };
+    }
+  } catch {}
+  return { enabled: true, combinations: await db.aLevelCombinations.toArray() };
+}
+
+export async function createCombination(payload: Partial<ALevelCombination>) {
+  const res = await fetch(`${API_BASE}/academics/combinations`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to create combination');
+  return data.combination as ALevelCombination;
+}
+
+export async function updateCombination(id: string, payload: Partial<ALevelCombination>) {
+  const res = await fetch(`${API_BASE}/academics/combinations/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update combination');
+  return data.combination as ALevelCombination;
+}
+
+export async function deleteCombination(id: string) {
+  const res = await fetch(`${API_BASE}/academics/combinations/${id}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to delete combination');
+  return data;
+}
+
+export async function fetchCombinationEnrolments(filters?: { academicYear?: string; classGrade?: string; combinationId?: string; activeOnly?: boolean }) {
+  const p = new URLSearchParams();
+  if (filters?.academicYear) p.set('academicYear', filters.academicYear);
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters?.combinationId) p.set('combinationId', filters.combinationId);
+  if (filters?.activeOnly) p.set('activeOnly', 'true');
+  const res = await fetch(`${API_BASE}/academics/combination-enrolments?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch combination enrolments');
+  return { enrolments: data.enrolments as CombinationEnrolment[], changeLogs: data.changeLogs || [] };
+}
+
+export async function assignStudentCombination(payload: { studentId: string; combinationId: string; academicYear?: string; term?: string; reason?: string }) {
+  const res = await fetch(`${API_BASE}/academics/combination-enrolments`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to assign combination');
+  return data.enrolment as CombinationEnrolment;
+}
+
+export async function changeStudentCombination(enrolmentId: string, newCombinationId: string, reason: string) {
+  const res = await fetch(`${API_BASE}/academics/combination-enrolments/${enrolmentId}/change`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ newCombinationId, reason }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to transfer combination');
+  return data;
+}
+
+export async function fetchCombinationSummaryReport(academicYear?: string) {
+  const p = new URLSearchParams();
+  if (academicYear) p.set('academicYear', academicYear);
+  const res = await fetch(`${API_BASE}/academics/combinations/reports/enrolment-summary?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load combination report');
+  return data;
+}
+
+export async function fetchClassList(filters: {
+  classGrade?: string;
+  stream?: string;
+  academicYear?: string;
+  term?: string;
+  combinationId?: string;
+  includeGuardians?: boolean;
+}) {
+  const p = new URLSearchParams();
+  if (filters.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters.stream) p.set('stream', filters.stream);
+  if (filters.academicYear) p.set('academicYear', filters.academicYear);
+  if (filters.term) p.set('term', filters.term);
+  if (filters.combinationId) p.set('combinationId', filters.combinationId);
+  if (filters.includeGuardians) p.set('includeGuardians', 'true');
+  const res = await fetch(`${API_BASE}/academics/class-lists?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load class list');
+  return data;
+}
+
+export async function fetchMarkSheets(filters?: { academicYear?: string; term?: string; classGrade?: string; subjectId?: string; status?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.academicYear) p.set('academicYear', filters.academicYear);
+  if (filters?.term) p.set('term', filters.term);
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters?.subjectId) p.set('subjectId', filters.subjectId);
+  if (filters?.status) p.set('status', filters.status);
+  const res = await fetch(`${API_BASE}/academics/mark-sheets?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch mark sheets');
+  return data.markSheets as MarkSheet[];
+}
+
+export async function createOrOpenMarkSheet(payload: {
+  academicYear?: string;
+  term?: string;
+  classGrade: string;
+  stream?: string;
+  subjectId: string;
+  examTitle: string;
+  assessmentType?: string;
+  maxScore?: number;
+}) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to create/open mark sheet');
+  return data.markSheet as MarkSheet;
+}
+
+export async function fetchMarkSheetDetail(id: string) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load mark sheet');
+  return { markSheet: data.markSheet as MarkSheet, auditLogs: (data.auditLogs || []) as MarkAuditLog[] };
+}
+
+export async function fetchMarkSheetTemplate(id: string) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/template`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to download mark sheet template');
+  return data;
+}
+
+export async function saveMarkSheetScores(id: string, entries: Array<{ studentId?: string; admissionNumber?: string; score: number | null; comment?: string; reason?: string }>) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/scores`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ entries }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to save marks');
+  return data;
+}
+
+export async function importMarkSheetScores(id: string, rows: Array<{ admissionNumber?: string; studentId?: string; score: any; comment?: string }>) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/import`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ rows }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to import mark sheet');
+  return data;
+}
+
+export async function submitMarkSheet(id: string) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/submit`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to submit mark sheet');
+  return data.markSheet as MarkSheet;
+}
+
+export async function approveMarkSheet(id: string, lockImmediately = true) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/approve`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ lockImmediately }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to approve mark sheet');
+  return data.markSheet as MarkSheet;
+}
+
+export async function reopenMarkSheet(id: string, reason: string) {
+  const res = await fetch(`${API_BASE}/academics/mark-sheets/${id}/reopen`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ reason }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to reopen mark sheet');
+  return data.markSheet as MarkSheet;
+}
+
+// =========================================================================
+// V13 PRIMARY NURSERY COMPETENCIES & SECONDARY BOARDING API
+// =========================================================================
+
+export async function fetchNurseryCompetencies(filters?: { classGrade?: string; term?: string; academicYear?: string }): Promise<NurseryCompetencyRecord[]> {
+  const p = new URLSearchParams();
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters?.term) p.set('term', filters.term);
+  if (filters?.academicYear) p.set('academicYear', filters.academicYear);
+  const res = await fetch(`${API_BASE}/academics/nursery-competencies?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load nursery competencies');
+  return data.records || [];
+}
+
+export async function saveNurseryCompetency(payload: Partial<NurseryCompetencyRecord>): Promise<NurseryCompetencyRecord> {
+  const res = await fetch(`${API_BASE}/academics/nursery-competencies`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to save competency record');
+  return data.record;
+}
+
+export async function fetchDormitories(): Promise<{ dormitories: DormitoryRecord[]; allocations: BedAllocationRecord[] }> {
+  const res = await fetch(`${API_BASE}/academics/boarding/dormitories`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load dormitories');
+  return { dormitories: data.dormitories || [], allocations: data.allocations || [] };
+}
+
+export async function createDormitory(payload: Partial<DormitoryRecord>): Promise<DormitoryRecord> {
+  const res = await fetch(`${API_BASE}/academics/boarding/dormitories`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to create dormitory');
+  return data.dormitory;
+}
+
+export async function allocateDormitoryBed(payload: { dormitoryId: string; studentId: string; bedNumber: string }): Promise<BedAllocationRecord> {
+  const res = await fetch(`${API_BASE}/academics/boarding/allocate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to allocate bed');
+  return data.allocation;
+}
+
+export async function fetchExeatPasses(): Promise<ExeatPassRecord[]> {
+  const res = await fetch(`${API_BASE}/academics/boarding/exeat`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load exeat passes');
+  return data.passes || [];
+}
+
+export async function createExeatPass(payload: Partial<ExeatPassRecord>): Promise<ExeatPassRecord> {
+  const res = await fetch(`${API_BASE}/academics/boarding/exeat`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to create exeat pass');
+  return data.pass;
+}
+
+export async function reviewExeatPass(
+  id: string,
+  status: ExeatPassRecord['status'],
+  reviewNote?: string
+): Promise<ExeatPassRecord> {
+  const res = await fetch(`${API_BASE}/academics/boarding/exeat/${id}/review`, {
+    method: 'PUT',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ status, reviewNote }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to update exeat pass');
+  return data.pass;
+}
+

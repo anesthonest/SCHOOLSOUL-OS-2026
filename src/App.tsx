@@ -4,6 +4,7 @@ import { SyncProvider, useSync } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { NavigationProvider } from './context/NavigationContext';
+import { LocalizationProvider } from './context/LocalizationContext';
 import { SchoolSetupWizard } from './pages/SchoolSetupWizard';
 import { Login } from './pages/Login';
 import { AppLayout } from './components/layout/AppLayout';
@@ -46,6 +47,10 @@ import { TeacherGradebookPage } from './pages/TeacherGradebookPage';
 import { ReportCardEnginePage } from './pages/ReportCardEnginePage';
 import { AcademicAnalyticsPage } from './pages/AcademicAnalyticsPage';
 import { CertificatesTranscriptsPage } from './pages/CertificatesTranscriptsPage';
+import { ALevelCombinationsPage } from './pages/ALevelCombinationsPage';
+import { ClassListsAndMarkSheetsPage } from './pages/ClassListsAndMarkSheetsPage';
+import { ReceiptsManagementPage } from './pages/ReceiptsManagementPage';
+import { ReportingDesignerPage } from './pages/ReportingDesignerPage';
 import { ParentPortalPage } from './pages/ParentPortalPage';
 import { DirectMessagingPage } from './pages/DirectMessagingPage';
 import { SmsEnginePage } from './pages/SmsEnginePage';
@@ -131,12 +136,36 @@ import { LiveLearningPage } from './pages/LiveLearningPage';
 import { OpportunityHubPage } from './pages/opportunity/OpportunityHubPage';
 import { SchoolSponsorshipPage } from './pages/sponsorship/SchoolSponsorshipPage';
 import { GlobalEducationFrameworkPage } from './pages/GlobalEducationFrameworkPage';
+import { ProcurementSuppliersPage } from './pages/v15/ProcurementSuppliersPage';
+import { FacilitiesMaintenancePage } from './pages/v15/FacilitiesMaintenancePage';
+import { ServiceDeskPage } from './pages/v15/ServiceDeskPage';
+import { GovernanceRiskPage } from './pages/v15/GovernanceRiskPage';
+import { EcosystemIntegrationsPage } from './pages/v15/EcosystemIntegrationsPage';
+import { CurriculumIntelligencePage } from './pages/CurriculumIntelligencePage';
+import { QuestionBankModerationPage } from './pages/QuestionBankModerationPage';
+import { AcademicProgressionResearchPage } from './pages/AcademicProgressionResearchPage';
+import { GraduationClearancePage } from './pages/GraduationClearancePage';
+import { CredentialVerifyPage } from './pages/CredentialVerifyPage';
+import { EducationNetworkPage } from './pages/v18Ecosystem/EducationNetworkPage';
+import { GroupHeadquartersPage } from './pages/v18Ecosystem/GroupHeadquartersPage';
+import { OpportunitiesExchangePage } from './pages/v18Ecosystem/OpportunitiesExchangePage';
+import { StudentMobilityPage } from './pages/v18Ecosystem/StudentMobilityPage';
+import { AuthorityInteropPage } from './pages/v18Ecosystem/AuthorityInteropPage';
+import { EcosystemBenchmarkingPage } from './pages/v18Ecosystem/EcosystemBenchmarkingPage';
+import { GlobalCountryConfigPage } from './pages/v19Global/GlobalCountryConfigPage';
+import { QualificationMappingPage } from './pages/v19Global/QualificationMappingPage';
+import { InstitutionVerificationPage } from './pages/v19Global/InstitutionVerificationPage';
+import { GlobalFinanceConfigPage } from './pages/v19Global/GlobalFinanceConfigPage';
 
 import { InactivityLockModal } from './components/common/InactivityLockModal';
 import { NavigationDebugOverlay } from './components/common/NavigationDebugOverlay';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { RouteAccessDenied } from './components/common/RouteAccessDenied';
 import { checkRouteAccess } from './security/accessControl';
+import { DemoModeProvider, useDemoMode } from './context/DemoModeContext';
+import { DemoControlBar } from './components/demo/DemoControlBar';
+import { TrialActivationModal } from './components/demo/TrialActivationModal';
+import { InteractiveWorkflowModal } from './components/demo/InteractiveWorkflowModal';
 
 // Master Array of registered views for route validation & navigation sync
 export const KNOWN_VIEWS = new Set([
@@ -153,23 +182,35 @@ export const KNOWN_VIEWS = new Set([
   'board-reporting', 'knowledge-centre', 'user-guide', 'ai-governance', 'safeguarding-centre', 'student-welfare',
   'behaviour-discipline', 'counselling-services', 'school-health-centre', 'incident-management',
   'staff-hr', 'staff-leave', 'staff-appraisals', 'staff-cpd', 'asset-management',
-  'inventory-management', 'policy-centre', 'school-administration', 'compliance-audit',
+  'inventory-management', 'policy-centre', 'school-regulations', 'school-administration', 'compliance-audit',
   'administration-dashboards', 'parent-portal', 'direct-messaging', 'sms-engine',
   'whatsapp-integration', 'announcements', 'school-news', 'events-management', 'ptm-meetings',
   'consent-forms', 'feedback-surveys', 'help-centre', 'digital-community', 'community-groups', 'emergency-alerts',
   'communication-dashboards', 'communication-analytics', 'academics-hub', 'academic-structure',
   'subject-management', 'timetable-engine', 'lesson-planner', 'homework-assignments',
-  'assessment-exams', 'teacher-gradebook', 'report-cards', 'academic-analytics',
-  'certificates-transcripts', 'finance-hub', 'fee-structures', 'student-fee-accounts',
-  'payment-processing', 'scholarships-discounts', 'budget-management', 'income-expenditure',
-  'financial-reports', 'financial-dashboards', 'payment-reminders', 'daily-operations',
+  'assessment-exams', 'teacher-gradebook', 'class-lists-mark-sheets', 'report-cards', 'academic-analytics',
+  'certificates-transcripts', 'a-level-combinations', 'finance-hub', 'fee-structures', 'student-fee-accounts',
+  'payment-processing', 'receipts-management', 'scholarships-discounts', 'budget-management', 'income-expenditure',
+  'financial-reports', 'financial-dashboards', 'payment-reminders', 'report-designer', 'daily-operations',
   'student-attendance', 'staff-attendance-leave', 'daily-register', 'visitor-management',
   'attendance-analytics', 'academic-calendar', 'admissions', 'students', 'student-detail',
-  'users', 'roles', 'audit', 'settings', 'backup', 'health', 'profile', 'admin-feedback', 'feedback-centre'
+  'users', 'roles', 'audit', 'settings', 'settings-sector', 'backup', 'health', 'profile', 'admin-feedback', 'feedback-centre',
+  'procurement-suppliers', 'facilities-maintenance', 'service-desk', 'governance-risk', 'partnerships-ecosystem', 'integrations-api',
+  'curriculum-intelligence', 'question-bank-moderation', 'progression-research', 'graduation-clearance', 'credential-verify',
+  'education-network', 'group-headquarters', 'opportunities-exchange', 'student-mobility', 'authority-interop', 'ecosystem-benchmarking',
+  'global-country-config', 'qualification-mapping', 'institution-verification', 'global-finance'
 ]);
 
 const AppContent: React.FC = () => {
-  const { isSetupComplete, isAuthenticated, isLocked, lockSession, unlockSession, loading, user, activeRole, hasPermission } = useAuth();
+  const { isSetupComplete, isAuthenticated, isLocked, lockSession, loading, user, activeRole, schoolProfile, hasPermission } = useAuth();
+  const {
+    isDemoMode,
+    isTrialModalOpen,
+    closeTrialModal,
+    isWorkflowModalOpen,
+    closeWorkflowModal,
+    activeWorkflowId,
+  } = useDemoMode();
   
   // Persistent Navigation State (Synced with Hash & SessionStorage)
   const [currentView, setCurrentViewState] = useState<string>(() => {
@@ -261,8 +302,15 @@ const AppContent: React.FC = () => {
     return <PesapalCallbackPage />;
   }
 
-  // 1. Unauthenticated Visitor Routing: Landing & Authentication Gateway
+  // 1. Unauthenticated Visitor Routing: Public Credential Verify or Auth Gateway
   if (!isAuthenticated) {
+    if (window.location.hash === '#credential-verify' || window.location.hash.startsWith('#/verify')) {
+      return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8">
+          <CredentialVerifyPage />
+        </div>
+      );
+    }
     if (!isSetupComplete && window.location.hash === '#setup') {
       return <SchoolSetupWizard />;
     }
@@ -275,7 +323,7 @@ const AppContent: React.FC = () => {
   }
 
   // 3. Main Operational App Layout
-  const routeAccess = checkRouteAccess(user, activeRole, currentView, hasPermission);
+  const routeAccess = checkRouteAccess(user, activeRole, currentView, hasPermission, undefined, schoolProfile);
 
   return (
     <NavigationProvider activeView={currentView} onNavigate={setCurrentView}>
@@ -301,15 +349,15 @@ const AppContent: React.FC = () => {
               {currentView === 'real-world-activation' && <RealWorldActivationPage />}
 
               {/* SchoolSoul Opportunity, Achievement, Skills & Innovation Engine */}
-              {currentView === 'opportunity-hub' && <OpportunityHubPage initialTab="passport" />}
-              {currentView === 'skills-passport' && <OpportunityHubPage initialTab="passport" />}
-              {currentView === 'school-missions' && <OpportunityHubPage initialTab="missions" />}
-              {currentView === 'opportunity-board' && <OpportunityHubPage initialTab="board" />}
-              {currentView === 'digital-portfolio' && <OpportunityHubPage initialTab="portfolio" />}
-              {currentView === 'achievements-certs' && <OpportunityHubPage initialTab="achievements" />}
-              {currentView === 'school-showcase' && <OpportunityHubPage initialTab="showcase" />}
-              {currentView === 'clubs-mentorship' && <OpportunityHubPage initialTab="clubs" />}
-              {currentView === 'school-impact' && <OpportunityHubPage initialTab="impact" />}
+              {currentView === 'opportunity-hub' && <OpportunityHubPage initialTab="passport" onNavigate={setCurrentView} />}
+              {currentView === 'skills-passport' && <OpportunityHubPage initialTab="passport" onNavigate={setCurrentView} />}
+              {currentView === 'school-missions' && <OpportunityHubPage initialTab="missions" onNavigate={setCurrentView} />}
+              {currentView === 'opportunity-board' && <OpportunityHubPage initialTab="board" onNavigate={setCurrentView} />}
+              {currentView === 'digital-portfolio' && <OpportunityHubPage initialTab="portfolio" onNavigate={setCurrentView} />}
+              {currentView === 'achievements-certs' && <OpportunityHubPage initialTab="achievements" onNavigate={setCurrentView} />}
+              {currentView === 'school-showcase' && <OpportunityHubPage initialTab="showcase" onNavigate={setCurrentView} />}
+              {currentView === 'clubs-mentorship' && <OpportunityHubPage initialTab="clubs" onNavigate={setCurrentView} />}
+              {currentView === 'school-impact' && <OpportunityHubPage initialTab="impact" onNavigate={setCurrentView} />}
 
               {/* SchoolSoul Sponsorship & Student Opportunity Bridge */}
               {currentView === 'sponsorship-bridge' && (
@@ -347,7 +395,7 @@ const AppContent: React.FC = () => {
                 currentView === 'curriculum-config' ||
                 currentView === 'emis-export' ||
                 currentView === 'cross-border-transfer') && (
-                <GlobalEducationFrameworkPage />
+                <GlobalEducationFrameworkPage onNavigate={setCurrentView} />
               )}
 
               {/* SchoolSoul OS Master System Integrity & Hardening Audit Console */}
@@ -443,7 +491,7 @@ const AppContent: React.FC = () => {
         {currentView === 'staff-cpd' && <StaffCpdPage />}
         {currentView === 'asset-management' && <AssetManagementPage />}
         {currentView === 'inventory-management' && <InventoryManagementPage />}
-        {currentView === 'policy-centre' && <PolicyDocumentCentrePage />}
+        {(currentView === 'policy-centre' || currentView === 'school-regulations') && <PolicyDocumentCentrePage />}
         {currentView === 'school-administration' && <SchoolAdministrationPage />}
         {currentView === 'compliance-audit' && <ComplianceAuditPage />}
         {currentView === 'administration-dashboards' && <AdministrationDashboardsPage onNavigate={setCurrentView} />}
@@ -463,37 +511,41 @@ const AppContent: React.FC = () => {
         {currentView === 'digital-community' && <DigitalCommunityPage currentUser={user || undefined} />}
         {currentView === 'community-groups' && <CommunityGroupsPage />}
         {currentView === 'emergency-alerts' && <EmergencyAlertPage />}
-        {currentView === 'communication-dashboards' && <CommunicationDashboardsPage />}
+        {currentView === 'communication-dashboards' && <CommunicationDashboardsPage onNavigate={setCurrentView} />}
         {currentView === 'communication-analytics' && <CommunicationAnalyticsPage />}
 
         {/* Vision 5: Academics & Report Cards */}
         {currentView === 'academics-hub' && <AcademicsHubPage onNavigate={setCurrentView} />}
         {currentView === 'academic-structure' && <AcademicStructurePage />}
         {currentView === 'subject-management' && <SubjectManagementPage />}
+        {currentView === 'a-level-combinations' && <ALevelCombinationsPage />}
         {currentView === 'timetable-engine' && <TimetableEnginePage />}
         {currentView === 'lesson-planner' && <LessonPlannerPage />}
         {currentView === 'homework-assignments' && <HomeworkAssignmentsPage />}
         {currentView === 'assessment-exams' && <AssessmentExamsPage />}
         {currentView === 'teacher-gradebook' && <TeacherGradebookPage />}
+        {currentView === 'class-lists-mark-sheets' && <ClassListsAndMarkSheetsPage />}
         {currentView === 'report-cards' && <ReportCardEnginePage />}
-        {currentView === 'academic-analytics' && <AcademicAnalyticsPage />}
+        {currentView === 'academic-analytics' && <AcademicAnalyticsPage onNavigate={setCurrentView} />}
         {currentView === 'certificates-transcripts' && <CertificatesTranscriptsPage />}
         {currentView === 'finance-hub' && <FinanceOperationsHubPage onNavigate={setCurrentView} />}
         {currentView === 'fee-structures' && <FeeStructureManagementPage />}
         {currentView === 'student-fee-accounts' && <StudentFeeAccountsPage />}
         {currentView === 'payment-processing' && <PaymentProcessingPage />}
+        {currentView === 'receipts-management' && <ReceiptsManagementPage />}
         {currentView === 'scholarships-discounts' && <ScholarshipsDiscountsPage />}
         {currentView === 'budget-management' && <BudgetManagementPage />}
         {currentView === 'income-expenditure' && <IncomeExpenditurePage />}
         {currentView === 'financial-reports' && <FinancialReportingPage />}
         {currentView === 'financial-dashboards' && <FinancialDashboardsPage onNavigate={setCurrentView} />}
         {currentView === 'payment-reminders' && <PaymentRemindersPage />}
+        {currentView === 'report-designer' && <ReportingDesignerPage />}
         {currentView === 'daily-operations' && <DailyOperationsCentrePage onNavigate={setCurrentView} />}
         {currentView === 'student-attendance' && <StudentAttendancePage />}
         {currentView === 'staff-attendance-leave' && <StaffAttendanceAndLeavePage />}
         {currentView === 'daily-register' && <DailySchoolRegisterPage />}
         {currentView === 'visitor-management' && <VisitorManagementPage />}
-        {currentView === 'attendance-analytics' && <AttendanceAnalyticsPage />}
+        {currentView === 'attendance-analytics' && <AttendanceAnalyticsPage onNavigate={setCurrentView} />}
         {currentView === 'academic-calendar' && <AcademicCalendarPage />}
         {currentView === 'admissions' && <AdmissionsPage onNavigateToStudent={handleSelectStudent} />}
         {currentView === 'students' && <StudentPassportListPage onSelectStudent={handleSelectStudent} />}
@@ -511,10 +563,40 @@ const AppContent: React.FC = () => {
         {currentView === 'roles' && <RolesAndPermissions />}
         {currentView === 'audit' && <AuditLogs />}
         {currentView === 'settings' && <SchoolSettings />}
+        {currentView === 'settings-sector' && <SchoolSettings initialTab="sector" />}
         {currentView === 'backup' && <BackupRestore />}
-        {currentView === 'health' && <SystemHealth />}
+        {currentView === 'health' && <SystemHealth onNavigate={setCurrentView} />}
         {currentView === 'profile' && <ProfileSettings />}
         {(currentView === 'admin-feedback' || currentView === 'feedback-centre') && <AdminFeedbackCentrePage />}
+
+        {/* V15.0 Enterprise Institutional Operating System Modules */}
+        {currentView === 'procurement-suppliers' && <ProcurementSuppliersPage />}
+        {currentView === 'facilities-maintenance' && <FacilitiesMaintenancePage />}
+        {currentView === 'service-desk' && <ServiceDeskPage />}
+        {currentView === 'governance-risk' && <GovernanceRiskPage />}
+        {currentView === 'partnerships-ecosystem' && <EcosystemIntegrationsPage initialSection="ecosystem" />}
+        {currentView === 'integrations-api' && <EcosystemIntegrationsPage initialSection="integrations" />}
+
+        {/* V16.0 Learning Intelligence, Assessment, Credentials & Alumni Modules */}
+        {currentView === 'curriculum-intelligence' && <CurriculumIntelligencePage />}
+        {currentView === 'question-bank-moderation' && <QuestionBankModerationPage />}
+        {currentView === 'progression-research' && <AcademicProgressionResearchPage />}
+        {currentView === 'graduation-clearance' && <GraduationClearancePage onNavigate={setCurrentView} />}
+        {currentView === 'credential-verify' && <CredentialVerifyPage />}
+
+        {/* V18.0 Global Education Network, Group Management & National Interoperability Modules */}
+        {currentView === 'education-network' && <EducationNetworkPage />}
+        {currentView === 'group-headquarters' && <GroupHeadquartersPage />}
+        {currentView === 'opportunities-exchange' && <OpportunitiesExchangePage />}
+        {currentView === 'student-mobility' && <StudentMobilityPage />}
+        {currentView === 'authority-interop' && <AuthorityInteropPage />}
+        {currentView === 'ecosystem-benchmarking' && <EcosystemBenchmarkingPage />}
+
+        {/* V19.0 Continental & Global Education Operating Framework Modules */}
+        {currentView === 'global-country-config' && <GlobalCountryConfigPage />}
+        {currentView === 'qualification-mapping' && <QualificationMappingPage />}
+        {currentView === 'institution-verification' && <InstitutionVerificationPage />}
+        {currentView === 'global-finance' && <GlobalFinanceConfigPage />}
 
         {/* Unmapped View Safety Fallback */}
         {!KNOWN_VIEWS.has(currentView) && (
@@ -548,6 +630,33 @@ const AppContent: React.FC = () => {
         onNavigate={setCurrentView}
         knownViews={KNOWN_VIEWS}
       />
+
+      {/* Demo Experience Floating Control Bar */}
+      {isDemoMode && (
+        <DemoControlBar
+          onGoToRegisterSchool={() => {
+            window.location.hash = '#setup';
+          }}
+          onNavigateToView={setCurrentView}
+        />
+      )}
+
+      {/* Demo Experience Interactive Guided Workflows */}
+      <InteractiveWorkflowModal
+        isOpen={isWorkflowModalOpen}
+        onClose={closeWorkflowModal}
+        initialWorkflow={activeWorkflowId}
+        onNavigateToView={setCurrentView}
+      />
+
+      {/* 30-Day Free Institutional Trial Activation Modal */}
+      <TrialActivationModal
+        isOpen={isTrialModalOpen}
+        onClose={closeTrialModal}
+        onGoToRegisterSchool={() => {
+          window.location.hash = '#setup';
+        }}
+      />
     </NavigationProvider>
   );
 };
@@ -555,13 +664,17 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <ThemeProvider>
-      <ToastProvider>
-        <AuthProvider>
-          <SyncProvider>
-            <AppContent />
-          </SyncProvider>
-        </AuthProvider>
-      </ToastProvider>
+      <LocalizationProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <SyncProvider>
+              <DemoModeProvider>
+                <AppContent />
+              </DemoModeProvider>
+            </SyncProvider>
+          </AuthProvider>
+        </ToastProvider>
+      </LocalizationProvider>
     </ThemeProvider>
   );
 }

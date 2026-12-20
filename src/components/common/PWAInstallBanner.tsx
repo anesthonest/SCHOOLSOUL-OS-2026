@@ -52,14 +52,14 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
         <button
           type="button"
           onClick={handleInstallClick}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs ${
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shadow-xs ${
             variant === 'compact'
               ? 'bg-blue-600/10 text-blue-700 dark:text-blue-300 hover:bg-blue-600/20 border border-blue-500/20'
               : 'bg-blue-600 hover:bg-blue-700 text-white'
           } ${className}`}
           title="Install SchoolSoul OS Progressive Web Application"
         >
-          <Download className="w-3.5 h-3.5" />
+          <Download className="w-3.5 h-3.5 shrink-0" />
           <span>{isIOS ? 'Add to Home Screen' : 'Install SchoolSoul'}</span>
         </button>
 

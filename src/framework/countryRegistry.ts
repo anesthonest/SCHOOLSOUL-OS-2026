@@ -18,6 +18,10 @@ import { ugandaFrameworkPack } from './packs/uganda';
 import { kenyaFrameworkPack } from './packs/kenya';
 import { tanzaniaFrameworkPack } from './packs/tanzania';
 import { rwandaFrameworkPack } from './packs/rwanda';
+import { burundiFrameworkPack } from './packs/burundi';
+import { drcFrameworkPack } from './packs/drc';
+import { southSudanFrameworkPack } from './packs/southSudan';
+import { ethiopiaFrameworkPack } from './packs/ethiopia';
 import { ghanaFrameworkPack } from './packs/ghana';
 import { nigeriaFrameworkPack } from './packs/nigeria';
 import { southAfricaFrameworkPack } from './packs/southAfrica';
@@ -29,6 +33,10 @@ export class CountryFrameworkRegistry {
     ['KE', kenyaFrameworkPack],
     ['TZ', tanzaniaFrameworkPack],
     ['RW', rwandaFrameworkPack],
+    ['BI', burundiFrameworkPack],
+    ['CD', drcFrameworkPack],
+    ['SS', southSudanFrameworkPack],
+    ['ET', ethiopiaFrameworkPack],
     ['GH', ghanaFrameworkPack],
     ['NG', nigeriaFrameworkPack],
     ['ZA', southAfricaFrameworkPack],
@@ -69,6 +77,10 @@ export class CountryFrameworkRegistry {
     if (normalized.includes('kenya') || normalized === 'ke') return kenyaFrameworkPack;
     if (normalized.includes('tanzania') || normalized === 'tz') return tanzaniaFrameworkPack;
     if (normalized.includes('rwanda') || normalized === 'rw') return rwandaFrameworkPack;
+    if (normalized.includes('burundi') || normalized === 'bi') return burundiFrameworkPack;
+    if (normalized.includes('congo') || normalized.includes('drc') || normalized === 'cd') return drcFrameworkPack;
+    if (normalized.includes('south sudan') || normalized === 'ss') return southSudanFrameworkPack;
+    if (normalized.includes('ethiopia') || normalized === 'et') return ethiopiaFrameworkPack;
     if (normalized.includes('ghana') || normalized === 'gh') return ghanaFrameworkPack;
     if (normalized.includes('nigeria') || normalized === 'ng') return nigeriaFrameworkPack;
     if (normalized.includes('south africa') || normalized === 'za') return southAfricaFrameworkPack;
@@ -234,7 +246,7 @@ export class CountryFrameworkRegistry {
   static runMultiCountrySimulation(): CountrySimulationTestResult[] {
     const results: CountrySimulationTestResult[] = [];
 
-    const countryCodes: SupportedCountryCode[] = ['UG', 'KE', 'TZ', 'RW', 'GH', 'NG', 'ZA', 'INTL'];
+    const countryCodes: SupportedCountryCode[] = ['UG', 'KE', 'TZ', 'RW', 'BI', 'CD', 'SS', 'ET', 'GH', 'NG', 'ZA', 'INTL'];
 
     for (const code of countryCodes) {
       const pack = this.getCountryPack(code);

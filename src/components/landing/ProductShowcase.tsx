@@ -117,10 +117,10 @@ export const ProductShowcase: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h4 className="text-lg font-black text-slate-900 dark:text-slate-100">
-                    Institutional Governance Cockpit
+                    School Overview Dashboard
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Real-time operational indicators across attendance, fee reconciliations, and academic compliance.
+                    Daily school figures across attendance, fee collections, and academic progress.
                   </p>
                 </div>
                 <span className="px-3 py-1 rounded-xl bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-bold text-xs">
@@ -322,7 +322,7 @@ export const ProductShowcase: React.FC = () => {
                     <span className="w-2 h-2 rounded-full bg-blue-500" /> Automatic Delta Sync
                   </div>
                   <p className="text-slate-500 text-[11px]">
-                    When internet reconnects, cryptographic delta updates push pending changes without duplicate records or lost data.
+                    When internet reconnects, safe updates send pending changes without duplicate records or lost data.
                   </p>
                 </div>
               </div>

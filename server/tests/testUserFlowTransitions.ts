@@ -6,6 +6,7 @@ import { SchoolSetupWizard } from '../../src/pages/SchoolSetupWizard';
 import { ThemeProvider } from '../../src/context/ThemeContext';
 import { ToastProvider } from '../../src/context/ToastContext';
 import { AuthProvider } from '../../src/context/AuthContext';
+import { DemoModeProvider } from '../../src/context/DemoModeContext';
 import { STUDENT_PRICING_PLANS } from '../../src/services/pricingEngineService';
 import {
   checkModuleEntitlement,
@@ -31,6 +32,17 @@ if (typeof globalThis.localStorage === 'undefined') {
     removeItem: (key: string) => { store.delete(key); },
     clear: () => { store.clear(); },
     key: (index: number) => Array.from(store.keys())[index] || null,
+    length: 0,
+  } as any;
+}
+if (typeof globalThis.sessionStorage === 'undefined') {
+  const sStore = new Map<string, string>();
+  globalThis.sessionStorage = {
+    getItem: (key: string) => sStore.get(key) || null,
+    setItem: (key: string, val: string) => { sStore.set(key, val); },
+    removeItem: (key: string) => { sStore.delete(key); },
+    clear: () => { sStore.clear(); },
+    key: (index: number) => Array.from(sStore.keys())[index] || null,
     length: 0,
   } as any;
 }
@@ -90,16 +102,20 @@ export async function runInteractiveFlowTests(): Promise<UserFlowAuditResult[]> 
   const landingHtml = renderToStaticMarkup(
     React.createElement(ThemeProvider, null,
       React.createElement(ToastProvider, null,
-        React.createElement(PublicLandingPage, {
-          schoolName: 'St. Jude International Academy',
-          onGoToAuth: (tab) => {
-            if (tab) activeTabState = tab;
-            viewModeState = 'AUTH';
-          },
-          onGoToRegisterSchool: () => {
-            viewModeState = 'REGISTER_SCHOOL';
-          }
-        })
+        React.createElement(AuthProvider, null,
+          React.createElement(DemoModeProvider, null,
+            React.createElement(PublicLandingPage, {
+              schoolName: 'St. Jude International Academy',
+              onGoToAuth: (tab) => {
+                if (tab) activeTabState = tab;
+                viewModeState = 'AUTH';
+              },
+              onGoToRegisterSchool: () => {
+                viewModeState = 'REGISTER_SCHOOL';
+              }
+            })
+          )
+        )
       )
     )
   );
@@ -239,15 +255,17 @@ export async function runInteractiveFlowTests(): Promise<UserFlowAuditResult[]> 
     'Upper-right login/register header buttons and extraneous demo links are absent with clean single auth gateway'
   );
 
-  // TEST 12: Final Landing Page UI Cleanup - Central Hero Action Group
+  // TEST 12: Final Landing Page UI Cleanup - Central Hero Action Group & Three-Sector Selection
   testAssert(
     'LANDING_CLEANUP',
     'CLEANUP-02',
-    'Single Central Action Area Preserved in Hero',
+    'Three-Sector Selection Cards & Core Entry Actions Rendered',
     landingHtml.includes('data-testid="first-screen-login-btn"') &&
-    landingHtml.includes('data-testid="first-screen-register-btn"') &&
+    landingHtml.includes('data-testid="sector-card-primary"') &&
+    landingHtml.includes('data-testid="sector-card-secondary"') &&
+    landingHtml.includes('data-testid="sector-card-higher-ed"') &&
     landingHtml.includes('Join Existing School'),
-    'Hero section maintains dominant LOGIN and REGISTER SCHOOL buttons with Join Existing School action below'
+    'Welcome screen maintains Primary, Secondary, and Higher-Ed selection cards plus Sign In and Join Existing School actions'
   );
 
   // TEST 13: Commercial Monetization - Tiered Plans Configured

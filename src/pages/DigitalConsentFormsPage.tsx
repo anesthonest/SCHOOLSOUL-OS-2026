@@ -17,6 +17,7 @@ export const DigitalConsentFormsPage: React.FC = () => {
   const [selectedForm, setSelectedForm] = useState<DigitalConsentForm | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [signatureText, setSignatureText] = useState('Mugisha David');
+  const [consentNotice, setConsentNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Form State
   const [title, setTitle] = useState('');
@@ -82,10 +83,14 @@ export const DigitalConsentFormsPage: React.FC = () => {
         sigToken
       );
 
-      alert(`Consent Slip ${status}! Cryptographic Verification Token: ${sigToken}`);
+      setConsentNotice({
+        type: 'success',
+        text: `Consent slip ${status.toLowerCase()}. Verification code: ${sigToken}`,
+      });
       await loadForms();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setConsentNotice({ type: 'error', text: err?.message || 'Failed to save consent response.' });
     }
   };
 
@@ -95,7 +100,7 @@ export const DigitalConsentFormsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
-            <FileCheck className="w-5 h-5 text-emerald-400" /> Digital Consent Slips & Cryptographic Parent Signatures
+            <FileCheck className="w-5 h-5 text-emerald-400" /> Digital Consent Slips & Parent Signatures
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             Digital permission slips for field trips, medical procedures, media releases & fee commitments.
@@ -109,6 +114,21 @@ export const DigitalConsentFormsPage: React.FC = () => {
           <Plus className="w-4 h-4" /> Create Consent Slip
         </button>
       </div>
+
+      {consentNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            consentNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{consentNotice.text}</span>
+          <button type="button" onClick={() => setConsentNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Forms List */}
@@ -170,7 +190,7 @@ export const DigitalConsentFormsPage: React.FC = () => {
               {/* Digital Signature Pad Box */}
               <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
                 <h4 className="text-xs font-bold text-white flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" /> Parent Digital Signature Pad & Cryptographic Hash
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" /> Parent Digital Signature & Verification Code
                 </h4>
 
                 <div>

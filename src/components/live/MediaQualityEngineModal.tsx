@@ -103,6 +103,7 @@ export const MediaQualityEngineModal: React.FC<MediaQualityEngineModalProps> = (
   const [aspectRatio, setAspectRatio] = useState<string>('16:9');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [splitViewMode, setSplitViewMode] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Apply preset values
   const handleSelectProfile = (p: typeof PRESET_PROFILES[0]) => {
@@ -116,6 +117,7 @@ export const MediaQualityEngineModal: React.FC<MediaQualityEngineModalProps> = (
   const handleProcessAndSave = async () => {
     if (!title.trim() || !imageUrl) return;
     setIsProcessing(true);
+    setErrorMessage(null);
     try {
       const res = await liveLearningApi.processMedia({
         title: title.trim(),
@@ -135,7 +137,7 @@ export const MediaQualityEngineModal: React.FC<MediaQualityEngineModalProps> = (
       onMediaSaved(res.media);
       onClose();
     } catch (err: any) {
-      alert(`Processing error: ${err.message}`);
+      setErrorMessage(`Could not process media: ${err.message || 'Unexpected error'}`);
     } finally {
       setIsProcessing(false);
     }
@@ -395,6 +397,12 @@ export const MediaQualityEngineModal: React.FC<MediaQualityEngineModalProps> = (
                 />
               </div>
             </div>
+
+            {errorMessage && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+                {errorMessage}
+              </div>
+            )}
 
             {/* Actions */}
             <div className="flex items-center gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">

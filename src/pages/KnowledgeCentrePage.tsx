@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import type { KnowledgeDoc } from '../types';
+import { V15KnowledgeDocsPanel } from '../components/v15/V15IntelligenceAndOpsPanels';
 
 export const KnowledgeCentrePage: React.FC = () => {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
@@ -63,14 +64,15 @@ export const KnowledgeCentrePage: React.FC = () => {
 
         {/* Quick User Guide Action */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => window.open('/api/docs/user-guide/open', '_blank', 'noopener,noreferrer')}
+          <a
+            href="/api/docs/user-guide/open"
+            target="_blank"
+            rel="noopener noreferrer"
             className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-md"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>Open User Guide PDF</span>
-          </button>
+          </a>
           <a
             href="/api/docs/user-guide/download"
             download="SchoolSoul_OS_User_Guideline_Book_2026.1.0.pdf"
@@ -100,13 +102,14 @@ export const KnowledgeCentrePage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => window.open('/api/docs/user-guide/open', '_blank', 'noopener,noreferrer')}
+          <a
+            href="/api/docs/user-guide/open"
+            target="_blank"
+            rel="noopener noreferrer"
             className="flex-1 sm:flex-initial px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1 transition"
           >
             <ExternalLink className="w-3.5 h-3.5" /> Open
-          </button>
+          </a>
           <a
             href="/api/docs/user-guide/download"
             download="SchoolSoul_OS_User_Guideline_Book_2026.1.0.pdf"
@@ -118,6 +121,7 @@ export const KnowledgeCentrePage: React.FC = () => {
       </div>
 
       {/* Search & Filter Controls */}
+      <V15KnowledgeDocsPanel />
       <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -249,7 +253,7 @@ export const KnowledgeCentrePage: React.FC = () => {
 
                 <h5 className="font-bold text-slate-900 text-sm">2. Compliance & Verification</h5>
                 <p>
-                  All faculty, staff, and leadership teams are mandated to review and adhere to the stipulated guidelines. Cryptographic change logs and compliance checklists are maintained within the central SchoolSoul OS audit ledger.
+                  All faculty, staff, and leadership teams are mandated to review and adhere to the stipulated guidelines. Official change logs and compliance checklists are maintained within the central SchoolSoul OS audit ledger.
                 </p>
               </div>
             </div>

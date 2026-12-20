@@ -30,6 +30,8 @@ import {
   Clock,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { normalizeRole } from '../../security/accessControl';
+import { getSectorTerminology } from '../../services/sectorConfig';
 import { OpportunityService } from '../../services/opportunityService';
 import { DigitalCertificateModal } from '../../components/opportunity/DigitalCertificateModal';
 import { CertificateVerifierModal } from '../../components/opportunity/CertificateVerifierModal';
@@ -57,16 +59,38 @@ import type {
 
 interface OpportunityHubPageProps {
   initialTab?: string;
+  onNavigate?: (view: string) => void;
 }
 
-export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialTab = 'passport' }) => {
+export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialTab = 'passport', onNavigate }) => {
   const { user, activeRole, schoolProfile } = useAuth();
-  const isTeacherOrAdmin = activeRole === 'Teacher' || activeRole === 'Headteacher' || activeRole === 'Administrator';
-  const isStudent = activeRole === 'Student';
+  const terms = getSectorTerminology(schoolProfile);
+  const normalizedRole = normalizeRole(activeRole || user?.role || '');
+  const isTeacherOrAdmin = [
+    'Teacher',
+    'Class Teacher',
+    'Headteacher',
+    'Deputy Headteacher',
+    'Academic Administrator',
+    'Administrator',
+    'Super Administrator',
+    'ICT Administrator',
+    'School Owner',
+    'Vice Chancellor',
+    'Academic Registrar',
+    'Dean',
+    'Department Head',
+    'Lecturer',
+    'Course Coordinator',
+  ].includes(normalizedRole);
+  const isStudent = normalizedRole === 'Student';
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [difficultyFilter, setDifficultyFilter] = useState<string>('ALL');
+  const [skillTagFilter, setSkillTagFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
 
   // Core Data States
@@ -94,6 +118,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
   const [selectedMission, setSelectedMission] = useState<SchoolMission | null>(null);
   const [missionDeliverableText, setMissionDeliverableText] = useState('');
   const [submittingMission, setSubmittingMission] = useState(false);
+  const [hubNotice, setHubNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const studentId = user?.id || 'usr-student-1';
 
@@ -161,7 +186,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       await OpportunityService.verifySkillEvidence(evidenceId, status, 'Approved in teacher review', 'PROFICIENT');
       await loadAllData();
     } catch (err: any) {
-      alert(err.message || 'Verification error');
+      setHubNotice({ type: 'error', text: err?.message || 'Verification error' });
     }
   };
 
@@ -174,10 +199,10 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
         submissionText: missionDeliverableText,
       });
       setMissionDeliverableText('');
-      alert('Mission deliverables submitted to teacher supervisor for review!');
+      setHubNotice({ type: 'success', text: 'Mission work sent to the teacher supervisor for review.' });
       await loadAllData();
     } catch (err: any) {
-      alert(err.message || 'Submission error');
+      setHubNotice({ type: 'error', text: err?.message || 'Submission error' });
     } finally {
       setSubmittingMission(false);
     }
@@ -187,10 +212,10 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
   const handleJoinClub = async (clubId: string) => {
     try {
       await OpportunityService.joinClub(clubId);
-      alert('Successfully joined club!');
+      setHubNotice({ type: 'success', text: 'You have joined the club.' });
       await loadAllData();
     } catch (err: any) {
-      alert(err.message || 'Error joining club');
+      setHubNotice({ type: 'error', text: err?.message || 'Could not join club' });
     }
   };
 
@@ -200,7 +225,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       await OpportunityService.toggleSaveOpportunity(oppId);
       await loadAllData();
     } catch (err: any) {
-      alert(err.message || 'Error updating bookmark');
+      setHubNotice({ type: 'error', text: err?.message || 'Could not update bookmark' });
     }
   };
 
@@ -220,21 +245,20 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
   };
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12">
+    <div className="space-y-6 pb-12">
       {/* 1. Header Banner */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white shadow-xl relative overflow-hidden border border-blue-800/40">
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 skew-x-12 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-amber-400 font-semibold text-xs uppercase tracking-widest mb-1.5">
+            <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-semibold text-xs uppercase tracking-wider mb-1">
               <Sparkles className="w-4 h-4" />
               <span>Opportunity, Achievement, Skills & Innovation Engine</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              SchoolSoul Opportunity & Skills Ecosystem
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {schoolProfile?.schoolName || 'SchoolSoul'} · {terms.isHigherEd ? 'Career, Research & Skills Portfolio' : 'Opportunity & Skills Ecosystem'}
             </h1>
-            <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-              Turn learning into verified competencies, real-world school missions, recognized achievements, and life opportunities.
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-2xl">
+              Turn learning into verified competencies, real-world {terms.institutionNoun.toLowerCase()} missions, recognized achievements, and {terms.isHigherEd ? 'industry placements' : 'life opportunities'}.
             </p>
           </div>
 
@@ -242,16 +266,16 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setIsVerifierModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-2 backdrop-blur-md transition-colors border border-white/10 shadow-sm"
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center gap-2 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer"
             >
-              <QrCode className="w-4 h-4 text-amber-300" />
+              <QrCode className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <span>Verify Certificate</span>
             </button>
 
             {isStudent && (
               <button
                 onClick={() => setIsEvidenceModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-amber-500/20"
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Submit Skill Evidence</span>
@@ -262,14 +286,14 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setIsMissionModalOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-md"
+                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Target className="w-4 h-4" />
                   <span>Launch Mission</span>
                 </button>
                 <button
                   onClick={() => setIsAwardModalOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-md"
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Award className="w-4 h-4" />
                   <span>Award Achievement</span>
@@ -279,50 +303,81 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
           </div>
         </div>
 
+        {hubNotice && (
+          <div
+            className={`mt-4 px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+              hubNotice.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+            }`}
+          >
+            <span>{hubNotice.text}</span>
+            <button type="button" onClick={() => setHubNotice(null)} className="text-[11px] font-bold underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Real-time Quick Metric Strip */}
-        <div className="mt-6 pt-5 border-t border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-white/10 text-amber-400">
-              <Zap className="w-5 h-5" />
+        <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab('portfolio')}
+            className="text-left flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer"
+          >
+            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400">
+              <Zap className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs text-slate-400 font-medium">Verified Skills</p>
-              <p className="text-lg font-bold text-white">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Verified Skills</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-white font-mono tabular-nums">
                 {studentSkills.filter((s) => s.verifiedCount > 0).length}
-                <span className="text-xs font-normal text-slate-400"> / {skillDefs.length} defined</span>
+                <span className="text-xs font-normal text-slate-500 dark:text-slate-400"> / {skillDefs.length}</span>
               </p>
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-white/10 text-emerald-400">
-              <Target className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={() => setActiveTab('missions')}
+            className="text-left flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer"
+          >
+            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+              <Target className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs text-slate-400 font-medium">Active Missions</p>
-              <p className="text-lg font-bold text-white">{missions.length}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Active Missions</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-white font-mono tabular-nums">{missions.length}</p>
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-white/10 text-blue-400">
-              <Briefcase className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={() => setActiveTab('board')}
+            className="text-left flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer"
+          >
+            <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
+              <Briefcase className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs text-slate-400 font-medium">Open Opportunities</p>
-              <p className="text-lg font-bold text-white">{opportunities.length}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Open Opportunities</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-white font-mono tabular-nums">{opportunities.length}</p>
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-white/10 text-purple-400">
-              <Award className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={() => setActiveTab('achievements')}
+            className="text-left flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 transition-colors cursor-pointer"
+          >
+            <div className="p-2 rounded-lg bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400">
+              <Award className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs text-slate-400 font-medium">Certificates & Awards</p>
-              <p className="text-lg font-bold text-white">{achievements.length}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Issued Badges & Certs</p>
+              <p className="text-lg font-bold text-slate-900 dark:text-white font-mono tabular-nums">{achievements.length}</p>
             </div>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -344,10 +399,10 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition-all ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
                 isActive
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                  : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -363,7 +418,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {activeTab === 'passport' && (
         <div className="space-y-6 animate-fade-in">
           {/* Header & Submitter Actions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Zap className="w-5 h-5 text-amber-500" />
@@ -394,7 +449,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
               return (
                 <div
                   key={def.id}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
+                  className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 hover:border-blue-300 dark:hover:border-blue-800 transition-colors"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -429,7 +484,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
           </div>
 
           {/* Pending Evidence & Teacher Verification Desk */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
+          <div className="bg-white dark:bg-[#0b1429] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2">
                 <FileCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />
@@ -499,7 +554,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 2: SCHOOL MISSIONS */}
       {activeTab === 'missions' && (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Target className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
@@ -520,16 +575,82 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             )}
           </div>
 
+          {/* Mission Filters Bar */}
+          <div className="flex flex-wrap items-center gap-3 bg-white dark:bg-[#0b1429] p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search missions or skills..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+            >
+              <option value="ALL">All Categories</option>
+              {Array.from(new Set(missions.map((m) => m.category).filter(Boolean))).map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <select
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value)}
+              className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+            >
+              <option value="ALL">All Levels</option>
+              {Array.from(new Set(missions.map((m) => m.difficulty).filter(Boolean))).map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {lvl}
+                </option>
+              ))}
+            </select>
+            <select
+              value={skillTagFilter}
+              onChange={(e) => setSkillTagFilter(e.target.value)}
+              className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+            >
+              <option value="ALL">All Skill Tags</option>
+              {skillDefs.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Missions List */}
             <div className="lg:col-span-2 space-y-4">
-              {missions.map((m) => {
+              {missions
+                .filter((m) => {
+                  const q = searchQuery.trim().toLowerCase();
+                  const matchesQ =
+                    !q ||
+                    m.title.toLowerCase().includes(q) ||
+                    m.description.toLowerCase().includes(q) ||
+                    m.category.toLowerCase().includes(q);
+                  const matchesCat = categoryFilter === 'ALL' || m.category === categoryFilter;
+                  const matchesDiff = difficultyFilter === 'ALL' || m.difficulty === difficultyFilter;
+                  const matchesSkill =
+                    skillTagFilter === 'ALL' ||
+                    (m.requiredSkills || []).some((s) => s === skillTagFilter) ||
+                    m.description.toLowerCase().includes(skillTagFilter.toLowerCase());
+                  return matchesQ && matchesCat && matchesDiff && matchesSkill;
+                })
+                .map((m) => {
                 const isSelected = selectedMission?.id === m.id;
                 return (
                   <div
                     key={m.id}
                     onClick={() => setSelectedMission(m)}
-                    className={`bg-white dark:bg-slate-900 border rounded-2xl p-6 shadow-sm cursor-pointer transition-all ${
+                    className={`bg-white dark:bg-[#0b1429] border rounded-2xl p-6 shadow-sm cursor-pointer transition-all ${
                       isSelected
                         ? 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-md'
                         : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -574,7 +695,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             </div>
 
             {/* Mission Detail & Action Workspace */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm space-y-6 sticky top-6">
+            <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm space-y-6 sticky top-6">
               {selectedMission ? (
                 <>
                   <div>
@@ -652,7 +773,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {activeTab === 'board' && (
         <div className="space-y-6 animate-fade-in">
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-blue-600 dark:text-blue-400" />
@@ -662,7 +783,19 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
                 Curated scholarships, STEM competitions, youth enterprise grants, and innovation programs.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+              >
+                <option value="ALL">All Categories</option>
+                {Array.from(new Set(opportunities.map((o) => o.category).filter(Boolean))).map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
               <input
                 type="text"
                 placeholder="Search opportunities..."
@@ -705,10 +838,21 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
 
           {/* Opportunities Catalog */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {opportunities.map((opp) => (
+            {opportunities
+              .filter((opp) => {
+                const q = searchQuery.trim().toLowerCase();
+                const matchesQ =
+                  !q ||
+                  opp.title.toLowerCase().includes(q) ||
+                  opp.providerName.toLowerCase().includes(q) ||
+                  opp.description.toLowerCase().includes(q);
+                const matchesCat = categoryFilter === 'ALL' || opp.category === categoryFilter;
+                return matchesQ && matchesCat;
+              })
+              .map((opp) => (
               <div
                 key={opp.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between"
+                className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -757,7 +901,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 4: VERIFIED DIGITAL PORTFOLIO */}
       {activeTab === 'portfolio' && (
         <div className="space-y-6 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="bg-white dark:bg-[#0b1429] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
               <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-blue-600 dark:text-blue-400">
@@ -771,7 +915,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`text-xs font-semibold px-3 py-1 rounded-full border ${
                     portfolio?.visibility === 'PUBLIC_APPROVED' || portfolio?.visibility === 'APPROVED_EXTERNAL_SHOWCASE'
@@ -783,6 +927,15 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
                 >
                   Visibility: {portfolio?.visibility || 'SCHOOL_ONLY'}
                 </span>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('v9-student-portfolio')}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    Open Full Portfolio <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -842,14 +995,14 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 5: ACHIEVEMENTS & DIGITAL CERTIFICATES */}
       {activeTab === 'achievements' && (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Award className="w-5 h-5 text-amber-500" />
                 <span>Verified Honors & Authenticated Digital Certificates</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Every certificate contains a cryptographic verification ID and QR code ledger record.
+                Every certificate contains a verified ID and QR code ledger record.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -877,7 +1030,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             {achievements.map((ach) => (
               <div
                 key={ach.id}
-                className="bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/40 rounded-3xl p-6 shadow-md hover:shadow-lg transition-all space-y-4 relative overflow-hidden"
+                className="bg-white dark:bg-[#0b1429] border border-amber-200/80 dark:border-amber-900/40 rounded-2xl p-6 shadow-md hover:shadow-lg transition-all space-y-4 relative overflow-hidden"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
@@ -942,7 +1095,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 6: SCHOOL SHOWCASE */}
       {activeTab === 'showcase' && (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Eye className="w-5 h-5 text-purple-600 dark:text-purple-400" />
@@ -958,17 +1111,20 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             {showcases.map((s) => (
               <div
                 key={s.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm space-y-4 hover:shadow-md transition-shadow"
+                className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm space-y-4 hover:shadow-md transition-shadow"
               >
                 {s.coverImageUrl && (
-                  <div className="h-48 w-full overflow-hidden relative">
+                  <div className="h-48 w-full overflow-hidden relative bg-slate-100 dark:bg-slate-950">
                     <img
                       src={s.coverImageUrl}
                       alt={s.title}
                       className="w-full h-full object-cover"
                       referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
                     />
-                    <span className="absolute top-3 left-3 text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-950/80 text-white backdrop-blur-md">
+                    <span className="absolute top-3 left-3 text-[10px] font-bold px-2.5 py-1 rounded-md bg-slate-950/80 text-white">
                       {s.showcaseType}
                     </span>
                   </div>
@@ -997,7 +1153,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 7: CLUBS & MENTORSHIP */}
       {activeTab === 'clubs' && (
         <div className="space-y-6 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-[#0b1429] p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <Users className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -1013,7 +1169,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
             {clubs.map((club) => (
               <div
                 key={club.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4 flex flex-col justify-between"
+                className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm space-y-4 flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between">
@@ -1051,7 +1207,7 @@ export const OpportunityHubPage: React.FC<OpportunityHubPageProps> = ({ initialT
       {/* TAB 8: SCHOOL IMPACT & ACCREDITATION COCKPIT */}
       {activeTab === 'impact' && impactMetrics && (
         <div className="space-y-6 animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
+          <div className="bg-white dark:bg-[#0b1429] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">

@@ -182,7 +182,7 @@ export const RealWorldActivationPage: React.FC = () => {
       title: 'Fee Ledger, Provider Reconciliations & Orders',
       description: 'Verifies payment receipt generation, cash & mobile money reconciliation, and marketplace order payouts.',
       steps: [
-        { id: 'fin-1', name: 'Verify Payment Receipt Integrity', expectedOutcome: 'Cryptographic hash generated per transaction', status: 'PASSED', log: 'Payment hash verified' },
+        { id: 'fin-1', name: 'Verify Payment Receipt Integrity', expectedOutcome: 'Verified receipt code created for every payment', status: 'PASSED', log: 'Receipt code verified' },
         { id: 'fin-2', name: 'Reconcile Bank Deposit Slips', expectedOutcome: 'Pending slip approved into student fee ledger', status: 'PASSED', log: 'Ledger balance updated' },
         { id: 'fin-3', name: 'Process Student Project Sales Fund', expectedOutcome: '10% school commission & 90% student enterprise tracked', status: 'PASSED', log: 'Order payout calculations confirmed' },
       ],

@@ -816,7 +816,7 @@ export class PaymentService {
       instructions = `Official bank wire generated. Transfer funds quoting reference: ${providerRef} for reconciliation.`;
     } else if (request.provider === 'SANDBOX') {
       initialStatus = 'SUCCESS';
-      instructions = 'Automated Sandbox test verified instantly with cryptographic signature.';
+      instructions = 'Test payment verified right away.';
     }
 
     const newIntent: PaymentIntent = {
@@ -921,7 +921,7 @@ export class PaymentService {
         receiptNumber,
         signatureSha256: verifiedSignature,
         settledAt: intent.completedAt,
-        message: `Payment of ${intent.currency} ${intent.amount.toLocaleString()} confirmed and cryptographically verified.`,
+        message: `Payment of ${intent.currency} ${intent.amount.toLocaleString()} confirmed and verified.`,
         status: 'SUCCESS',
       };
     } else {

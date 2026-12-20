@@ -277,7 +277,7 @@ export const EnterpriseLicenseManagementPage: React.FC = () => {
   const handleGenerateVendorKey = () => {
     const key = `SS-${genTier.substring(0, 3).toUpperCase()}-2026-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-VX15`;
     setGeneratedKeyResult(key);
-    showToast('Cryptographic VINEXSAH Key Generated.');
+    showToast('Official VINEXSAH License Key Created.');
   };
 
   return (
@@ -303,14 +303,14 @@ export const EnterpriseLicenseManagementPage: React.FC = () => {
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-400 animate-pulse" /> Vision 15 Licensing Platform
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold border border-emerald-500/30">
-                ● Cryptographic Offline Valid
+                ● Verified Offline License
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
               Enterprise License Management & Activation System (ELMS)
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Offline-first cryptographic license verification, device binding, tier feature control, subscription renewals, and future cloud adapter foundation.
+              Offline-first license verification, device linking, plan access control, subscription renewals, and cloud sync support.
             </p>
           </div>
 
@@ -694,7 +694,7 @@ export const EnterpriseLicenseManagementPage: React.FC = () => {
                 VINEXSAH TECHNOLOGIES License Key Studio (Vendor Tools)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Cryptographic key generator for issue, renewal & tier upgrades.
+                Official license key creator for issuing, renewing, and upgrading plans.
               </p>
             </div>
           </div>
@@ -746,7 +746,7 @@ export const EnterpriseLicenseManagementPage: React.FC = () => {
             className="px-6 py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-purple-600/30 flex items-center gap-2 transition-all"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Generate Cryptographic License Key</span>
+            <span>Create Official License Key</span>
           </button>
 
           {generatedKeyResult && (
@@ -812,7 +812,7 @@ export const EnterpriseLicenseManagementPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
             <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
               <span className="text-slate-400 font-bold uppercase text-[10px]">Security Integrity</span>
-              <p className="text-base font-bold text-emerald-600">100% Cryptographic Signature</p>
+              <p className="text-base font-bold text-emerald-600">100% Verified License</p>
             </div>
             <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
               <span className="text-slate-400 font-bold uppercase text-[10px]">Offline Verification</span>

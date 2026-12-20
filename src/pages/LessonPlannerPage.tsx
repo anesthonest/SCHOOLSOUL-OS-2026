@@ -41,6 +41,7 @@ export const LessonPlannerPage: React.FC = () => {
   const [competenciesTargeted, setCompetenciesTargeted] = useState('');
   const [resourcesNeeded, setResourcesNeeded] = useState('');
   const [reflections, setReflections] = useState('');
+  const [confirmDeletePlan, setConfirmDeletePlan] = useState<{ id: string; title: string } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -140,14 +141,18 @@ export const LessonPlannerPage: React.FC = () => {
     }
   };
 
-  const handleDeletePlan = async (id: string, planTitle: string) => {
-    if (window.confirm(`Are you sure you want to delete lesson plan "${planTitle}"?`)) {
-      try {
-        await deleteLessonPlan(id);
-        await loadData();
-      } catch (err) {
-        console.error(err);
-      }
+  const handleDeletePlan = (id: string, planTitle: string) => {
+    setConfirmDeletePlan({ id, title: planTitle });
+  };
+
+  const confirmDeletePlanAction = async () => {
+    if (!confirmDeletePlan) return;
+    try {
+      await deleteLessonPlan(confirmDeletePlan.id);
+      setConfirmDeletePlan(null);
+      await loadData();
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -385,6 +390,34 @@ export const LessonPlannerPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Lesson Plan Confirmation Modal */}
+      {confirmDeletePlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-800 p-6 shadow-2xl space-y-4">
+            <h3 className="text-base font-bold text-white">Delete Lesson Plan?</h3>
+            <p className="text-xs text-slate-300">
+              Are you sure you want to delete <span className="font-bold text-white">"{confirmDeletePlan.title}"</span>?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePlan(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeletePlanAction}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              >
+                Delete Plan
+              </button>
+            </div>
           </div>
         </div>
       )}

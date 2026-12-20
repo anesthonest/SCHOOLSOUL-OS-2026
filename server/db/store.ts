@@ -6,6 +6,7 @@ import {
   loadStateFromPostgres, 
   saveStateToPostgres 
 } from './postgresStore';
+import { CURRENT_SCHEMA_VERSION, runServerMigrations } from './migrations';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'schoolsoul_db.json');
@@ -119,6 +120,176 @@ export interface ServerDBData {
   resilienceEvents: any[];
   backupHistory: any[];
   cloudStorageMetadata: any[];
+  // V7.0 Complete School Operations & Academic Administration
+  schemaVersion?: string;
+  migrationHistory?: any[];
+  academicDepartments?: any[];
+  academicStreams?: any[];
+  subjectEnrolments?: any[];
+  aLevelCombinations?: any[];
+  combinationEnrolments?: any[];
+  combinationChangeLogs?: any[];
+  assessments?: any[];
+  examSchedules?: any[];
+  examSlots?: any[];
+  markSheets?: any[];
+  studentMarks?: any[];
+  markAuditLogs?: any[];
+  reportCards?: any[];
+  feeReceipts?: any[];
+  feeAdjustments?: any[];
+  attendanceCorrectionRequests?: any[];
+  staffResponsibilities?: any[];
+  staffResponsibilityHistory?: any[];
+  schoolRegulations?: any[];
+  regulationAcknowledgements?: any[];
+  regulationHistory?: any[];
+  reportTemplates?: any[];
+  // V9.0 Three-Sector Universal Education Collections
+  campuses?: any[];
+  faculties?: any[];
+  academicProgrammes?: any[];
+  courseCatalogue?: any[];
+  courseRegistrations?: any[];
+  studentAcademicPlans?: any[];
+  academicStandingRules?: any[];
+  researchSupervisions?: any[];
+  internshipPlacements?: any[];
+  tvetWorkshops?: any[];
+  institutionalRulesConfig?: any[];
+  unifiedDocuments?: any[];
+  // V13.0 Sector Expansion & Operations Collections
+  guardianPickups?: any[];
+  sickBayVisits?: any[];
+  nurseryCompetencies?: any[];
+  dormitories?: any[];
+  bedAllocations?: any[];
+  exeatPasses?: any[];
+  tvetWorkshopAssets?: any[];
+  tvetToolCheckouts?: any[];
+  v13SchemaVersion?: string;
+  v13MigrationHistory?: any[];
+  // V15.0 Institutional Intelligence, Enterprise Automation & Ecosystem Collections
+  v15Assets?: any[];
+  v15AssetEvents?: any[];
+  v15InventoryItems?: any[];
+  v15StockMovements?: any[];
+  v15Suppliers?: any[];
+  v15ProcurementRequests?: any[];
+  v15PurchaseOrders?: any[];
+  v15GoodsReceipts?: any[];
+  v15StaffAttendanceLogs?: any[];
+  v15StaffLeaveRequests?: any[];
+  v15StaffReviews?: any[];
+  v15Facilities?: any[];
+  v15MaintenanceRequests?: any[];
+  v15MaintenancePlans?: any[];
+  v15UtilityReadings?: any[];
+  v15ServiceTickets?: any[];
+  v15ServiceRoutingRules?: any[];
+  v15KnowledgeDocuments?: any[];
+  v15DocumentVersions?: any[];
+  v15Committees?: any[];
+  v15Meetings?: any[];
+  v15StrategicPlans?: any[];
+  v15GovernanceDecisions?: any[];
+  v15SafeguardingCases?: any[];
+  v15RiskRegister?: any[];
+  v15IncidentReports?: any[];
+  v15Partnerships?: any[];
+  v15EmployerPlacements?: any[];
+  v15SponsorCommitments?: any[];
+  v15Integrations?: any[];
+  v15ApiCredentials?: any[];
+  v15Webhooks?: any[];
+  v15ApiUsageLogs?: any[];
+  v15ImportJobs?: any[];
+  v15DisasterRecoveryTests?: any[];
+  v15SchemaVersion?: string;
+  v15MigrationHistory?: any[];
+  // V16.0 Learning Intelligence, Digital Academic Delivery, Assessment, Verified Credentials & Outcomes
+  v16CurriculumFrameworks?: any[];
+  v16CurriculumTopics?: any[];
+  v16WeeklyPlans?: any[];
+  v16LessonDeliveryLogs?: any[];
+  v16DigitalClassrooms?: any[];
+  v16ClassroomResources?: any[];
+  v16Assignments?: any[];
+  v16AssignmentSubmissions?: any[];
+  v16ClassDiscussions?: any[];
+  v16LearningProgress?: any[];
+  v16QuestionBank?: any[];
+  v16GeneratedPapers?: any[];
+  v16ExamSessions?: any[];
+  v16Rubrics?: any[];
+  v16ResultModerations?: any[];
+  v16OriginalityDeclarations?: any[];
+  v16IntegrityCases?: any[];
+  v16EarlyWarningRules?: any[];
+  v16EarlyWarningAlerts?: any[];
+  v16AiStudyPacks?: any[];
+  v16ProgressionEvaluations?: any[];
+  v16RemedialPlans?: any[];
+  v16AcademicProjects?: any[];
+  v16Credentials?: any[];
+  v16CredentialAuditLogs?: any[];
+  v16ClearanceRules?: any[];
+  v16GraduationClearances?: any[];
+  v16AlumniProfiles?: any[];
+  v16DestinationSurveys?: any[];
+  v16AlumniEvents?: any[];
+  v16SchemaVersion?: string;
+  v16MigrationHistory?: any[];
+  // V17.0 Three-Sector Intelligent Onboarding, Dedicated Environments & Sector Governance
+  v17Institutions?: any[];
+  v17OnboardingDrafts?: any[];
+  v17Registrations?: any[];
+  v17SectorChangeRequests?: any[];
+  v17AmbiguousSectorFlags?: any[];
+  v17SectorMigrationLogs?: any[];
+  v17SchemaVersion?: string;
+  v17MigrationHistory?: any[];
+  // V18.0 Global Education Network, Institutional Group Management & National Interoperability
+  v18NetworkProfiles?: any[];
+  v18PartnerProfiles?: any[];
+  v18PartnershipInvitations?: any[];
+  v18CollaborationSpaces?: any[];
+  v18CollaborationActivities?: any[];
+  v18NetworkMessages?: any[];
+  v18NetworkAuditLogs?: any[];
+  v18EducationGroups?: any[];
+  v18GroupMemberships?: any[];
+  v18GroupRoleAssignments?: any[];
+  v18OversightDisputes?: any[];
+  v18OversightAccessLogs?: any[];
+  v18OpportunityPrograms?: any[];
+  v18OpportunityApplications?: any[];
+  v18OpportunityDisbursements?: any[];
+  v18EconomicSkillSignals?: any[];
+  v18TransferPackages?: any[];
+  v18AuthorityProfiles?: any[];
+  v18AuthoritySubmissions?: any[];
+  v18InteropSchemas?: any[];
+  v18InteropImportJobs?: any[];
+  v18BenchmarkSnapshots?: any[];
+  v18SchemaVersion?: string;
+  v18MigrationHistory?: any[];
+  // V19.0 Continental & Global Education Operating Framework Collections
+  v19CountryPacks?: any[];
+  v19SchoolCountryConfigs?: any[];
+  v19LanguagePacks?: any[];
+  v19UserLanguagePreferences?: any[];
+  v19QualificationFrameworks?: any[];
+  v19QualificationMappings?: any[];
+  v19InternationalMobilityCases?: any[];
+  v19InstitutionVerifications?: any[];
+  v19ExchangeRates?: any[];
+  v19MultiCurrencyInvoices?: any[];
+  v19AuthorityAdapters?: any[];
+  v19AuthoritySubmissions?: any[];
+  v19GlobalAuditLogs?: any[];
+  v19SchemaVersion?: string;
+  v19MigrationHistory?: any[];
 }
 
 const initialData: ServerDBData = {
@@ -224,6 +395,176 @@ const initialData: ServerDBData = {
   systemHealthLogs: [],
   // Multi-Gateway Payment Settings
   schoolGatewaySettings: [],
+  // V7.0 Complete School Operations & Academic Administration
+  schemaVersion: CURRENT_SCHEMA_VERSION,
+  migrationHistory: [],
+  academicDepartments: [],
+  academicStreams: [],
+  subjectEnrolments: [],
+  aLevelCombinations: [],
+  combinationEnrolments: [],
+  combinationChangeLogs: [],
+  assessments: [],
+  examSchedules: [],
+  examSlots: [],
+  markSheets: [],
+  studentMarks: [],
+  markAuditLogs: [],
+  reportCards: [],
+  feeReceipts: [],
+  feeAdjustments: [],
+  attendanceCorrectionRequests: [],
+  staffResponsibilities: [],
+  staffResponsibilityHistory: [],
+  schoolRegulations: [],
+  regulationAcknowledgements: [],
+  regulationHistory: [],
+  reportTemplates: [],
+  // V9.0 Three-Sector Universal Education Collections
+  campuses: [],
+  faculties: [],
+  academicProgrammes: [],
+  courseCatalogue: [],
+  courseRegistrations: [],
+  studentAcademicPlans: [],
+  academicStandingRules: [],
+  researchSupervisions: [],
+  internshipPlacements: [],
+  tvetWorkshops: [],
+  institutionalRulesConfig: [],
+  unifiedDocuments: [],
+  // V13.0 Sector Expansion & Operations Collections
+  guardianPickups: [],
+  sickBayVisits: [],
+  nurseryCompetencies: [],
+  dormitories: [],
+  bedAllocations: [],
+  exeatPasses: [],
+  tvetWorkshopAssets: [],
+  tvetToolCheckouts: [],
+  v13SchemaVersion: undefined,
+  v13MigrationHistory: [],
+  // V15.0 Enterprise Collections
+  v15Assets: [],
+  v15AssetEvents: [],
+  v15InventoryItems: [],
+  v15StockMovements: [],
+  v15Suppliers: [],
+  v15ProcurementRequests: [],
+  v15PurchaseOrders: [],
+  v15GoodsReceipts: [],
+  v15StaffAttendanceLogs: [],
+  v15StaffLeaveRequests: [],
+  v15StaffReviews: [],
+  v15Facilities: [],
+  v15MaintenanceRequests: [],
+  v15MaintenancePlans: [],
+  v15UtilityReadings: [],
+  v15ServiceTickets: [],
+  v15ServiceRoutingRules: [],
+  v15KnowledgeDocuments: [],
+  v15DocumentVersions: [],
+  v15Committees: [],
+  v15Meetings: [],
+  v15StrategicPlans: [],
+  v15GovernanceDecisions: [],
+  v15SafeguardingCases: [],
+  v15RiskRegister: [],
+  v15IncidentReports: [],
+  v15Partnerships: [],
+  v15EmployerPlacements: [],
+  v15SponsorCommitments: [],
+  v15Integrations: [],
+  v15ApiCredentials: [],
+  v15Webhooks: [],
+  v15ApiUsageLogs: [],
+  v15ImportJobs: [],
+  v15DisasterRecoveryTests: [],
+  v15SchemaVersion: undefined,
+  v15MigrationHistory: [],
+  // V16.0 Collections
+  v16CurriculumFrameworks: [],
+  v16CurriculumTopics: [],
+  v16WeeklyPlans: [],
+  v16LessonDeliveryLogs: [],
+  v16DigitalClassrooms: [],
+  v16ClassroomResources: [],
+  v16Assignments: [],
+  v16AssignmentSubmissions: [],
+  v16ClassDiscussions: [],
+  v16LearningProgress: [],
+  v16QuestionBank: [],
+  v16GeneratedPapers: [],
+  v16ExamSessions: [],
+  v16Rubrics: [],
+  v16ResultModerations: [],
+  v16OriginalityDeclarations: [],
+  v16IntegrityCases: [],
+  v16EarlyWarningRules: [],
+  v16EarlyWarningAlerts: [],
+  v16AiStudyPacks: [],
+  v16ProgressionEvaluations: [],
+  v16RemedialPlans: [],
+  v16AcademicProjects: [],
+  v16Credentials: [],
+  v16CredentialAuditLogs: [],
+  v16ClearanceRules: [],
+  v16GraduationClearances: [],
+  v16AlumniProfiles: [],
+  v16DestinationSurveys: [],
+  v16AlumniEvents: [],
+  v16SchemaVersion: undefined,
+  v16MigrationHistory: [],
+  // V17.0 Collections
+  v17Institutions: [],
+  v17OnboardingDrafts: [],
+  v17Registrations: [],
+  v17SectorChangeRequests: [],
+  v17AmbiguousSectorFlags: [],
+  v17SectorMigrationLogs: [],
+  v17SchemaVersion: undefined,
+  v17MigrationHistory: [],
+  // V18.0 Collections
+  v18NetworkProfiles: [],
+  v18PartnerProfiles: [],
+  v18PartnershipInvitations: [],
+  v18CollaborationSpaces: [],
+  v18CollaborationActivities: [],
+  v18NetworkMessages: [],
+  v18NetworkAuditLogs: [],
+  v18EducationGroups: [],
+  v18GroupMemberships: [],
+  v18GroupRoleAssignments: [],
+  v18OversightDisputes: [],
+  v18OversightAccessLogs: [],
+  v18OpportunityPrograms: [],
+  v18OpportunityApplications: [],
+  v18OpportunityDisbursements: [],
+  v18EconomicSkillSignals: [],
+  v18TransferPackages: [],
+  v18AuthorityProfiles: [],
+  v18AuthoritySubmissions: [],
+  v18InteropSchemas: [],
+  v18InteropImportJobs: [],
+  v18BenchmarkSnapshots: [],
+  v18SchemaVersion: undefined,
+  v18MigrationHistory: [],
+  // V19.0 Collections
+  v19CountryPacks: [],
+  v19SchoolCountryConfigs: [],
+  v19LanguagePacks: [],
+  v19UserLanguagePreferences: [],
+  v19QualificationFrameworks: [],
+  v19QualificationMappings: [],
+  v19InternationalMobilityCases: [],
+  v19InstitutionVerifications: [],
+  v19ExchangeRates: [],
+  v19MultiCurrencyInvoices: [],
+  v19AuthorityAdapters: [],
+  v19AuthoritySubmissions: [],
+  v19GlobalAuditLogs: [],
+  v19SchemaVersion: undefined,
+  v19MigrationHistory: [],
 };
 
 // In-Memory Fast Cache for high-performance route resolution
@@ -242,6 +583,10 @@ export async function initServerDatabase(): Promise<void> {
           ...initialData,
           ...pgData,
         };
+        const { migrated } = runServerMigrations(inMemoryCache);
+        if (migrated) {
+          saveStateToPostgres('schoolsoul_main_state', inMemoryCache).catch(() => {});
+        }
         isPostgresSynced = true;
         console.log('✅ Synchronized state from Render PostgreSQL production database.');
         return;
@@ -399,7 +744,148 @@ export function readServerDB(): ServerDBData {
       resilienceEvents: parsed.resilienceEvents || [],
       backupHistory: parsed.backupHistory || [],
       cloudStorageMetadata: parsed.cloudStorageMetadata || [],
+      schemaVersion: parsed.schemaVersion,
+      migrationHistory: parsed.migrationHistory || [],
+      academicDepartments: parsed.academicDepartments || [],
+      academicStreams: parsed.academicStreams || [],
+      subjectEnrolments: parsed.subjectEnrolments || [],
+      aLevelCombinations: parsed.aLevelCombinations || [],
+      combinationEnrolments: parsed.combinationEnrolments || [],
+      combinationChangeLogs: parsed.combinationChangeLogs || [],
+      assessments: parsed.assessments || [],
+      examSchedules: parsed.examSchedules || [],
+      examSlots: parsed.examSlots || [],
+      markSheets: parsed.markSheets || [],
+      studentMarks: parsed.studentMarks || [],
+      markAuditLogs: parsed.markAuditLogs || [],
+      reportCards: parsed.reportCards || [],
+      feeReceipts: parsed.feeReceipts || [],
+      feeAdjustments: parsed.feeAdjustments || [],
+      attendanceCorrectionRequests: parsed.attendanceCorrectionRequests || [],
+      staffResponsibilities: parsed.staffResponsibilities || [],
+      staffResponsibilityHistory: parsed.staffResponsibilityHistory || [],
+      schoolRegulations: parsed.schoolRegulations || [],
+      regulationAcknowledgements: parsed.regulationAcknowledgements || [],
+      regulationHistory: parsed.regulationHistory || [],
+      reportTemplates: parsed.reportTemplates || [],
+      guardianPickups: parsed.guardianPickups || [],
+      sickBayVisits: parsed.sickBayVisits || [],
+      nurseryCompetencies: parsed.nurseryCompetencies || [],
+      dormitories: parsed.dormitories || [],
+      bedAllocations: parsed.bedAllocations || [],
+      exeatPasses: parsed.exeatPasses || [],
+      tvetWorkshopAssets: parsed.tvetWorkshopAssets || [],
+      tvetToolCheckouts: parsed.tvetToolCheckouts || [],
+      v13SchemaVersion: parsed.v13SchemaVersion,
+      v13MigrationHistory: parsed.v13MigrationHistory || [],
+      v15Assets: parsed.v15Assets || [],
+      v15AssetEvents: parsed.v15AssetEvents || [],
+      v15InventoryItems: parsed.v15InventoryItems || [],
+      v15StockMovements: parsed.v15StockMovements || [],
+      v15Suppliers: parsed.v15Suppliers || [],
+      v15ProcurementRequests: parsed.v15ProcurementRequests || [],
+      v15PurchaseOrders: parsed.v15PurchaseOrders || [],
+      v15GoodsReceipts: parsed.v15GoodsReceipts || [],
+      v15StaffAttendanceLogs: parsed.v15StaffAttendanceLogs || [],
+      v15StaffLeaveRequests: parsed.v15StaffLeaveRequests || [],
+      v15StaffReviews: parsed.v15StaffReviews || [],
+      v15Facilities: parsed.v15Facilities || [],
+      v15MaintenanceRequests: parsed.v15MaintenanceRequests || [],
+      v15MaintenancePlans: parsed.v15MaintenancePlans || [],
+      v15UtilityReadings: parsed.v15UtilityReadings || [],
+      v15ServiceTickets: parsed.v15ServiceTickets || [],
+      v15ServiceRoutingRules: parsed.v15ServiceRoutingRules || [],
+      v15KnowledgeDocuments: parsed.v15KnowledgeDocuments || [],
+      v15DocumentVersions: parsed.v15DocumentVersions || [],
+      v15Committees: parsed.v15Committees || [],
+      v15Meetings: parsed.v15Meetings || [],
+      v15StrategicPlans: parsed.v15StrategicPlans || [],
+      v15GovernanceDecisions: parsed.v15GovernanceDecisions || [],
+      v15SafeguardingCases: parsed.v15SafeguardingCases || [],
+      v15RiskRegister: parsed.v15RiskRegister || [],
+      v15IncidentReports: parsed.v15IncidentReports || [],
+      v15Partnerships: parsed.v15Partnerships || [],
+      v15EmployerPlacements: parsed.v15EmployerPlacements || [],
+      v15SponsorCommitments: parsed.v15SponsorCommitments || [],
+      v15Integrations: parsed.v15Integrations || [],
+      v15ApiCredentials: parsed.v15ApiCredentials || [],
+      v15Webhooks: parsed.v15Webhooks || [],
+      v15ApiUsageLogs: parsed.v15ApiUsageLogs || [],
+      v15ImportJobs: parsed.v15ImportJobs || [],
+      v15DisasterRecoveryTests: parsed.v15DisasterRecoveryTests || [],
+      v15SchemaVersion: parsed.v15SchemaVersion,
+      v15MigrationHistory: parsed.v15MigrationHistory || [],
+      v16CurriculumFrameworks: parsed.v16CurriculumFrameworks || [],
+      v16CurriculumTopics: parsed.v16CurriculumTopics || [],
+      v16WeeklyPlans: parsed.v16WeeklyPlans || [],
+      v16LessonDeliveryLogs: parsed.v16LessonDeliveryLogs || [],
+      v16DigitalClassrooms: parsed.v16DigitalClassrooms || [],
+      v16ClassroomResources: parsed.v16ClassroomResources || [],
+      v16Assignments: parsed.v16Assignments || [],
+      v16AssignmentSubmissions: parsed.v16AssignmentSubmissions || [],
+      v16ClassDiscussions: parsed.v16ClassDiscussions || [],
+      v16LearningProgress: parsed.v16LearningProgress || [],
+      v16QuestionBank: parsed.v16QuestionBank || [],
+      v16GeneratedPapers: parsed.v16GeneratedPapers || [],
+      v16ExamSessions: parsed.v16ExamSessions || [],
+      v16Rubrics: parsed.v16Rubrics || [],
+      v16ResultModerations: parsed.v16ResultModerations || [],
+      v16OriginalityDeclarations: parsed.v16OriginalityDeclarations || [],
+      v16IntegrityCases: parsed.v16IntegrityCases || [],
+      v16EarlyWarningRules: parsed.v16EarlyWarningRules || [],
+      v16EarlyWarningAlerts: parsed.v16EarlyWarningAlerts || [],
+      v16AiStudyPacks: parsed.v16AiStudyPacks || [],
+      v16ProgressionEvaluations: parsed.v16ProgressionEvaluations || [],
+      v16RemedialPlans: parsed.v16RemedialPlans || [],
+      v16AcademicProjects: parsed.v16AcademicProjects || [],
+      v16Credentials: parsed.v16Credentials || [],
+      v16CredentialAuditLogs: parsed.v16CredentialAuditLogs || [],
+      v16ClearanceRules: parsed.v16ClearanceRules || [],
+      v16GraduationClearances: parsed.v16GraduationClearances || [],
+      v16AlumniProfiles: parsed.v16AlumniProfiles || [],
+      v16DestinationSurveys: parsed.v16DestinationSurveys || [],
+      v16AlumniEvents: parsed.v16AlumniEvents || [],
+      v16SchemaVersion: parsed.v16SchemaVersion,
+      v16MigrationHistory: parsed.v16MigrationHistory || [],
+      v17Institutions: parsed.v17Institutions || [],
+      v17OnboardingDrafts: parsed.v17OnboardingDrafts || [],
+      v17Registrations: parsed.v17Registrations || [],
+      v17SectorChangeRequests: parsed.v17SectorChangeRequests || [],
+      v17AmbiguousSectorFlags: parsed.v17AmbiguousSectorFlags || [],
+      v17SectorMigrationLogs: parsed.v17SectorMigrationLogs || [],
+      v17SchemaVersion: parsed.v17SchemaVersion,
+      v17MigrationHistory: parsed.v17MigrationHistory || [],
+      v18NetworkProfiles: parsed.v18NetworkProfiles || [],
+      v18PartnerProfiles: parsed.v18PartnerProfiles || [],
+      v18PartnershipInvitations: parsed.v18PartnershipInvitations || [],
+      v18CollaborationSpaces: parsed.v18CollaborationSpaces || [],
+      v18CollaborationActivities: parsed.v18CollaborationActivities || [],
+      v18NetworkMessages: parsed.v18NetworkMessages || [],
+      v18NetworkAuditLogs: parsed.v18NetworkAuditLogs || [],
+      v18EducationGroups: parsed.v18EducationGroups || [],
+      v18GroupMemberships: parsed.v18GroupMemberships || [],
+      v18GroupRoleAssignments: parsed.v18GroupRoleAssignments || [],
+      v18OversightDisputes: parsed.v18OversightDisputes || [],
+      v18OversightAccessLogs: parsed.v18OversightAccessLogs || [],
+      v18OpportunityPrograms: parsed.v18OpportunityPrograms || [],
+      v18OpportunityApplications: parsed.v18OpportunityApplications || [],
+      v18OpportunityDisbursements: parsed.v18OpportunityDisbursements || [],
+      v18EconomicSkillSignals: parsed.v18EconomicSkillSignals || [],
+      v18TransferPackages: parsed.v18TransferPackages || [],
+      v18AuthorityProfiles: parsed.v18AuthorityProfiles || [],
+      v18AuthoritySubmissions: parsed.v18AuthoritySubmissions || [],
+      v18InteropSchemas: parsed.v18InteropSchemas || [],
+      v18InteropImportJobs: parsed.v18InteropImportJobs || [],
+      v18BenchmarkSnapshots: parsed.v18BenchmarkSnapshots || [],
+      v18SchemaVersion: parsed.v18SchemaVersion,
+      v18MigrationHistory: parsed.v18MigrationHistory || [],
     };
+    const { migrated } = runServerMigrations(inMemoryCache);
+    if (migrated) {
+      try {
+        writeAtomicFile(DB_FILE, inMemoryCache);
+      } catch {}
+    }
     try {
       lastDbMtime = fs.statSync(DB_FILE).mtimeMs;
     } catch {}

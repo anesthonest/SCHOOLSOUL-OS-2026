@@ -163,6 +163,15 @@ export interface ActiveInvitationResponse {
 
 export async function fetchActiveSchoolInvitation(): Promise<ActiveInvitationResponse> {
   const headers = getAuthHeaders();
+  if (!headers['Authorization']) {
+    return {
+      success: false,
+      invitation: null,
+      qrDataUrl: '',
+      inviteUrl: '',
+      pendingCount: 0,
+    };
+  }
   const res = await fetch(`${API_BASE}/qr/active-invitation`, { headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Failed to fetch active invitation' }));

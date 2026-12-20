@@ -191,7 +191,7 @@ export const OnboardingGuideModal: React.FC<OnboardingGuideModalProps> = ({
       case 'Administrator':
       case 'Deputy Headteacher':
         return {
-          subtitle: 'Institutional Leadership & Governance Checklist',
+          subtitle: 'School Leadership Checklist',
           icon: <School className="w-5 h-5 text-blue-600 dark:text-blue-400" />,
           items: [
             {

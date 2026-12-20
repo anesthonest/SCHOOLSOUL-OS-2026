@@ -30,18 +30,13 @@ export const UniversalBreadcrumbHeader: React.FC = () => {
 
   // Don't render full bar if on dashboard and no sub-history, but still keep container clean
   if (currentView === 'dashboard') {
+    if (!hasUnsavedChanges) return null;
     return (
-      <div className="mb-4 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <div className="flex items-center gap-2 font-medium">
-          <Home className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Dashboard Main Operations</span>
+      <div className="mb-4 flex items-center justify-end text-xs">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold border border-amber-500/20">
+          <AlertCircle className="w-3.5 h-3.5" />
+          <span>Unsaved Changes</span>
         </div>
-        {hasUnsavedChanges && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold border border-amber-500/20 animate-pulse">
-            <AlertCircle className="w-3.5 h-3.5" />
-            <span>Unsaved Changes</span>
-          </div>
-        )}
       </div>
     );
   }
@@ -52,7 +47,7 @@ export const UniversalBreadcrumbHeader: React.FC = () => {
     <nav
       aria-label="Breadcrumb & Back Navigation"
       id="universal-breadcrumb-nav"
-      className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 sm:p-3 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm"
+      className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3 py-2 bg-white dark:bg-[#0b1429] rounded-xl border border-slate-200/80 dark:border-slate-800/90"
     >
       {/* Left Area: Back Button & Breadcrumb Trail */}
       <div className="flex items-center gap-2 sm:gap-3 flex-wrap min-w-0">

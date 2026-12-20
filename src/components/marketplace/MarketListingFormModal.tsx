@@ -352,29 +352,29 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 md:p-8 w-full max-w-3xl shadow-2xl space-y-6 my-8">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 md:p-8 w-full max-w-3xl space-y-6 my-8">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
           <div>
-            <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+            <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
               {isEditing ? 'Edit Existing Listing' : 'New School Market Listing'}
             </span>
-            <h2 className="text-xl font-black text-white">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
               {isEditing ? `Edit: ${initialItem?.title}` : 'Publish Student Product or Enterprise Item'}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {errorMessage && (
-          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>{errorMessage}</span>
           </div>
@@ -384,23 +384,23 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
           {/* Main Info */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-slate-300">Product Title *</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Product Title *</label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Organic Pure Honey (500g Glass Jar)"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Category *</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Category *</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -412,7 +412,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">Price *</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Price *</label>
                 <input
                   type="number"
                   min="100"
@@ -420,15 +420,15 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                   required
                   value={price}
                   onChange={(e) => setPrice(Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:border-amber-500"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">Currency</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Currency</label>
                 <select
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 cursor-pointer"
                 >
                   <option value="UGX">UGX (Uganda)</option>
                   <option value="KES">KES (Kenya)</option>
@@ -440,47 +440,47 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Available Stock Quantity *</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Available Stock Quantity *</label>
               <input
                 type="number"
                 min="0"
                 required
                 value={inventoryCount}
                 onChange={(e) => setInventoryCount(Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white font-mono tabular-nums focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300">Creator / Club Name</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Creator / Club Name</label>
               <input
                 type="text"
                 value={studentCreator}
                 onChange={(e) => setStudentCreator(e.target.value)}
                 placeholder="e.g. Senior 3 Agri Club"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-slate-300">Class / Stream or Club Grade</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Class / Stream or Club Grade</label>
               <input
                 type="text"
                 value={grade}
                 onChange={(e) => setGrade(e.target.value)}
                 placeholder="e.g. Senior 3 Science & Agriculture"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div className="space-y-1.5 md:col-span-2">
-              <label className="text-xs font-bold text-slate-300">Product Description</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Product Description</label>
               <textarea
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Describe how the product was created, materials, benefits, and school pickup instructions..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
+                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500"
               />
             </div>
           </div>
@@ -488,14 +488,14 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
           {/* ---------------------------------------------------- */}
           {/* Product Images Section */}
           {/* ---------------------------------------------------- */}
-          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <ImageIcon className="w-4 h-4 text-amber-400" />
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   Product Images ({images.length} / 8)
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Supported formats: JPG, PNG, WebP, GIF (Max 5MB each). Primary image is displayed on catalog cards.
                 </p>
               </div>
@@ -513,7 +513,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                   type="button"
                   onClick={() => imageInputRef.current?.click()}
                   disabled={isUploadingImage || images.length >= 8}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {isUploadingImage ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -540,11 +540,11 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                 {images.map((img, idx) => (
                   <div
                     key={img.id}
-                    className={`relative rounded-xl overflow-hidden bg-slate-900 border p-1.5 flex flex-col justify-between group ${
-                      img.isPrimary ? 'border-amber-400 ring-2 ring-amber-400/20' : 'border-slate-800'
+                    className={`relative rounded-xl overflow-hidden bg-white dark:bg-[#0b1429] border p-1.5 flex flex-col justify-between group ${
+                      img.isPrimary ? 'border-amber-500 ring-2 ring-amber-400/20' : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <div className="w-full aspect-square rounded-lg overflow-hidden bg-slate-950 relative">
+                    <div className="w-full aspect-square rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-950 relative">
                       <img
                         src={img.thumbnailUrl || img.url}
                         alt="Product preview"
@@ -552,20 +552,20 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                         className="w-full h-full object-cover"
                       />
                       {img.isPrimary && (
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-slate-950 flex items-center gap-1 shadow">
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-slate-950 flex items-center gap-1">
                           <Star className="w-2.5 h-2.5 fill-current" /> Primary
                         </span>
                       )}
                     </div>
 
                     {/* Action Controls */}
-                    <div className="flex items-center justify-between pt-2 px-1 text-slate-400 text-xs">
+                    <div className="flex items-center justify-between pt-2 px-1 text-slate-500 dark:text-slate-400 text-xs">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMoveImage(idx, 'up')}
-                          className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                           title="Move earlier"
                         >
                           <ArrowUp className="w-3 h-3" />
@@ -574,7 +574,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                           type="button"
                           disabled={idx === images.length - 1}
                           onClick={() => handleMoveImage(idx, 'down')}
-                          className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                           title="Move later"
                         >
                           <ArrowDown className="w-3 h-3" />
@@ -586,7 +586,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSetPrimaryImage(img.id)}
-                            className="p-1 rounded hover:bg-amber-500/20 text-slate-400 hover:text-amber-400 cursor-pointer"
+                            className="p-1 rounded hover:bg-amber-500/20 text-slate-400 hover:text-amber-500 cursor-pointer"
                             title="Set as primary"
                           >
                             <Star className="w-3.5 h-3.5" />
@@ -595,7 +595,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                         <button
                           type="button"
                           onClick={() => triggerReplaceImage(img.id)}
-                          className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                           title="Replace this image"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
@@ -603,7 +603,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteMediaId(img.id)}
-                          className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 cursor-pointer"
+                          className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-500 cursor-pointer"
                           title="Delete image"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -613,8 +613,8 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
 
                     {/* Delete Confirmation Overlay for this Image */}
                     {confirmDeleteMediaId === img.id && (
-                      <div className="absolute inset-0 bg-black/90 p-2 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 z-10">
-                        <span className="text-[10px] text-slate-300 font-medium">Remove image?</span>
+                      <div className="absolute inset-0 bg-slate-950/90 p-2 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 z-10">
+                        <span className="text-[10px] text-slate-200 font-medium">Remove image?</span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -626,7 +626,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteMediaId(null)}
-                            className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px] cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -639,7 +639,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
             ) : (
               <div
                 onClick={() => imageInputRef.current?.click()}
-                className="w-full py-8 border-2 border-dashed border-slate-800 hover:border-amber-500/50 rounded-xl flex flex-col items-center justify-center text-slate-500 hover:text-slate-300 cursor-pointer transition gap-2"
+                className="w-full py-8 border-2 border-dashed border-slate-200 dark:border-slate-800 hover:border-amber-500/50 rounded-xl flex flex-col items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer transition gap-2"
               >
                 <Upload className="w-6 h-6" />
                 <span className="text-xs font-semibold">Click to select photos or drag and drop</span>
@@ -650,14 +650,14 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
           {/* ---------------------------------------------------- */}
           {/* Product Promotional Video Section */}
           {/* ---------------------------------------------------- */}
-          <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3">
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <VideoIcon className="w-4 h-4 text-amber-400" />
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <VideoIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   Promotional Video Demonstration (Optional)
                 </h3>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Supported formats: MP4, WebM (Max 30MB, max 90s duration).
                 </p>
               </div>
@@ -675,7 +675,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                     type="button"
                     onClick={() => videoInputRef.current?.click()}
                     disabled={isUploadingVideo}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {isUploadingVideo ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -689,18 +689,18 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
             </div>
 
             {video ? (
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="p-3 rounded-xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-16 h-12 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center flex-shrink-0">
+                  <div className="w-16 h-12 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 overflow-hidden flex items-center justify-center flex-shrink-0">
                     {video.posterUrl ? (
                       <img src={video.posterUrl} alt="Poster" className="w-full h-full object-cover" />
                     ) : (
-                      <FileVideo className="w-6 h-6 text-amber-400" />
+                      <FileVideo className="w-6 h-6 text-amber-500 dark:text-amber-400" />
                     )}
                   </div>
                   <div className="text-xs space-y-0.5">
-                    <div className="font-bold text-white truncate max-w-xs">{video.title || video.fileName}</div>
-                    <div className="text-[11px] text-slate-400 font-mono">
+                    <div className="font-bold text-slate-900 dark:text-white truncate max-w-xs">{video.title || video.fileName}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                       {video.durationSeconds ? `${video.durationSeconds}s` : ''} •{' '}
                       {video.fileSizeBytes ? `${(video.fileSizeBytes / 1024 / 1024).toFixed(1)} MB` : 'Video Ready'}
                     </div>
@@ -711,21 +711,21 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                   <button
                     type="button"
                     onClick={() => videoInputRef.current?.click()}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Replace
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteMediaId('video-delete')}
-                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Remove
                   </button>
                 </div>
 
                 {confirmDeleteMediaId === 'video-delete' && (
-                  <div className="w-full p-2.5 rounded-xl bg-black/90 border border-rose-500/30 flex items-center justify-between text-xs text-rose-300">
+                  <div className="w-full p-2.5 rounded-xl bg-rose-50 dark:bg-black/90 border border-rose-200 dark:border-rose-500/30 flex items-center justify-between text-xs text-rose-700 dark:text-rose-300">
                     <span>Permanently remove this promotional video?</span>
                     <div className="flex items-center gap-2">
                       <button
@@ -738,7 +738,7 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteMediaId(null)}
-                        className="px-2 py-1 rounded bg-slate-800 text-slate-300 cursor-pointer"
+                        className="px-2 py-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -750,13 +750,13 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
           </div>
 
           {/* Publishing Controls & Actions */}
-          <div className="flex items-center justify-between pt-4 border-t border-slate-800">
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={isPublished}
                 onChange={(e) => setIsPublished(e.target.checked)}
-                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 bg-slate-950 border-slate-800 cursor-pointer"
+                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 bg-slate-50 dark:bg-slate-950 border-slate-300 dark:border-slate-800 cursor-pointer"
               />
               <span>Publish immediately to School Market catalog (Visible to school buyers)</span>
             </label>
@@ -766,14 +766,14 @@ export const MarketListingFormModal: React.FC<MarketListingFormModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || isUploadingImage || isUploadingVideo}
-                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-2 shadow-lg cursor-pointer disabled:opacity-50"
+                className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>

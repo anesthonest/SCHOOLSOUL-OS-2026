@@ -41,6 +41,16 @@ import { SearchableCountrySelector } from '../components/common/SearchableCountr
 import { GlobalCountryInfo, GlobalCountriesService, GLOBAL_COUNTRIES_LIST } from '../framework/globalCountries';
 import { CountryFrameworkRegistry } from '../framework/countryRegistry';
 import { SupportedCountryCode, CountryEducationFramework } from '../framework/types';
+import {
+  EDUCATION_SECTOR_PRESETS,
+  getDefaultClassesForSector,
+} from '../services/sectorConfig';
+import type {
+  EducationSector,
+  InstitutionSubType,
+  AcademicPeriodSystem,
+  GradingModelType,
+} from '../types';
 
 export interface SchoolSetupWizardProps {
   onBackToLanding?: () => void;
@@ -57,8 +67,12 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
   const [error, setError] = useState('');
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
-  // STEP 1 — School Information
+  // STEP 1 — School Information & Education Sector
   const [selectedCountryCode, setSelectedCountryCode] = useState<string>('UG');
+  const [educationSector, setEducationSector] = useState<EducationSector>('SECONDARY');
+  const [institutionSubType, setInstitutionSubType] = useState<InstitutionSubType>('O_AND_A_LEVEL');
+  const [academicPeriodSystem, setAcademicPeriodSystem] = useState<AcademicPeriodSystem>('TERMS');
+  const [gradingModel, setGradingModel] = useState<GradingModelType>('UGANDA_UNEB_AND_CBC');
   const [schoolData, setSchoolData] = useState({
     schoolName: '',
     schoolMotto: '',
@@ -221,6 +235,65 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
     setSelectedPaymentMethods(country.supportedPaymentMethods);
   };
 
+  const handleSectorSelect = (nextSector: EducationSector) => {
+    const preset = EDUCATION_SECTOR_PRESETS[nextSector];
+    setEducationSector(nextSector);
+    setInstitutionSubType(preset.defaultSubType);
+    setAcademicPeriodSystem(preset.defaultPeriodSystem);
+    setGradingModel(preset.defaultGradingModel);
+    const defaultType =
+      nextSector === 'PRIMARY'
+        ? 'Primary'
+        : nextSector === 'HIGHER_EDUCATION'
+        ? 'University'
+        : 'Secondary';
+    setSchoolData((prev) => ({
+      ...prev,
+      schoolType: defaultType as any,
+    }));
+    setEducationConfig((prev) => ({
+      ...prev,
+      educationLevel: preset.label,
+      academicCalendar:
+        preset.defaultPeriodSystem === 'SEMESTERS'
+          ? 'Semesters (2 Semesters per Academic Year)'
+          : 'Terms (3 Terms per Year)',
+      classesGrades: getDefaultClassesForSector(nextSector, preset.defaultSubType),
+      gradingSystemName:
+        nextSector === 'PRIMARY'
+          ? 'Primary Competency & Leaving Grade Scale'
+          : nextSector === 'HIGHER_EDUCATION'
+          ? 'Higher Education Credit & GPA 5.0 Scale'
+          : 'Secondary UNEB / Competency Scale',
+    }));
+  };
+
+  const handleSubTypeSelect = (subType: InstitutionSubType) => {
+    setInstitutionSubType(subType);
+    const nextType =
+      subType === 'TECHNICAL_VOCATIONAL'
+        ? 'TVET'
+        : subType === 'COLLEGE'
+        ? 'College'
+        : subType === 'UNIVERSITY'
+        ? 'University'
+        : educationSector === 'PRIMARY'
+        ? 'Primary'
+        : 'Secondary';
+    const nextGrading: GradingModelType =
+      subType === 'TECHNICAL_VOCATIONAL'
+        ? 'TVET_COMPETENCY_BASED'
+        : subType === 'PROFESSIONAL_TRAINING'
+        ? 'PASS_FAIL'
+        : EDUCATION_SECTOR_PRESETS[educationSector].defaultGradingModel;
+    setGradingModel(nextGrading);
+    setSchoolData((prev) => ({ ...prev, schoolType: nextType as any }));
+    setEducationConfig((prev) => ({
+      ...prev,
+      classesGrades: getDefaultClassesForSector(educationSector, subType),
+    }));
+  };
+
   // Duplicate school validation check
   useEffect(() => {
     if (schoolData.schoolName.trim().length >= 4) {
@@ -339,6 +412,12 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
         schoolMotto: schoolData.schoolMotto || 'Excellence and Integrity',
         schoolType: schoolData.schoolType,
         schoolLevel: schoolData.schoolLevel,
+        educationSector,
+        institutionSubType,
+        supportedSectors: [educationSector],
+        academicPeriodSystem,
+        gradingModel,
+        higherEdRolesEnabled: educationSector === 'HIGHER_EDUCATION',
         country: activeCountryInfo.name,
         countryCode: activeCountryInfo.code,
         countryId: activeCountryInfo.code,
@@ -353,7 +432,7 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
         website: schoolData.website,
         schoolLogo: schoolData.schoolLogo,
         academicYear: educationConfig.academicYear,
-        academicTerm: 'Term I',
+        academicTerm: academicPeriodSystem === 'SEMESTERS' ? 'Semester 1' : 'Term I',
         currency: localizationConfig.currency,
         dateFormat: localizationConfig.dateFormat,
         timeZone: localizationConfig.timezone,
@@ -617,32 +696,58 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Victoria Horizon International Academy"
+                    placeholder="e.g. St. Jude International Academy"
                     value={schoolData.schoolName}
                     onChange={(e) => setSchoolData({ ...schoolData, schoolName: e.target.value })}
                     className="w-full px-4 py-2.5 text-sm bg-slate-900 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-hidden focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
 
-                {/* School Type */}
+                {/* Three-Sector Selector Cards */}
+                <div className="sm:col-span-2 space-y-2">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    Education Sector *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(['PRIMARY', 'SECONDARY', 'HIGHER_EDUCATION'] as EducationSector[]).map((sec) => {
+                      const preset = EDUCATION_SECTOR_PRESETS[sec];
+                      const selected = educationSector === sec;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          id={`wizard-sector-${sec.toLowerCase()}-btn`}
+                          onClick={() => handleSectorSelect(sec)}
+                          className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                            selected
+                              ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm shadow-blue-500/20'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{preset.label}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{preset.shortLabel}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Institution Sub-Type */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    School Type *
+                    School Type / Category *
                   </label>
                   <select
-                    value={schoolData.schoolType}
-                    onChange={(e) => setSchoolData({ ...schoolData, schoolType: e.target.value as any })}
+                    id="wizard-subtype-select"
+                    value={institutionSubType}
+                    onChange={(e) => handleSubTypeSelect(e.target.value as InstitutionSubType)}
                     className="w-full px-4 py-2.5 text-sm bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                   >
-                    <option value="Primary">Primary School</option>
-                    <option value="Secondary">Secondary School</option>
-                    <option value="Comprehensive">Comprehensive / Combined (Primary & Secondary)</option>
-                    <option value="International">International / Cambridge / IB</option>
-                    <option value="Vocational">Vocational / TVET</option>
-                    <option value="Technical">Technical Institute</option>
-                    <option value="College">College</option>
-                    <option value="University">University / Higher Ed</option>
-                    <option value="Specialized">Specialized / Special Needs Education</option>
+                    {EDUCATION_SECTOR_PRESETS[educationSector].subTypes.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1054,9 +1159,54 @@ export const SchoolSetupWizard: React.FC<SchoolSetupWizardProps> = ({
                   />
                 </div>
 
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Academic Period System *
+                    </label>
+                    <select
+                      value={academicPeriodSystem}
+                      onChange={(e) => {
+                        const sys = e.target.value as AcademicPeriodSystem;
+                        setAcademicPeriodSystem(sys);
+                        setEducationConfig((prev) => ({
+                          ...prev,
+                          academicCalendar:
+                            sys === 'SEMESTERS' ? 'Semesters (2 Semesters per Academic Year)' : 'Terms (3 Terms per Year)',
+                        }));
+                      }}
+                      className="w-full px-4 py-2.5 text-sm bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="TERMS">Terms (Primary / Secondary Term I–III)</option>
+                      <option value="SEMESTERS">Semesters (Higher Education / TVET)</option>
+                      <option value="TRIMESTERS">Trimesters (3 Periods)</option>
+                      <option value="MODULAR">Modular Cohorts (Short Courses / TVET)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">
+                      Sector Grading Model *
+                    </label>
+                    <select
+                      value={gradingModel}
+                      onChange={(e) => setGradingModel(e.target.value as GradingModelType)}
+                      className="w-full px-4 py-2.5 text-sm bg-slate-900 border border-slate-700 rounded-xl text-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="PRIMARY_COMPETENCY_AND_PLE">Primary Competency & PLE Scale</option>
+                      <option value="UGANDA_UNEB_AND_CBC">Secondary UNEB & NCDC Competency</option>
+                      <option value="HIGHER_ED_GPA_5_0">Higher Ed 5.0 GPA Scale</option>
+                      <option value="HIGHER_ED_GPA_4_0">Higher Ed 4.0 GPA Scale</option>
+                      <option value="ECTS_GRADING">ECTS European Credit & Grading Scale</option>
+                      <option value="TVET_COMPETENCY_BASED">TVET Competency-Based Assessment</option>
+                      <option value="PASS_FAIL">Pass / Fail Professional Scale</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Grading Scale & Assessment Model *
+                    National Assessment & Weighting Preset
                   </label>
                   <select
                     value={educationConfig.gradingSystemId}

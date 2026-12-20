@@ -28,7 +28,7 @@ export const DigitalCertificateModal: React.FC<DigitalCertificateModalProps> = (
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
           <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-semibold text-sm">
             <ShieldCheck className="w-5 h-5" />
-            <span>Cryptographically Verified SchoolSoul Certificate</span>
+            <span>Verified Official SchoolSoul Certificate</span>
           </div>
           <div className="flex items-center gap-2">
             <button

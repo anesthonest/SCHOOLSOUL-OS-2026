@@ -1,5 +1,5 @@
 import { db } from '../db/indexedDB';
-import { isServerOnline, queueOfflineAction } from './api';
+import { isServerOnline, queueOfflineAction, API_BASE, getAuthHeaders } from './api';
 import type {
   FeeStructure,
   FeeCategoryItem,
@@ -1078,4 +1078,171 @@ export async function generateOverdueReminders(channel: 'SMS' | 'WhatsApp' | 'Em
   });
 
   return generatedCount;
+}
+
+// =========================================================================
+// V7.0 SERVER-BACKED SCHOOL FINANCE & RECEIPT ENGINE (LEDGER-ISOLATED)
+// =========================================================================
+
+export async function fetchV7FinanceDashboard(filters?: { academicYear?: string; term?: string; classGrade?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.academicYear && filters.academicYear !== 'ALL') p.set('academicYear', filters.academicYear);
+  if (filters?.term && filters.term !== 'ALL') p.set('term', filters.term);
+  if (filters?.classGrade && filters.classGrade !== 'ALL') p.set('classGrade', filters.classGrade);
+  const res = await fetch(`${API_BASE}/finance/dashboard?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load finance dashboard');
+  return data;
+}
+
+export async function fetchV7FeeAccounts(filters?: { classGrade?: string; status?: string; search?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.classGrade) p.set('classGrade', filters.classGrade);
+  if (filters?.status) p.set('status', filters.status);
+  if (filters?.search) p.set('search', filters.search);
+  const res = await fetch(`${API_BASE}/finance/accounts?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch student fee accounts');
+  return data.accounts || [];
+}
+
+export async function fetchV7StudentStatement(studentId: string) {
+  const res = await fetch(`${API_BASE}/finance/accounts/${studentId}/statement`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load student statement');
+  return data;
+}
+
+export async function assignFeeStructureToStudent(studentId: string, payload: { feeStructureId?: string; totalBilledUGX?: number; academicYear?: string; term?: string; reason?: string }) {
+  const res = await fetch(`${API_BASE}/finance/accounts/${studentId}/assign-fee`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to assign fee');
+  return data.account;
+}
+
+export async function recordV7SchoolFeePayment(payload: {
+  studentId: string;
+  amountPaidUGX: number;
+  paymentMethod: string;
+  transactionReference?: string;
+  idempotencyKey?: string;
+  academicYear?: string;
+  term?: string;
+  notes?: string;
+  isOfflineCaptured?: boolean;
+}) {
+  const res = await fetch(`${API_BASE}/finance/payments`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to record payment');
+  if (data.receipt) await db.feeReceipts.put(data.receipt).catch(() => {});
+  return data;
+}
+
+export async function fetchV7Payments(filters?: { studentId?: string; status?: string; paymentMethod?: string }) {
+  const p = new URLSearchParams();
+  if (filters?.studentId) p.set('studentId', filters.studentId);
+  if (filters?.status) p.set('status', filters.status);
+  if (filters?.paymentMethod) p.set('paymentMethod', filters.paymentMethod);
+  const res = await fetch(`${API_BASE}/finance/payments?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch payments');
+  return data.payments || [];
+}
+
+export async function verifyAndSettleV7Payment(paymentId: string, providerReference?: string) {
+  const res = await fetch(`${API_BASE}/finance/payments/${paymentId}/verify-settle`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ providerReference, bankVerificationReference: providerReference }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to verify payment');
+  if (data.receipt) await db.feeReceipts.put(data.receipt).catch(() => {});
+  return data;
+}
+
+export async function requestPaymentReversal(paymentId: string, reason: string) {
+  const res = await fetch(`${API_BASE}/finance/payments/${paymentId}/request-reversal`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ reason }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to request reversal');
+  return data.adjustment;
+}
+
+export async function fetchFeeAdjustments(status?: string) {
+  const p = new URLSearchParams();
+  if (status) p.set('status', status);
+  const res = await fetch(`${API_BASE}/finance/adjustments?${p.toString()}`, { headers: getAuthHeaders() });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load fee adjustments');
+  return data.adjustments || [];
+}
+
+export async function reviewFeeAdjustment(adjustmentId: string, decision: 'APPROVE' | 'REJECT', notes?: string) {
+  const res = await fetch(`${API_BASE}/finance/adjustments/${adjustmentId}/review`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ decision, notes }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to review fee adjustment');
+  return data.adjustment;
+}
+
+export async function fetchFeeReceipts(filters?: { search?: string; status?: string; academicYear?: string; term?: string }) {
+  try {
+    const p = new URLSearchParams();
+    if (filters?.search) p.set('search', filters.search);
+    if (filters?.status && filters.status !== 'ALL') p.set('status', filters.status);
+    if (filters?.academicYear) p.set('academicYear', filters.academicYear);
+    if (filters?.term) p.set('term', filters.term);
+    const res = await fetch(`${API_BASE}/finance/receipts?${p.toString()}`, { headers: getAuthHeaders() });
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.receipts)) {
+      await db.feeReceipts.bulkPut(data.receipts).catch(() => {});
+      return data.receipts;
+    }
+  } catch {}
+  return db.feeReceipts.toArray();
+}
+
+export async function verifyFeeReceiptAuthenticity(codeOrNumber: string) {
+  const res = await fetch(`${API_BASE}/finance/receipts/verify/${encodeURIComponent(codeOrNumber)}`, {
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok && res.status !== 404) throw new Error(data.error || 'Verification failed');
+  return data;
+}
+
+export async function reprintFeeReceipt(receiptId: string) {
+  const res = await fetch(`${API_BASE}/finance/receipts/${receiptId}/reprint`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to track reprint');
+  return data.receipt;
+}
+
+export async function cancelFeeReceipt(receiptId: string, reason: string) {
+  const res = await fetch(`${API_BASE}/finance/receipts/${receiptId}/cancel`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ reason }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to cancel receipt');
+  return data.receipt;
 }

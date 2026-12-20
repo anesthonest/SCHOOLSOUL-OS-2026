@@ -25,7 +25,7 @@ export const VideoWalkthroughModal: React.FC<VideoWalkthroughModalProps> = ({
     {
       time: '0:15 – 0:35',
       title: '2. SchoolSoul OS Overview',
-      summary: 'Unified School Operating System engineered by VINEXSAH TECHNOLOGIES.',
+      summary: 'Unified School Operating System for modern primary, secondary, and vocational institutions.',
     },
     {
       time: '0:35 – 0:55',
@@ -35,7 +35,7 @@ export const VideoWalkthroughModal: React.FC<VideoWalkthroughModalProps> = ({
     {
       time: '0:55 – 1:15',
       title: '4. Offline-First & Local LAN Mesh',
-      summary: 'Sub-second operations with zero internet and client-side cryptographic persistence.',
+      summary: 'Fast daily work even with no internet, with safe local record saving.',
     },
     {
       time: '1:15 – 1:35',
@@ -45,7 +45,7 @@ export const VideoWalkthroughModal: React.FC<VideoWalkthroughModalProps> = ({
     {
       time: '1:35 – 1:50',
       title: '6. Security & Tenant Privacy',
-      summary: 'Row-level cryptographic school partitioning and local encrypted backup archives.',
+      summary: 'Strict separate records for each school and protected local backup files.',
     },
     {
       time: '1:50 – 2:00',
@@ -94,7 +94,7 @@ export const VideoWalkthroughModal: React.FC<VideoWalkthroughModalProps> = ({
 
           {/* Controls Bar Placeholder */}
           <div className="z-10 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
-            <span className="font-mono text-slate-300">VINEXSAH TECHNOLOGIES</span>
+            <span className="font-mono text-slate-300">SchoolSoul OS</span>
             <span>Target Audio: English / Swahili Track Options</span>
           </div>
         </div>

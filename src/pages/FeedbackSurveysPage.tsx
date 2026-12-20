@@ -25,6 +25,7 @@ export const FeedbackSurveysPage: React.FC = () => {
   const [ratingVal, setRatingVal] = useState<number>(5);
   const [choiceVal, setChoiceVal] = useState<string>('Yes, fully');
   const [textVal, setTextVal] = useState<string>('');
+  const [surveyNotice, setSurveyNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     loadSurveys();
@@ -74,10 +75,11 @@ export const FeedbackSurveysPage: React.FC = () => {
       ];
 
       await submitSurveyResponse(selectedSurvey.id, 'usr-parent-1', 'Parent', answers);
-      alert('Survey feedback response recorded anonymously!');
+      setSurveyNotice({ type: 'success', text: 'Your feedback has been recorded anonymously. Thank you.' });
       await loadSurveys();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setSurveyNotice({ type: 'error', text: err?.message || 'Failed to submit feedback.' });
     }
   };
 
@@ -101,6 +103,21 @@ export const FeedbackSurveysPage: React.FC = () => {
           <Plus className="w-4 h-4" /> Create New Survey
         </button>
       </div>
+
+      {surveyNotice && (
+        <div
+          className={`px-4 py-3 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            surveyNotice.type === 'success'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+          }`}
+        >
+          <span>{surveyNotice.text}</span>
+          <button type="button" onClick={() => setSurveyNotice(null)} className="text-[11px] font-bold underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Survey List */}
