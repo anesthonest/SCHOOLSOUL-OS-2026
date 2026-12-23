@@ -10,7 +10,16 @@ import type { User } from '../types';
 
 export interface DemoPersona {
   id: string;
-  key: 'headteacher' | 'teacher' | 'bursar' | 'parent' | 'student';
+  key:
+    | 'headteacher'
+    | 'administrator'
+    | 'teacher'
+    | 'class-teacher'
+    | 'bursar'
+    | 'accountant'
+    | 'registrar'
+    | 'parent'
+    | 'student';
   label: string;
   roleName: string;
   fullName: string;
@@ -54,6 +63,34 @@ export const DEMO_PERSONAS: Record<string, DemoPersona> = {
       updatedAt: '2026-01-10T08:00:00.000Z',
     },
   },
+  administrator: {
+    id: 'demo-usr-administrator',
+    key: 'administrator',
+    label: 'Administrator',
+    roleName: 'Administrator',
+    fullName: 'Mr. Daniel Mukasa',
+    title: 'School & System Administrator (DEMO)',
+    badge: 'Operations',
+    email: 'admin@demo.schoolsoul.local',
+    phone: '+256 772 100 201',
+    avatarInitials: 'DM',
+    themeColor: 'indigo',
+    focus: 'Classes, subjects, timetables, staff responsibilities, settings',
+    defaultView: 'dashboard',
+    userObject: {
+      id: 'demo-usr-administrator',
+      username: 'demo.admin',
+      fullName: 'Mr. Daniel Mukasa',
+      email: 'admin@demo.schoolsoul.local',
+      phone: '+256 772 100 201',
+      employeeNumber: 'DEMO-EMP-002',
+      role: 'Administrator',
+      status: 'Active',
+      failedLoginAttempts: 0,
+      createdAt: '2026-01-10T08:00:00.000Z',
+      updatedAt: '2026-01-10T08:00:00.000Z',
+    },
+  },
   teacher: {
     id: 'demo-usr-teacher',
     key: 'teacher',
@@ -82,6 +119,34 @@ export const DEMO_PERSONAS: Record<string, DemoPersona> = {
       updatedAt: '2026-01-10T08:00:00.000Z',
     },
   },
+  'class-teacher': {
+    id: 'demo-usr-class-teacher',
+    key: 'class-teacher',
+    label: 'Class Teacher',
+    roleName: 'Class Teacher',
+    fullName: 'Mrs. Stella Babirye',
+    title: 'Class Teacher — S.2 East (DEMO)',
+    badge: 'Pastoral',
+    email: 'classteacher@demo.schoolsoul.local',
+    phone: '+256 702 334 890',
+    avatarInitials: 'SB',
+    themeColor: 'teal',
+    focus: 'Class registers, attendance, student welfare, report comments',
+    defaultView: 'student-attendance',
+    userObject: {
+      id: 'demo-usr-class-teacher',
+      username: 'demo.classteacher',
+      fullName: 'Mrs. Stella Babirye',
+      email: 'classteacher@demo.schoolsoul.local',
+      phone: '+256 702 334 890',
+      employeeNumber: 'DEMO-EMP-004',
+      role: 'Class Teacher',
+      status: 'Active',
+      failedLoginAttempts: 0,
+      createdAt: '2026-01-10T08:00:00.000Z',
+      updatedAt: '2026-01-10T08:00:00.000Z',
+    },
+  },
   bursar: {
     id: 'demo-usr-bursar',
     key: 'bursar',
@@ -104,6 +169,62 @@ export const DEMO_PERSONAS: Record<string, DemoPersona> = {
       phone: '+256 782 990 112',
       employeeNumber: 'DEMO-EMP-003',
       role: 'Bursar',
+      status: 'Active',
+      failedLoginAttempts: 0,
+      createdAt: '2026-01-10T08:00:00.000Z',
+      updatedAt: '2026-01-10T08:00:00.000Z',
+    },
+  },
+  accountant: {
+    id: 'demo-usr-accountant',
+    key: 'accountant',
+    label: 'Accountant',
+    roleName: 'Accountant',
+    fullName: 'Mr. Ronald Ssekandi',
+    title: 'School Accountant (DEMO)',
+    badge: 'Accounts',
+    email: 'accountant@demo.schoolsoul.local',
+    phone: '+256 783 221 045',
+    avatarInitials: 'RS',
+    themeColor: 'orange',
+    focus: 'Financial reports, daily collections, outstanding balances, reconciliations',
+    defaultView: 'financial-reports',
+    userObject: {
+      id: 'demo-usr-accountant',
+      username: 'demo.accountant',
+      fullName: 'Mr. Ronald Ssekandi',
+      email: 'accountant@demo.schoolsoul.local',
+      phone: '+256 783 221 045',
+      employeeNumber: 'DEMO-EMP-006',
+      role: 'Accountant',
+      status: 'Active',
+      failedLoginAttempts: 0,
+      createdAt: '2026-01-10T08:00:00.000Z',
+      updatedAt: '2026-01-10T08:00:00.000Z',
+    },
+  },
+  registrar: {
+    id: 'demo-usr-registrar',
+    key: 'registrar',
+    label: 'Registrar',
+    roleName: 'Registrar',
+    fullName: 'Ms. Irene Nabukeera',
+    title: 'Admissions & Academic Registrar (DEMO)',
+    badge: 'Records',
+    email: 'registrar@demo.schoolsoul.local',
+    phone: '+256 752 889 102',
+    avatarInitials: 'IN',
+    themeColor: 'violet',
+    focus: 'Student registration, parent linking, class lists, transfers',
+    defaultView: 'admissions',
+    userObject: {
+      id: 'demo-usr-registrar',
+      username: 'demo.registrar',
+      fullName: 'Ms. Irene Nabukeera',
+      email: 'registrar@demo.schoolsoul.local',
+      phone: '+256 752 889 102',
+      employeeNumber: 'DEMO-EMP-007',
+      role: 'Registrar',
       status: 'Active',
       failedLoginAttempts: 0,
       createdAt: '2026-01-10T08:00:00.000Z',
@@ -171,6 +292,7 @@ export const DEMO_PERSONAS: Record<string, DemoPersona> = {
 // Demo State Storage Keys (strictly isolated to sessionStorage)
 const DEMO_ACTIVE_KEY = 'schoolsoul_demo_active';
 const DEMO_PERSONA_KEY = 'schoolsoul_demo_persona';
+const DEMO_TOKEN_KEY = 'schoolsoul_demo_token';
 const DEMO_OFFLINE_SIMULATED_KEY = 'schoolsoul_demo_offline';
 const DEMO_ATTENDANCE_KEY = 'schoolsoul_demo_attendance';
 const DEMO_CBC_MARKS_KEY = 'schoolsoul_demo_cbc_marks';
@@ -187,6 +309,20 @@ export function getActiveDemoPersonaKey(): string {
   return sessionStorage.getItem(DEMO_PERSONA_KEY) || 'headteacher';
 }
 
+export function getDemoAuthToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return sessionStorage.getItem(DEMO_TOKEN_KEY);
+}
+
+export function setDemoAuthToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  if (token) {
+    sessionStorage.setItem(DEMO_TOKEN_KEY, token);
+  } else {
+    sessionStorage.removeItem(DEMO_TOKEN_KEY);
+  }
+}
+
 export function setDemoModeActive(active: boolean, personaKey: string = 'headteacher'): void {
   if (typeof window === 'undefined') return;
   if (active) {
@@ -195,6 +331,7 @@ export function setDemoModeActive(active: boolean, personaKey: string = 'headtea
   } else {
     sessionStorage.removeItem(DEMO_ACTIVE_KEY);
     sessionStorage.removeItem(DEMO_PERSONA_KEY);
+    sessionStorage.removeItem(DEMO_TOKEN_KEY);
     sessionStorage.removeItem(DEMO_OFFLINE_SIMULATED_KEY);
   }
 }

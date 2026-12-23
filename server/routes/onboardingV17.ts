@@ -12,8 +12,19 @@ import {
   getDefaultClassesForSector,
 } from '../../src/services/sectorConfig';
 import type { EducationSector, InstitutionSubType, GradingModelType, AcademicPeriodSystem } from '../../src/types';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v24Repo } from '../db/relational/v24Repositories';
 
 export const onboardingV17Router = Router();
+
+function getOnbPgOrRespond503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false as const };
+  } catch (err: any) {
+    res.status(503).json({ success: false, error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true as const };
+  }
+}
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -275,6 +286,68 @@ onboardingV17Router.post('/register', rateLimiter(15, 60000), async (req, res) =
     const institutionSubType: InstitutionSubType =
       rawSubType && validSubTypes.includes(rawSubType) ? rawSubType : preset.defaultSubType;
 
+    const { exec: pgExec, failed: pgFailed } = getOnbPgOrRespond503(res);
+    if (pgFailed) return;
+    if (pgExec) {
+      const ownerPasswordHash = await hashPassword(cleanPassword);
+      const rawCode = String(crypto.randomInt(100000, 999999));
+      const verificationChallengeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+      const referenceCode = `SS-${sector === 'PRIMARY' ? 'PRI' : sector === 'SECONDARY' ? 'SEC' : 'HED'}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const allowedOwnerRoles = ['School Owner', 'Administrator', 'Headteacher', 'Vice Chancellor'];
+      const resolvedOwnerRole = ownerRole && allowedOwnerRoles.includes(String(ownerRole))
+        ? String(ownerRole)
+        : sector === 'HIGHER_EDUCATION' ? 'Vice Chancellor' : 'Headteacher';
+      const idempotencyKey = (req.headers['x-idempotency-key'] as string) || req.body?.idempotencyKey || null;
+      const result = await v24Repo.createOnboardingRegistration(pgExec, {
+        id: `reg-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        referenceCode,
+        idempotencyKey: idempotencyKey ? String(idempotencyKey).trim() : null,
+        sector,
+        institutionSubType,
+        schoolName: cleanSchoolName,
+        countryCode: cleanCountryCode,
+        country: cleanCountry,
+        district: String(district || 'Central').trim(),
+        preferredLanguage: String(preferredLanguage || 'en').trim().toLowerCase(),
+        officialEmail: cleanOfficialEmail,
+        officialPhone: String(officialPhone || ownerPhone || '').trim(),
+        ownerFullName: cleanOwnerFullName,
+        ownerUsername: cleanOwnerUsername,
+        ownerEmail: cleanOwnerEmail,
+        ownerPhone: String(ownerPhone || officialPhone || '').trim(),
+        ownerRole: resolvedOwnerRole,
+        ownerPasswordHash,
+        verificationChallengeHash,
+        verificationExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        metadata: { sectorDetails: sectorDetails || {}, physicalAddress: physicalAddress || '' },
+      });
+      if ('duplicateInstitution' in result) {
+        return res.status(409).json({ success: false, code: 'DUPLICATE_INSTITUTION', error: `An institution named "${cleanSchoolName}" is already registered in ${cleanCountryCode}.` });
+      }
+      if ('duplicateUsername' in result) {
+        return res.status(409).json({ success: false, code: 'DUPLICATE_USERNAME', error: `Username "${cleanOwnerUsername}" is already in use.` });
+      }
+      const regRow = result.registration;
+      const isProd = process.env.NODE_ENV === 'production';
+      return res.status(result.deduplicated ? 200 : 201).json({
+        success: true,
+        deduplicated: result.deduplicated,
+        registration: {
+          id: regRow.id,
+          referenceCode: regRow.reference_code,
+          schoolName: regRow.school_name,
+          sector: regRow.sector,
+          institutionSubType: regRow.institution_sub_type,
+          status: regRow.status,
+          country: regRow.country,
+          countryCode: regRow.country_code,
+        },
+        referenceCode: regRow.reference_code,
+        verificationRequired: regRow.status === 'PENDING_VERIFICATION',
+        ...(!isProd && !result.deduplicated ? { devVerificationCode: rawCode } : {}),
+      });
+    }
+
     // Prevent duplicate institution name in same country or duplicate username
     const duplicateInstitution = (db.v17Institutions || []).some(
       (i: any) =>
@@ -419,14 +492,31 @@ onboardingV17Router.post('/register', rateLimiter(15, 60000), async (req, res) =
 });
 
 // POST /api/onboarding/verify — Verify institution/owner identity before provisioning is unlocked
-onboardingV17Router.post('/verify', rateLimiter(20, 60000), (req, res) => {
+onboardingV17Router.post('/verify', rateLimiter(20, 60000), async (req, res) => {
   try {
-    const db = readServerDB();
     const { registrationId, referenceCode, verificationCode } = req.body || {};
     const cleanCode = String(verificationCode || '').trim();
     if (!cleanCode) {
       return res.status(400).json({ success: false, error: 'Verification code is required.' });
     }
+
+    const { exec: pgExec, failed: pgFailed } = getOnbPgOrRespond503(res);
+    if (pgFailed) return;
+    if (pgExec) {
+      const idOrRef = String(registrationId || referenceCode || '').trim();
+      const result = await v24Repo.verifyOnboardingRegistrationTx(pgExec, idOrRef, cleanCode);
+      if ('notFound' in result) return res.status(404).json({ success: false, error: 'Registration record not found.' });
+      if ('expired' in result) return res.status(400).json({ success: false, error: 'Verification challenge expired.' });
+      if ('invalidCode' in result) return res.status(400).json({ success: false, code: 'INVALID_VERIFICATION_CODE', error: 'Invalid verification code.' });
+      return res.json({
+        success: true,
+        alreadyVerified: 'alreadyVerified' in result,
+        verificationStatus: 'VERIFIED',
+        status: result.registration.status,
+      });
+    }
+
+    const db = readServerDB();
 
     const reg = (db.v17Registrations || []).find(
       (r: any) =>
@@ -494,10 +584,37 @@ onboardingV17Router.post('/verify', rateLimiter(20, 60000), (req, res) => {
 });
 
 // POST /api/onboarding/provision — Idempotent tenant provisioning strictly scoped to verified registration sector
-onboardingV17Router.post('/provision', rateLimiter(15, 60000), (req, res) => {
+onboardingV17Router.post('/provision', rateLimiter(15, 60000), async (req, res) => {
   try {
-    const db = readServerDB();
     const { registrationId, referenceCode } = req.body || {};
+
+    const { exec: pgExec, failed: pgFailed } = getOnbPgOrRespond503(res);
+    if (pgFailed) return;
+    if (pgExec) {
+      const idOrRef = String(registrationId || referenceCode || '').trim();
+      const regRow = await v24Repo.findOnboardingRegistration(pgExec, idOrRef);
+      if (!regRow) return res.status(404).json({ success: false, error: 'Registration record not found.' });
+      const currency = getCountryCurrency(regRow.country_code || 'UG');
+      const result = await v24Repo.provisionOnboardingRegistrationTx(pgExec, idOrRef, currency);
+      if ('notFound' in result) return res.status(404).json({ success: false, error: 'Registration record not found.' });
+      if ('verificationRequired' in result) {
+        return res.status(403).json({
+          success: false,
+          code: 'VERIFICATION_REQUIRED',
+          error: 'Institution verification must be completed before provisioning.',
+        });
+      }
+      return res.status(result.alreadyProvisioned ? 200 : 201).json({
+        success: true,
+        alreadyProvisioned: result.alreadyProvisioned,
+        institution: result.institution,
+        ownerUser: result.ownerUser,
+        trialStatus: 'TRIAL_ACTIVE',
+        loginHint: result.ownerUser ? { username: result.ownerUser.username } : undefined,
+      });
+    }
+
+    const db = readServerDB();
 
     const reg = (db.v17Registrations || []).find(
       (r: any) =>
@@ -784,12 +901,36 @@ onboardingV17Router.post('/provision', rateLimiter(15, 60000), (req, res) => {
 });
 
 // GET /api/onboarding/status/:reference — Safe public registration status lookup
-onboardingV17Router.get('/status/:reference', (req, res) => {
-  const db = readServerDB();
+onboardingV17Router.get('/status/:reference', async (req, res) => {
   const q = String(req.params.reference || '').trim().toUpperCase();
   if (!q) {
     return res.status(400).json({ success: false, error: 'Registration reference is required.' });
   }
+
+  const { exec: pgExec, failed: pgFailed } = getOnbPgOrRespond503(res);
+  if (pgFailed) return;
+  if (pgExec) {
+    const regRow = await v24Repo.findOnboardingRegistration(pgExec, q);
+    if (!regRow) return res.status(404).json({ success: false, error: 'No registration found matching that reference code.' });
+    return res.json({
+      success: true,
+      statusSummary: {
+        id: regRow.id,
+        referenceCode: regRow.reference_code,
+        schoolName: regRow.school_name,
+        sector: regRow.sector,
+        institutionSubType: regRow.institution_sub_type,
+        country: regRow.country,
+        status: regRow.status,
+        verificationStatus: regRow.status === 'VERIFIED' || regRow.status === 'PROVISIONED' ? 'VERIFIED' : 'PENDING',
+        provisionedSchoolId: regRow.provisioned_school_id || null,
+        createdAt: regRow.created_at,
+        updatedAt: regRow.updated_at,
+      },
+    });
+  }
+
+  const db = readServerDB();
   const reg = (db.v17Registrations || []).find(
     (r: any) =>
       String(r.referenceCode || '').toUpperCase() === q ||

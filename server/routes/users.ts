@@ -2,11 +2,39 @@ import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
 import { hashPassword } from '../utils/passwordHash';
 import { requireAuth, requireRoles } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v24Repo } from '../db/relational/v24Repositories';
 
 const router = Router();
 
+function getPgOrRespond503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false as const };
+  } catch (err: any) {
+    res.status(503).json({ error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true as const };
+  }
+}
+
+function isSchoolOwnerRole(role?: string): boolean {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'school owner' || r === 'super admin' || r === 'super administrator' || r === 'platform administrator';
+}
+
 // GET all users (Protected - Safe projection omitting password hashes)
-router.get('/', requireAuth, (req: any, res) => {
+router.get('/', requireAuth, async (req: any, res) => {
+  const { exec, failed } = getPgOrRespond503(res);
+  if (failed) return;
+  if (exec) {
+    try {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const users = await v24Repo.listUsersInTenant(exec, userSchoolId);
+      return res.json({ users });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
   const db = readServerDB();
   let safeUsers = db.users.map(({ passwordHash, ...u }) => u);
   
@@ -28,6 +56,48 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
       return res.status(400).json({ error: 'Full name and username are required.' });
     }
 
+    const primaryRole = role || 'Teacher';
+    const cleanSecondaryRoles = Array.isArray(secondaryRoles)
+      ? Array.from(new Set(secondaryRoles.map((r: any) => String(r).trim()).filter((r: string) => r && r !== primaryRole)))
+      : [];
+
+    // Privilege escalation guard: non-owners cannot grant School Owner role
+    if ((primaryRole === 'School Owner' || cleanSecondaryRoles.includes('School Owner')) && !isSchoolOwnerRole(req.user?.role)) {
+      return res.status(403).json({ error: 'Only a School Owner or Platform Administrator can assign the School Owner role.' });
+    }
+
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const initialPassword = password || 'SchoolSoul@2026';
+      const hashedPassword = await hashPassword(initialPassword);
+      const inst = await v24Repo.getInstitutionProfile(exec, userSchoolId);
+      const sector = (inst?.operatingSector || 'SECONDARY') as 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+      const created = await v24Repo.createUserWithMembershipTx(exec, userSchoolId, {
+        id: 'usr-' + Date.now(),
+        fullName: String(fullName).trim(),
+        username: String(username).trim(),
+        email: email ? String(email).trim() : '',
+        phone: phone ? String(phone).trim() : '',
+        employeeNumber: employeeNumber || `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
+        campusId: campusId ? String(campusId).trim() : null,
+        department: department ? String(department).trim() : null,
+        role: primaryRole,
+        secondaryRoles: cleanSecondaryRoles,
+        status: status || 'Active',
+        passwordHash: hashedPassword,
+        operatingSector: sector,
+        actorUserId: creatorUserId || req.user?.id || 'admin',
+        actorUsername: creatorUsername || req.user?.username || 'Admin',
+        actorRole: req.user?.role || 'Administrator',
+      });
+      if ('duplicate' in created) {
+        return res.status(400).json({ error: 'Username is already taken.' });
+      }
+      return res.json({ success: true, user: created.user });
+    }
+
     const db = readServerDB();
 
     if (db.users.some((u) => u.username.toLowerCase() === String(username).trim().toLowerCase())) {
@@ -37,10 +107,6 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
     const userSchoolId = req.user?.schoolId;
     const initialPassword = password || 'SchoolSoul@2026';
     const hashedPassword = await hashPassword(initialPassword);
-    const primaryRole = role || 'Teacher';
-    const cleanSecondaryRoles = Array.isArray(secondaryRoles)
-      ? Array.from(new Set(secondaryRoles.map((r: any) => String(r).trim()).filter((r: string) => r && r !== primaryRole)))
-      : [];
 
     const newUser: any = {
       id: 'usr-' + Date.now(),
@@ -83,10 +149,47 @@ router.post('/', requireAuth, requireRoles('Administrator', 'School Owner', 'Hea
 });
 
 // PUT update user (Protected - Admin & School Owner & Headteacher)
-router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req: any, res) => {
+router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const updates = { ...req.body };
+
+    const grantsOwner =
+      updates.role === 'School Owner' ||
+      (Array.isArray(updates.secondaryRoles) && updates.secondaryRoles.includes('School Owner'));
+    if (grantsOwner && !isSchoolOwnerRole(req.user?.role)) {
+      return res.status(403).json({ error: 'Only a School Owner or Platform Administrator can assign the School Owner role.' });
+    }
+
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.updateUserTx(exec, userSchoolId, id, {
+        fullName: updates.fullName,
+        email: updates.email,
+        phone: updates.phone,
+        employeeNumber: updates.employeeNumber,
+        campusId: updates.campusId,
+        department: updates.department,
+        role: updates.role,
+        secondaryRoles: Array.isArray(updates.secondaryRoles) ? updates.secondaryRoles : undefined,
+        preferences: updates.preferences,
+        expectedVersion: updates.version !== undefined ? Number(updates.version) : undefined,
+        actorUserId: updates.editorUserId || req.user?.id || 'admin',
+        actorUsername: updates.editorUsername || req.user?.username || 'Admin',
+        actorRole: req.user?.role || 'Administrator',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'User not found' });
+      if ('conflict' in result) {
+        return res.status(409).json({
+          error: 'Optimistic concurrency conflict: user record was modified by another session.',
+          currentVersion: result.currentVersion,
+        });
+      }
+      return res.json({ success: true, user: result.user });
+    }
+
     const db = readServerDB();
 
     const index = db.users.findIndex((u) => u.id === id);
@@ -144,10 +247,30 @@ router.put('/:id', requireAuth, requireRoles('Administrator', 'School Owner', 'H
 });
 
 // PUT change user status (Active / Inactive / Suspended / Revoked)
-router.put('/:id/status', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req: any, res) => {
+router.put('/:id/status', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { status, operatorUserId, operatorUsername, reason } = req.body;
+
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.changeUserStatusTx(exec, userSchoolId, {
+        userId: id,
+        status,
+        reason,
+        actorUserId: operatorUserId || req.user?.id || 'admin',
+        actorUsername: operatorUsername || req.user?.username || 'Admin',
+        actorRole: req.user?.role || 'Administrator',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'User not found' });
+      if ('protectedHeadteacher' in result) {
+        return res.status(403).json({ error: 'Headteacher account protection: Cannot modify primary Headteacher status without authorization.' });
+      }
+      return res.json({ success: true, status: result.status, revokedSessions: result.revokedSessions });
+    }
+
     const db = readServerDB();
 
     const user = db.users.find((u) => u.id === id);
@@ -189,10 +312,18 @@ router.put('/:id/status', requireAuth, requireRoles('Administrator', 'School Own
 });
 
 // GET all account approval requests (Protected - Headteacher & Admin)
-router.get('/approval-requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req: any, res) => {
+router.get('/approval-requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
-    const db = readServerDB();
     const statusFilter = (req.query.status as string || 'ALL').toUpperCase();
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const requests = await v24Repo.listAccountRequests(exec, userSchoolId, statusFilter);
+      return res.json({ requests });
+    }
+
+    const db = readServerDB();
 
     let requests = db.accountRequests || [];
     const userSchoolId = req.user?.schoolId;
@@ -215,15 +346,50 @@ router.get('/approval-requests', requireAuth, requireRoles('Administrator', 'Sch
 });
 
 // POST Approve Account Request
-router.post('/approval-requests/:id/approve', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.post('/approval-requests/:id/approve', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { effectiveRole, approvedRole, secondaryRoles, comment } = req.body;
+    const finalRequestedRole = approvedRole || effectiveRole;
+    if (finalRequestedRole === 'School Owner' && !isSchoolOwnerRole(req.user?.role)) {
+      return res.status(403).json({ error: 'Only a School Owner can approve a School Owner role grant.' });
+    }
+
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.approveAccountRequestTx(exec, userSchoolId, {
+        requestId: id,
+        approvedRole: finalRequestedRole,
+        secondaryRoles: Array.isArray(secondaryRoles) ? secondaryRoles : undefined,
+        comment,
+        actorUserId: req.user?.id || 'admin',
+        actorUsername: req.user?.username || 'Headteacher',
+        actorRole: req.user?.role || 'Headteacher',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'Approval request not found.' });
+      if ('sodViolation' in result) {
+        return res.status(403).json({
+          error: 'Segregation of Duties violation: You cannot approve your own account request.',
+          code: 'SOD_SELF_APPROVAL_BLOCKED',
+        });
+      }
+      return res.json({ success: true, request: result.request, approvedRole: result.approvedRole, user: result.user });
+    }
+
     const db = readServerDB();
 
     if (!db.accountRequests) db.accountRequests = [];
     const request = db.accountRequests.find((r) => r.id === id);
     if (!request) return res.status(404).json({ error: 'Approval request not found.' });
+
+    if (request.userId && req.user?.id && request.userId === req.user.id) {
+      return res.status(403).json({
+        error: 'Segregation of Duties violation: You cannot approve your own account request.',
+        code: 'SOD_SELF_APPROVAL_BLOCKED',
+      });
+    }
 
     const user: any = db.users.find((u) => u.id === request.userId || u.username.toLowerCase() === request.username.toLowerCase());
     const finalRole = approvedRole || effectiveRole || request.requestedRole || request.memberCategory || 'Teacher';
@@ -389,10 +555,33 @@ router.post('/approval-requests/:id/approve', requireAuth, requireRoles('Adminis
 });
 
 // POST Reject Account Request
-router.post('/approval-requests/:id/reject', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.post('/approval-requests/:id/reject', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { reason, comment } = req.body;
+    const rejectionReason = reason || comment || 'Application does not meet current verification criteria.';
+
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.rejectAccountRequestTx(exec, userSchoolId, {
+        requestId: id,
+        reason: rejectionReason,
+        actorUserId: req.user?.id || 'admin',
+        actorUsername: req.user?.username || 'Headteacher',
+        actorRole: req.user?.role || 'Headteacher',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'Approval request not found.' });
+      if ('sodViolation' in result) {
+        return res.status(403).json({
+          error: 'Segregation of Duties violation: You cannot reject your own account request.',
+          code: 'SOD_SELF_APPROVAL_BLOCKED',
+        });
+      }
+      return res.json({ success: true, request: result.request });
+    }
+
     const db = readServerDB();
 
     if (!db.accountRequests) db.accountRequests = [];
@@ -400,7 +589,6 @@ router.post('/approval-requests/:id/reject', requireAuth, requireRoles('Administ
     if (!request) return res.status(404).json({ error: 'Approval request not found.' });
 
     const user = db.users.find((u) => u.id === request.userId || u.username.toLowerCase() === request.username.toLowerCase());
-    const rejectionReason = reason || comment || 'Application does not meet current verification criteria.';
     const now = new Date().toISOString();
     const operatorId = (req as any).user?.id || 'admin';
     const operatorUsername = (req as any).user?.username || 'Headteacher';
@@ -450,10 +638,27 @@ router.post('/approval-requests/:id/reject', requireAuth, requireRoles('Administ
 });
 
 // POST Suspend Account
-router.post('/approval-requests/:id/suspend', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.post('/approval-requests/:id/suspend', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.suspendOrRevokeRequestTx(exec, userSchoolId, {
+        idOrUserId: id,
+        targetStatus: 'SUSPENDED',
+        reason: reason || 'Suspended by school administration',
+        actorUserId: req.user?.id || 'admin',
+        actorUsername: req.user?.username || 'Headteacher',
+        actorRole: req.user?.role || 'Headteacher',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'User not found.' });
+      if ('protectedHeadteacher' in result) return res.status(403).json({ error: 'Cannot suspend primary Headteacher account.' });
+      return res.json({ success: true, message: 'Account suspended.', revokedSessions: result.revokedSessions });
+    }
+
     const db = readServerDB();
 
     if (!db.accountRequests) db.accountRequests = [];
@@ -495,10 +700,27 @@ router.post('/approval-requests/:id/suspend', requireAuth, requireRoles('Adminis
 });
 
 // POST Revoke Account
-router.post('/approval-requests/:id/revoke', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.post('/approval-requests/:id/revoke', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req: any, res) => {
   try {
     const { id } = req.params;
     const { reason } = req.body;
+    const { exec, failed } = getPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const userSchoolId = req.user?.schoolId || 'school-ug-001';
+      const result = await v24Repo.suspendOrRevokeRequestTx(exec, userSchoolId, {
+        idOrUserId: id,
+        targetStatus: 'REVOKED',
+        reason: reason || 'Access permanently revoked by school administration',
+        actorUserId: req.user?.id || 'admin',
+        actorUsername: req.user?.username || 'Headteacher',
+        actorRole: req.user?.role || 'Headteacher',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'User not found.' });
+      if ('protectedHeadteacher' in result) return res.status(403).json({ error: 'Cannot revoke primary Headteacher account.' });
+      return res.json({ success: true, message: 'Access revoked.', revokedSessions: result.revokedSessions });
+    }
+
     const db = readServerDB();
 
     if (!db.accountRequests) db.accountRequests = [];

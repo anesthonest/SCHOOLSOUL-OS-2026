@@ -20,9 +20,21 @@ import {
   getSectorModuleConfig,
 } from '../../src/services/sectorConfig';
 import type { EducationSector, AcademicRulesConfig, InstitutionSubType } from '../../src/types';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { systemRepo } from '../db/relational/v23Repositories';
+import { v24Repo } from '../db/relational/v24Repositories';
 
 export const sectorRouter = Router();
 export const rulesEngineRouter = Router();
+
+function getSectorPgOrRespond503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false as const };
+  } catch (err: any) {
+    res.status(503).json({ success: false, error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true as const };
+  }
+}
 
 sectorRouter.use(requireAuth);
 rulesEngineRouter.use(requireAuth);
@@ -51,8 +63,32 @@ function getOrBuildTenantRules(db: any, schoolId: string): AcademicRulesConfig {
 }
 
 // GET /api/sector/config — Tenant-isolated resolved sector configuration, presets, terminology, rules
-sectorRouter.get('/config', (req: AuthenticatedRequest, res) => {
+sectorRouter.get('/config', async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec, failed } = getSectorPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+      const inst = await v24Repo.getInstitutionProfile(exec, schoolId);
+      const savedSettings = await systemRepo.getSystemConfig(exec, schoolId, 'sector_config');
+      const resolved = resolveInstitutionSector(inst, savedSettings);
+      const terminology = getSectorTerminology(inst, savedSettings);
+      const baseRules = DEFAULT_ACADEMIC_RULES_BY_SECTOR[resolved.sector] || DEFAULT_ACADEMIC_RULES_BY_SECTOR.SECONDARY;
+      const rulesConfig = { ...baseRules, ...(savedSettings?.rulesConfig || {}), schoolId };
+      return res.json({
+        success: true,
+        schoolId,
+        ...resolved,
+        sectorLocked: Boolean(inst?.sectorLocked ?? true),
+        terminology,
+        rulesConfig,
+        presets: EDUCATION_SECTOR_PRESETS,
+        allowRuleSelfApproval: Boolean(savedSettings?.allowRuleSelfApproval),
+        higherEdRolesEnabled: Boolean(inst?.higherEdRolesEnabled || resolved.sector === 'HIGHER_EDUCATION'),
+        higherEdRoleTemplates: V9_HIGHER_ED_ROLE_TEMPLATES.map((r) => ({ id: r.id, name: r.name, description: r.description })),
+      });
+    }
+
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const tenantInst = resolveAuthoritativeInstitution(db, schoolId);
@@ -117,8 +153,51 @@ sectorRouter.get('/modules', (req: AuthenticatedRequest, res) => {
 sectorRouter.put(
   '/config',
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
+      const { exec, failed } = getSectorPgOrRespond503(res);
+      if (failed) return;
+      if (exec) {
+        const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+        const inst = await v24Repo.getInstitutionProfile(exec, schoolId);
+        const currentLockedSector = normalizeEducationSector(inst?.operatingSector || 'SECONDARY');
+        const incomingSector = req.body?.educationSector ? normalizeEducationSector(String(req.body.educationSector)) : undefined;
+        if (Boolean(inst?.sectorLocked ?? true) && incomingSector && incomingSector !== currentLockedSector) {
+          return res.status(403).json({
+            success: false,
+            code: 'SECTOR_LOCKED_USE_GOVERNANCE',
+            error: `Sector change blocked: Institution is permanently locked to '${currentLockedSector}'.`,
+            activeSector: currentLockedSector,
+            requestedSector: incomingSector,
+          });
+        }
+        const existingCfg = await systemRepo.getSystemConfig(exec, schoolId, 'sector_config');
+        const nextCfg: Record<string, any> = {
+          ...existingCfg,
+          educationSector: currentLockedSector,
+          institutionSubType: req.body?.institutionSubType || inst?.institutionSubType,
+          academicPeriodSystem: req.body?.academicPeriodSystem || inst?.academicPeriodSystem,
+          gradingModel: req.body?.gradingModel || inst?.gradingModel,
+          allowRuleSelfApproval: req.body?.allowRuleSelfApproval !== undefined ? Boolean(req.body.allowRuleSelfApproval) : Boolean(existingCfg?.allowRuleSelfApproval),
+          enableALevelCombinations: req.body?.enableALevelCombinations !== undefined ? Boolean(req.body.enableALevelCombinations) : existingCfg?.enableALevelCombinations,
+          updatedAt: new Date().toISOString(),
+        };
+        await systemRepo.setSystemConfig(exec, schoolId, 'sector_config', nextCfg, {
+          userId: req.user?.id || 'admin',
+          username: req.user?.username || 'admin',
+          userRole: req.user?.role || 'Administrator',
+        });
+        return res.json({
+          success: true,
+          educationSector: currentLockedSector,
+          institutionSubType: nextCfg.institutionSubType,
+          supportedSectors: [currentLockedSector],
+          sectorLocked: true,
+          terminology: getSectorTerminology(inst, nextCfg),
+          rulesConfig: nextCfg.rulesConfig || DEFAULT_ACADEMIC_RULES_BY_SECTOR[currentLockedSector],
+        });
+      }
+
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
       const {

@@ -11,6 +11,8 @@ import {
   isDevUnrestrictedAccessEnabled,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { operationsRepo } from '../db/relational/v23Repositories';
 
 export const regulationsRouter = Router();
 regulationsRouter.use(requireAuth);
@@ -39,9 +41,34 @@ const RULE_APPROVER_ROLES = [
   'Dean',
 ];
 
-// GET /api/regulations — Filtered by audience visibility for non-admin roles
-regulationsRouter.get('/', requirePermission('School Regulations', 'View'), (req: AuthenticatedRequest, res) => {
+// GET /api/regulations — Filtered by audience visibility for non-admin roles (V23 PostgreSQL-first)
+regulationsRouter.get('/', requirePermission('School Regulations', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const pgExec = resolveOperationalPgExecutor();
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const normRole = normalizeServerRoleName(req.user?.role || '');
+      const canSeeDrafts = [
+        'administrator',
+        'school owner',
+        'headteacher',
+        'vice chancellor',
+        'deputy headteacher',
+        'academic administrator',
+        'academic registrar',
+        'dean',
+        'super administrator',
+      ].includes(normRole);
+      const allRegs = await operationsRepo.listRegulations(
+        pgExec,
+        schoolId,
+        req.query.status ? String(req.query.status) : undefined
+      );
+      const regulations = canSeeDrafts
+        ? allRegs
+        : allRegs.filter((r: any) => String(r.status).toLowerCase() === 'published');
+      return res.json({ regulations, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const effectiveRoles = getEffectiveRolesForRequest(req, db);

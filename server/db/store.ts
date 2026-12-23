@@ -8,7 +8,9 @@ import {
 } from './postgresStore';
 import { CURRENT_SCHEMA_VERSION, runServerMigrations } from './migrations';
 
-const DATA_DIR = path.join(process.cwd(), 'data');
+const DATA_DIR = process.env.SCHOOLSOUL_DATA_DIR
+  ? path.resolve(process.env.SCHOOLSOUL_DATA_DIR)
+  : path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'schoolsoul_db.json');
 
 export interface ServerDBData {
@@ -290,6 +292,40 @@ export interface ServerDBData {
   v19GlobalAuditLogs?: any[];
   v19SchemaVersion?: string;
   v19MigrationHistory?: any[];
+  v20SchemaVersion?: string;
+  v20MigrationHistory?: any[];
+  v21SetupProgress?: any[];
+  v21BackupVerificationLogs?: any[];
+  v21SchemaVersion?: string;
+  v21MigrationHistory?: any[];
+  v21_1SchemaVersion?: string;
+  v21_1MigrationHistory?: any[];
+  v21_1RestoreTestEvidence?: any[];
+  v22SchemaVersion?: string;
+  v22MigrationHistory?: any[];
+  v23SchemaVersion?: string;
+  v23MigrationHistory?: any[];
+  v24SchemaVersion?: string;
+  v24MigrationHistory?: any[];
+  v24UserSessions?: any[];
+  v25SchemaVersion?: string;
+  v25MigrationHistory?: any[];
+  communicationMessages?: any[];
+  accountingEntries?: any[];
+  boardingAttendanceLogs?: any[];
+  housePointsLogs?: any[];
+  pocketMoneyLedger?: any[];
+  primaryMealsTransportLogs?: any[];
+  v26SchemaVersion?: string;
+  v26MigrationHistory?: any[];
+  v26GradingScales?: any[];
+  v26PleReadinessRecords?: any[];
+  v26Transcripts?: any[];
+  v26TvetAssessments?: any[];
+  v26TimetableVersions?: any[];
+  v26ChartOfAccounts?: any[];
+  v26FinancialPeriods?: any[];
+  v26BankReconciliations?: any[];
 }
 
 const initialData: ServerDBData = {
@@ -565,6 +601,40 @@ const initialData: ServerDBData = {
   v19GlobalAuditLogs: [],
   v19SchemaVersion: undefined,
   v19MigrationHistory: [],
+  v20SchemaVersion: undefined,
+  v20MigrationHistory: [],
+  v21SetupProgress: [],
+  v21BackupVerificationLogs: [],
+  v21SchemaVersion: undefined,
+  v21MigrationHistory: [],
+  v21_1SchemaVersion: undefined,
+  v21_1MigrationHistory: [],
+  v21_1RestoreTestEvidence: [],
+  v22SchemaVersion: undefined,
+  v22MigrationHistory: [],
+  v23SchemaVersion: undefined,
+  v23MigrationHistory: [],
+  v24SchemaVersion: undefined,
+  v24MigrationHistory: [],
+  v24UserSessions: [],
+  v25SchemaVersion: undefined,
+  v25MigrationHistory: [],
+  communicationMessages: [],
+  accountingEntries: [],
+  boardingAttendanceLogs: [],
+  housePointsLogs: [],
+  pocketMoneyLedger: [],
+  primaryMealsTransportLogs: [],
+  v26SchemaVersion: undefined,
+  v26MigrationHistory: [],
+  v26GradingScales: [],
+  v26PleReadinessRecords: [],
+  v26Transcripts: [],
+  v26TvetAssessments: [],
+  v26TimetableVersions: [],
+  v26ChartOfAccounts: [],
+  v26FinancialPeriods: [],
+  v26BankReconciliations: [],
 };
 
 // In-Memory Fast Cache for high-performance route resolution
@@ -573,7 +643,7 @@ let lastDbMtime: number = 0;
 let isPostgresSynced = false;
 
 export async function initServerDatabase(): Promise<void> {
-  const hasPg = Boolean(getPostgresPool());
+  const hasPg = process.env.SCHOOLSOUL_DISABLE_PG !== 'true' && Boolean(getPostgresPool());
   if (hasPg) {
     try {
       await initializePostgresSchema();
@@ -879,6 +949,40 @@ export function readServerDB(): ServerDBData {
       v18BenchmarkSnapshots: parsed.v18BenchmarkSnapshots || [],
       v18SchemaVersion: parsed.v18SchemaVersion,
       v18MigrationHistory: parsed.v18MigrationHistory || [],
+      v20SchemaVersion: parsed.v20SchemaVersion,
+      v20MigrationHistory: parsed.v20MigrationHistory || [],
+      v21SetupProgress: parsed.v21SetupProgress || [],
+      v21BackupVerificationLogs: parsed.v21BackupVerificationLogs || [],
+      v21SchemaVersion: parsed.v21SchemaVersion,
+      v21MigrationHistory: parsed.v21MigrationHistory || [],
+      v21_1SchemaVersion: parsed.v21_1SchemaVersion,
+      v21_1MigrationHistory: parsed.v21_1MigrationHistory || [],
+      v21_1RestoreTestEvidence: parsed.v21_1RestoreTestEvidence || [],
+      v22SchemaVersion: parsed.v22SchemaVersion,
+      v22MigrationHistory: parsed.v22MigrationHistory || [],
+      v23SchemaVersion: parsed.v23SchemaVersion,
+      v23MigrationHistory: parsed.v23MigrationHistory || [],
+      v24SchemaVersion: parsed.v24SchemaVersion,
+      v24MigrationHistory: parsed.v24MigrationHistory || [],
+      v24UserSessions: parsed.v24UserSessions || [],
+      v25SchemaVersion: parsed.v25SchemaVersion,
+      v25MigrationHistory: parsed.v25MigrationHistory || [],
+      communicationMessages: parsed.communicationMessages || [],
+      accountingEntries: parsed.accountingEntries || [],
+      boardingAttendanceLogs: parsed.boardingAttendanceLogs || [],
+      housePointsLogs: parsed.housePointsLogs || [],
+      pocketMoneyLedger: parsed.pocketMoneyLedger || [],
+      primaryMealsTransportLogs: parsed.primaryMealsTransportLogs || [],
+      v26SchemaVersion: parsed.v26SchemaVersion,
+      v26MigrationHistory: parsed.v26MigrationHistory || [],
+      v26GradingScales: parsed.v26GradingScales || [],
+      v26PleReadinessRecords: parsed.v26PleReadinessRecords || [],
+      v26Transcripts: parsed.v26Transcripts || [],
+      v26TvetAssessments: parsed.v26TvetAssessments || [],
+      v26TimetableVersions: parsed.v26TimetableVersions || [],
+      v26ChartOfAccounts: parsed.v26ChartOfAccounts || [],
+      v26FinancialPeriods: parsed.v26FinancialPeriods || [],
+      v26BankReconciliations: parsed.v26BankReconciliations || [],
     };
     const { migrated } = runServerMigrations(inMemoryCache);
     if (migrated) {

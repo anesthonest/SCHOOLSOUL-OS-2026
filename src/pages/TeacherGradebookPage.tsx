@@ -222,13 +222,13 @@ export const TeacherGradebookPage: React.FC = () => {
         </div>
       )}
 
-      <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <label className="text-xs font-bold text-slate-300">Select Assessment:</label>
+      <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0 flex-1">
+          <label className="text-xs font-bold text-slate-300 shrink-0">Select Assessment:</label>
           <select
             value={selectedAssessmentId}
             onChange={(e) => setSelectedAssessmentId(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-bold"
+            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-bold"
           >
             {assessments.map((a) => (
               <option key={a.id} value={a.id}>
@@ -246,8 +246,8 @@ export const TeacherGradebookPage: React.FC = () => {
         )}
       </div>
 
-      <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 overflow-x-auto">
-        <div className="flex items-center justify-between mb-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <h2 className="text-xs font-bold text-white uppercase tracking-wider">
             {terms.learnerSingular} Marks Entry Sheet ({students.length} Candidates)
           </h2>
@@ -261,18 +261,9 @@ export const TeacherGradebookPage: React.FC = () => {
             No enrolled active {terms.learnerPlural.toLowerCase()} found in {selectedAssessment?.classGrade || 'this level'}. Register or assign {terms.learnerPlural.toLowerCase()} first.
           </div>
         ) : (
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
-                <th className="pb-3">{terms.learnerSingular} Name</th>
-                <th className="pb-3">{terms.isHigherEd ? 'Reg / Student No.' : 'Admission No.'}</th>
-                <th className="pb-3 text-center">Score / {selectedAssessment?.maxScore || 100}</th>
-                <th className="pb-3 text-center">Percentage</th>
-                <th className="pb-3 text-center">Calculated Grade</th>
-                <th className="pb-3">{terms.educatorSingular} Remarks / Feedback</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800 text-slate-300">
+          <>
+            {/* Mobile & portrait tablet card layout (below lg) — zero cramped headers or clipped inputs */}
+            <div className="space-y-3 lg:hidden">
               {students.map((student) => {
                 const entry = markEntries[student.studentId] || { rawScore: null, teacherComments: '' };
                 const max = selectedAssessment ? selectedAssessment.maxScore : 100;
@@ -283,32 +274,20 @@ export const TeacherGradebookPage: React.FC = () => {
                 const percent = computed ? Math.round(computed.percentage) : null;
 
                 return (
-                  <tr key={student.id} className="hover:bg-slate-800/40 transition-colors">
-                    <td className="py-3.5">
-                      <div className="font-bold text-white">{student.fullName}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {student.programmeName || `${student.stream || 'A'} Stream`}
+                  <div
+                    key={student.id}
+                    className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm text-white truncate">{student.fullName}</div>
+                        <div className="text-[11px] text-slate-400 font-mono truncate">
+                          {student.admissionNumber} • {student.programmeName || `${student.stream || 'A'} Stream`}
+                        </div>
                       </div>
-                    </td>
-                    <td className="py-3.5 font-mono text-[11px] text-slate-400">{student.admissionNumber}</td>
-                    <td className="py-3.5 text-center">
-                      <input
-                        type="number"
-                        min={0}
-                        max={max}
-                        placeholder="—"
-                        value={hasScore ? entry.rawScore! : ''}
-                        onChange={(e) => handleScoreChange(student.studentId, e.target.value)}
-                        className="w-20 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center font-mono font-bold text-white text-xs focus:border-violet-500"
-                      />
-                    </td>
-                    <td className="py-3.5 text-center font-mono tabular-nums font-bold text-slate-200">
-                      {percent !== null ? `${percent}%` : '—'}
-                    </td>
-                    <td className="py-3.5 text-center">
                       {computed ? (
                         <span
-                          className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold border ${
+                          className={`shrink-0 px-2 py-1 rounded-md text-[10px] font-extrabold border ${
                             computed.passed && (percent ?? 0) >= 75
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               : computed.passed
@@ -317,27 +296,133 @@ export const TeacherGradebookPage: React.FC = () => {
                           }`}
                         >
                           {computed.letterGrade}
-                          {terms.isHigherEd && activeGradingModel.includes('GPA') ? ` (GP ${computed.gradePoint.toFixed(1)})` : ''}
-                          {' '}({computed.descriptor})
                         </span>
                       ) : (
-                        <span className="text-[10px] text-slate-500">Pending</span>
+                        <span className="shrink-0 text-[10px] text-slate-500 font-semibold">Pending</span>
                       )}
-                    </td>
-                    <td className="py-3.5">
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 items-end">
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                          Score / {max}
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={max}
+                          placeholder="—"
+                          value={hasScore ? entry.rawScore! : ''}
+                          onChange={(e) => handleScoreChange(student.studentId, e.target.value)}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-center font-mono font-bold text-white text-sm focus:border-violet-500"
+                        />
+                      </label>
+                      <div className="min-h-[44px] px-3 py-2 rounded-lg bg-slate-900/60 border border-slate-800 flex flex-col justify-center">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400">Percentage</span>
+                        <span className="font-mono tabular-nums font-bold text-sm text-slate-100">
+                          {percent !== null ? `${percent}%` : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {terms.educatorSingular} Remarks
+                      </span>
                       <input
                         type="text"
                         placeholder="Feedback comment..."
                         value={entry.teacherComments}
                         onChange={(e) => handleCommentChange(student.studentId, e.target.value)}
-                        className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
                       />
-                    </td>
-                  </tr>
+                    </label>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
+            </div>
+
+            {/* Desktop table layout (lg+) */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
+                    <th className="pb-3 pr-3">{terms.learnerSingular} Name</th>
+                    <th className="pb-3 pr-3 whitespace-nowrap">{terms.isHigherEd ? 'Reg / Student No.' : 'Admission No.'}</th>
+                    <th className="pb-3 px-2 text-center whitespace-nowrap">Score / {selectedAssessment?.maxScore || 100}</th>
+                    <th className="pb-3 px-2 text-center whitespace-nowrap">Percentage</th>
+                    <th className="pb-3 px-2 text-center whitespace-nowrap">Calculated Grade</th>
+                    <th className="pb-3 pl-2">{terms.educatorSingular} Remarks / Feedback</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800 text-slate-300">
+                  {students.map((student) => {
+                    const entry = markEntries[student.studentId] || { rawScore: null, teacherComments: '' };
+                    const max = selectedAssessment ? selectedAssessment.maxScore : 100;
+                    const hasScore = entry.rawScore !== null && entry.rawScore !== undefined;
+                    const computed = hasScore
+                      ? computeSectorGrade(entry.rawScore as number, max, activeGradingModel)
+                      : null;
+                    const percent = computed ? Math.round(computed.percentage) : null;
+
+                    return (
+                      <tr key={student.id} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3.5 pr-3">
+                          <div className="font-bold text-white">{student.fullName}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {student.programmeName || `${student.stream || 'A'} Stream`}
+                          </div>
+                        </td>
+                        <td className="py-3.5 pr-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">{student.admissionNumber}</td>
+                        <td className="py-3.5 px-2 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            max={max}
+                            placeholder="—"
+                            value={hasScore ? entry.rawScore! : ''}
+                            onChange={(e) => handleScoreChange(student.studentId, e.target.value)}
+                            className="w-20 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-center font-mono font-bold text-white text-xs focus:border-violet-500"
+                          />
+                        </td>
+                        <td className="py-3.5 px-2 text-center font-mono tabular-nums font-bold text-slate-200 whitespace-nowrap">
+                          {percent !== null ? `${percent}%` : '—'}
+                        </td>
+                        <td className="py-3.5 px-2 text-center whitespace-nowrap">
+                          {computed ? (
+                            <span
+                              className={`px-2.5 py-1 rounded-md text-[10px] font-extrabold border ${
+                                computed.passed && (percent ?? 0) >= 75
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                  : computed.passed
+                                  ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                                  : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                              }`}
+                            >
+                              {computed.letterGrade}
+                              {terms.isHigherEd && activeGradingModel.includes('GPA') ? ` (GP ${computed.gradePoint.toFixed(1)})` : ''}
+                              {' '}({computed.descriptor})
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-500">Pending</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 pl-2">
+                          <input
+                            type="text"
+                            placeholder="Feedback comment..."
+                            value={entry.teacherComments}
+                            onChange={(e) => handleCommentChange(student.studentId, e.target.value)}
+                            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

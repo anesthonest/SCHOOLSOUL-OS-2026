@@ -230,7 +230,7 @@ export const GlobalEducationFrameworkPage: React.FC<GlobalEducationFrameworkPage
               SchoolSoul Global Education Framework
             </h1>
             <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm max-w-3xl">
-              Universal, multi-country education operating system separating global core operations from plug-and-play country curricula, grading scales, academic calendars, and EMIS reporting.
+              Manage country curricula, grading scales, calendars, and ministry reporting from one place.
             </p>
           </div>
 
@@ -295,23 +295,23 @@ export const GlobalEducationFrameworkPage: React.FC<GlobalEducationFrameworkPage
       {/* V19.0 Live Operational Workspaces Bridge */}
       {onNavigate && (() => {
         const v19Workspaces = [
-          { id: 'global-country-config', label: 'Country & Language Packs', desc: 'Active country pack, RTL & offline cache' },
-          { id: 'qualification-mapping', label: 'Qualification Mapping', desc: 'ACQF, IUCEA-EAC & ISCED-2011 rules' },
-          { id: 'institution-verification', label: 'Identity Verification', desc: 'Document review & verification status' },
-          { id: 'global-finance', label: 'Multi-Currency Finance', desc: 'FX snapshots, invoices & receipts' },
-          { id: 'student-mobility', label: 'Cross-Border Mobility', desc: 'Consent-gated transfer packages' },
-          { id: 'authority-interop', label: 'Authority Adapters', desc: 'Country EMIS exports & acknowledgments' },
-          { id: 'ecosystem-benchmarking', label: 'Continental Benchmarking', desc: 'Privacy-preserving k >= 3 cohorts' },
+          { id: 'global-country-config', label: 'Country & Language', desc: 'Set country, language, and offline cache' },
+          { id: 'qualification-mapping', label: 'Qualification Mapping', desc: 'Compare certificates across countries' },
+          { id: 'institution-verification', label: 'School Verification', desc: 'Submit documents and check status' },
+          { id: 'global-finance', label: 'Multi-Currency & FX', desc: 'Invoices, receipts, and exchange rates' },
+          { id: 'student-mobility', label: 'Student Transfers', desc: 'Send records with parent consent' },
+          { id: 'authority-interop', label: 'Ministry Reports', desc: 'Export official returns and logs' },
+          { id: 'ecosystem-benchmarking', label: 'Peer Benchmarking', desc: 'Anonymous school comparisons' },
         ].filter((ws) => !user || checkRouteAccess(user, activeRole, ws.id, hasPermission, undefined, schoolProfile).allowed);
         if (v19Workspaces.length === 0) return null;
         return (
           <div className="bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                V19.0 Live Operational Workspaces
+                Global Workspaces
               </h2>
               <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                {v19Workspaces.length} Permitted Modules
+                {v19Workspaces.length} Available
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

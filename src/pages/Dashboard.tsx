@@ -263,7 +263,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           >
             <div className="min-w-0">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Active Tenant Accounts
+                Active Users
               </p>
               <p className="text-xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">
                 {workspace.systemSummary?.totalSystemUsers?.toLocaleString()}
@@ -282,7 +282,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         >
           <div className="min-w-0">
             <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Database &amp; Sync Engine
+              Sync Status
             </p>
             <p className="text-sm font-semibold text-slate-900 dark:text-white mt-1 truncate">
               {activeDbEngine}
@@ -354,7 +354,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                   {activePreset.label}
                 </h3>
                 <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold">
-                  Dedicated Sector Environment
+                  Locked Sector
                 </span>
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   · {activeSubTypeLabel}
@@ -502,7 +502,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <div className="space-y-0.5 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Global Framework &amp; Localization
+                      Country &amp; Language
                     </h3>
                     <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">
                       {displayCountry}

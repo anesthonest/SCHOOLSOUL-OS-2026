@@ -5,6 +5,7 @@ import {
   Download,
   Lock,
 } from 'lucide-react';
+import { V26AccountingStatementsBar } from '../components/V26Panels';
 import {
   getStudentFeeAccounts,
   getPaymentRecords,
@@ -165,6 +166,7 @@ export const FinancialReportingPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      <V26AccountingStatementsBar />
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>

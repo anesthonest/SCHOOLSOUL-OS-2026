@@ -8,6 +8,9 @@ import {
   belongsToTenant,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { operationsRepo } from '../db/relational/v23Repositories';
+import { v25StudentRepo } from '../db/relational/v25Repositories';
 
 const router = Router();
 
@@ -32,9 +35,20 @@ function generateNextAdmNumber(db: any, schoolId: string, year: number): string 
   return candidate;
 }
 
-// GET all admissions (Protected & Tenant Isolated)
-router.get('/', requireAuth, requirePermission('Admissions Engine', 'View'), (req: AuthenticatedRequest, res) => {
+// GET all admissions (Protected, Tenant Isolated, V23 PostgreSQL-first)
+router.get('/', requireAuth, requirePermission('Admissions Engine', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const pgExec = resolveOperationalPgExecutor();
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const admissions = await operationsRepo.listAdmissions(pgExec, schoolId, {
+        status: req.query.status ? String(req.query.status) : undefined,
+        grade: req.query.grade ? String(req.query.grade) : undefined,
+        search: req.query.search ? String(req.query.search) : undefined,
+      });
+      return res.json({ admissions, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
+
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const { status, grade, intake, search } = req.query;
@@ -65,13 +79,21 @@ router.get('/', requireAuth, requirePermission('Admissions Engine', 'View'), (re
 
     res.json({ admissions: results });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message, code: error.code });
   }
 });
 
 // GET single admission by ID (Protected & Tenant Isolated)
-router.get('/:id', requireAuth, requirePermission('Admissions Engine', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/:id', requireAuth, requirePermission('Admissions Engine', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const pgExec = resolveOperationalPgExecutor();
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const application = await operationsRepo.getAdmissionById(pgExec, schoolId, req.params.id);
+      if (!application) return res.status(404).json({ error: 'Admission application not found' });
+      return res.json({ application, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
+
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const application = (db.admissions || []).find(
@@ -82,26 +104,59 @@ router.get('/:id', requireAuth, requirePermission('Admissions Engine', 'View'), 
     }
     res.json({ application });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message, code: error.code });
   }
 });
 
 // POST create admission application (Protected & Tenant Scoped)
-router.post('/', requireAuth, requirePermission('Admissions Engine', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requireAuth, requirePermission('Admissions Engine', 'Create'), async (req: AuthenticatedRequest, res) => {
   try {
     const data = req.body;
     if (!data.applicantFirstName || !data.applicantLastName || !data.appliedGrade) {
       return res.status(400).json({ error: 'First name, last name, and applied class are required.' });
     }
+    const now = new Date().toISOString();
+    const year = new Date().getFullYear();
+
+    const pgExec = resolveOperationalPgExecutor();
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const existing = await operationsRepo.listAdmissions(pgExec, schoolId);
+      const applicationNumber = `APP-${year}-${String(existing.length + 1).padStart(4, '0')}`;
+      const newApplication = {
+        id: 'app-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
+        schoolId,
+        applicationNumber,
+        applicantFirstName: String(data.applicantFirstName).trim(),
+        applicantMiddleName: data.applicantMiddleName ? String(data.applicantMiddleName).trim() : '',
+        applicantLastName: String(data.applicantLastName).trim(),
+        applicantFullName: `${data.applicantFirstName} ${data.applicantMiddleName ? data.applicantMiddleName + ' ' : ''}${data.applicantLastName}`.trim(),
+        dateOfBirth: data.dateOfBirth || '',
+        gender: data.gender || 'Male',
+        appliedGrade: data.appliedGrade,
+        residenceType: data.residenceType || 'Day',
+        academicYear: data.academicYear || String(year),
+        status: data.status || 'Submitted',
+        guardianName: data.guardianName || '',
+        guardianPhone: data.guardianPhone || '',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const saved = await operationsRepo.createAdmissionWithAudit(pgExec, schoolId, newApplication, {
+        userId: data.operatorUserId || req.user?.id,
+        username: data.operatorUsername || req.user?.username,
+        userRole: req.user?.role,
+      });
+      return res.json({ success: true, application: saved, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
+
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
 
     const tenantAdmissions = (db.admissions || []).filter((a: any) => matchesAdmissionTenant(a.schoolId, schoolId, db));
     const count = tenantAdmissions.length + 1;
-    const year = new Date().getFullYear();
     const applicationNumber = `APP-${year}-${String(count).padStart(4, '0')}`;
 
-    const now = new Date().toISOString();
     const newApplication = {
       id: 'app-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
       schoolId,
@@ -159,7 +214,7 @@ router.post('/', requireAuth, requirePermission('Admissions Engine', 'Create'), 
     writeServerDB(db);
     res.json({ success: true, application: newApplication });
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(error.status || 500).json({ error: error.message, code: error.code });
   }
 });
 
@@ -169,10 +224,23 @@ router.put(
   requireAuth,
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Director of Studies (DOS)', 'Academic Administrator', 'Academic Registrar', 'Dean', 'Admissions Officer', 'Registrar'),
   requirePermission('Admissions Engine', 'Edit'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const { id } = req.params;
       const updates = req.body;
+      const pgExec = resolveOperationalPgExecutor();
+      if (pgExec) {
+        const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+        const existing = await operationsRepo.getAdmissionById(pgExec, schoolId, id);
+        if (!existing) return res.status(404).json({ error: 'Application not found in your school' });
+        const updated = { ...existing, ...updates, schoolId, updatedAt: new Date().toISOString() };
+        const saved = await operationsRepo.createAdmissionWithAudit(pgExec, schoolId, updated, {
+          userId: req.user?.id,
+          username: req.user?.username,
+          userRole: req.user?.role,
+        });
+        return res.json({ success: true, application: saved, storageEngine: 'POSTGRES_RELATIONAL' });
+      }
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
 
@@ -228,10 +296,23 @@ router.post(
   requireAuth,
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar', 'Admissions Officer', 'Registrar'),
   requirePermission('Admissions Engine', 'Edit'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const { id } = req.params;
       const { classGrade, stream, houseOrDorm, programmeId, programmeName, facultyName, campusName, studyMode, operatorUserId, operatorUsername } = req.body;
+      const pgExec = resolveOperationalPgExecutor();
+      if (pgExec) {
+        const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+        const enrolled = await v25StudentRepo.enrollAdmissionAtomically(
+          pgExec,
+          schoolId,
+          id,
+          { classGrade, stream, houseOrDorm, programmeId, programmeName, facultyName, campusName, studyMode },
+          { userId: operatorUserId || req.user?.id, username: operatorUsername || req.user?.username, userRole: req.user?.role }
+        );
+        if (!enrolled) return res.status(404).json({ error: 'Application not found in your school' });
+        return res.json({ success: true, ...enrolled, storageEngine: 'POSTGRES_RELATIONAL' });
+      }
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
 

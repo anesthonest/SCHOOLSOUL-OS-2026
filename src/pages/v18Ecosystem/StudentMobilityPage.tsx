@@ -244,10 +244,10 @@ export const StudentMobilityPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <ArrowLeftRight className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-            Student Mobility & Academic Record Portability
+            Student Transfers
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Consent-gated, cryptographically signed student transfer packages preserving source history at {schoolProfile?.schoolName || 'Active Institution'}.
+            Send signed student records with consent. Original history stays saved at {schoolProfile?.schoolName || 'your school'}.
           </p>
         </div>
         <button
@@ -330,11 +330,11 @@ export const StudentMobilityPage: React.FC = () => {
               placeholder="Receiving Institution Name"
               className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
             />
-            <div className="grid grid-cols-[1fr_5.5rem] gap-2">
+            <div className="grid grid-cols-[minmax(0,1fr)_4.5rem] gap-2">
               <select
                 value={destSector}
                 onChange={(e) => setDestSector(e.target.value)}
-                className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+                className="w-full min-w-0 min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
               >
                 <option value="PRIMARY">PRIMARY</option>
                 <option value="SECONDARY">SECONDARY</option>
@@ -344,9 +344,9 @@ export const StudentMobilityPage: React.FC = () => {
                 type="text"
                 value={destCountry}
                 onChange={(e) => setDestCountry(e.target.value.toUpperCase())}
-                placeholder="Country (e.g. UG)"
+                placeholder="UG"
                 maxLength={3}
-                className="min-h-[44px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 uppercase"
+                className="w-full min-w-0 min-h-[44px] px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-center text-slate-900 dark:text-slate-100 uppercase"
               />
             </div>
             <button type="submit" className="w-full min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">

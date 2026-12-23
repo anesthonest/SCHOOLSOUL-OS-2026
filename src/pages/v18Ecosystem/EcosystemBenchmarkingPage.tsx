@@ -50,10 +50,10 @@ export const EcosystemBenchmarkingPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-            Privacy-Preserving Ecosystem Peer Benchmarking
+            Peer Benchmarking
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Same-sector anonymized peer comparisons enforcing minimum cohort size k &ge; 3 and explicit coverage disclosure ({schoolProfile?.schoolName || 'Active Institution'}).
+            Anonymous comparisons for the same sector. Results are hidden when fewer than 3 schools report ({schoolProfile?.schoolName || 'your school'}).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

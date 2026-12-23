@@ -13,11 +13,35 @@ import {
 } from '../middleware/authMiddleware';
 import { DEFAULT_ACADEMIC_RULES_BY_SECTOR, EDUCATION_SECTOR_PRESETS } from '../../src/services/sectorConfig';
 import type { EducationSector } from '../../src/types';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v24Repo } from '../db/relational/v24Repositories';
 
 const router = Router();
 
+function getSchoolPgOrRespond503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false as const };
+  } catch (err: any) {
+    res.status(503).json({ error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true as const };
+  }
+}
+
 // Get school profile & setup status (tenant-aware when authenticated)
-router.get('/profile', (req: AuthenticatedRequest, res) => {
+router.get('/profile', async (req: AuthenticatedRequest, res) => {
+  const { exec, failed } = getSchoolPgOrRespond503(res);
+  if (failed) return;
+  if (exec) {
+    try {
+      const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+      const profile = await v24Repo.getInstitutionProfile(exec, schoolId);
+      const isConfigured = Boolean(profile && (profile.isConfigured || profile.status === 'ACTIVE' || profile.schoolName));
+      return res.json({ schoolProfile: profile, isConfigured });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
   const db = readServerDB();
   const schoolId = req.user ? resolveTenantSchoolId(req, db) : (db.schoolProfile?.id || 'school-ug-001');
   const inst = req.user ? resolveAuthoritativeInstitution(db, schoolId) : db.schoolProfile;
@@ -223,15 +247,23 @@ router.post('/setup', async (req, res) => {
 });
 
 // Check duplicate school registration
-router.get('/check-duplicates', (req, res) => {
+router.get('/check-duplicates', async (req, res) => {
   try {
-    const db = readServerDB();
     const queryName = (req.query.name as string || '').toLowerCase().trim();
     const queryCountry = (req.query.country as string || '').toLowerCase().trim();
 
     if (!queryName || queryName.length < 3) {
       return res.json({ hasDuplicates: false, matches: [] });
     }
+
+    const { exec, failed } = getSchoolPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const matches = await v24Repo.findDuplicateInstitutions(exec, queryName);
+      return res.json({ hasDuplicates: matches.length > 0, matches });
+    }
+
+    const db = readServerDB();
 
     const currentSchool = db.schoolProfile;
     const matches = [];
@@ -325,7 +357,31 @@ router.post('/migrate-country', requireAuth, requireRoles('Administrator', 'Scho
 });
 
 // Multi-School Memberships
-router.get('/memberships', (req: AuthenticatedRequest, res) => {
+router.get('/memberships', async (req: AuthenticatedRequest, res) => {
+  const { exec, failed } = getSchoolPgOrRespond503(res);
+  if (failed) return;
+  if (exec) {
+    try {
+      const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+      const rows = await v24Repo.listMembershipsForUser(exec, schoolId, req.user?.id);
+      const memberships = rows.map((r: any) => ({
+        schoolId: r.school_id,
+        schoolName: r.school_name,
+        countryCode: r.country_code || 'UG',
+        countryName: r.country || 'Uganda',
+        flagEmoji: r.country_code === 'KE' ? '🇰🇪' : r.country_code === 'TZ' ? '🇹🇿' : r.country_code === 'RW' ? '🇷🇼' : '🇺🇬',
+        role: r.role_name || req.user?.role || 'Headteacher',
+        status: r.status || 'ACTIVE',
+        currency: r.currency_code || 'UGX',
+        educationSector: r.operating_sector,
+        isDefault: Boolean(r.is_primary ?? true),
+      }));
+      return res.json({ memberships });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
   const db = readServerDB();
   const schoolId = req.user ? resolveTenantSchoolId(req, db) : (db.schoolProfile?.id || 'school-ug-001');
   const school = resolveAuthoritativeInstitution(db, schoolId) || db.schoolProfile;
@@ -348,8 +404,42 @@ router.get('/memberships', (req: AuthenticatedRequest, res) => {
 });
 
 // Update school profile (Protected - rejects unapproved direct sector switches with 403 SECTOR_LOCKED_USE_GOVERNANCE)
-router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar'), (req: AuthenticatedRequest, res) => {
+router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar'), async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec, failed } = getSchoolPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+      const requestedSector = req.body?.educationSector ? normalizeSectorCode(req.body.educationSector) : null;
+      const result = await v24Repo.updateInstitutionProfileTx(exec, schoolId, {
+        updates: req.body || {},
+        requestedSector,
+        expectedVersion: req.body?.version !== undefined ? Number(req.body.version) : undefined,
+        actorUserId: req.user?.id || 'admin',
+        actorUsername: req.user?.username || 'Administrator',
+        actorRole: req.user?.role || 'Headteacher',
+      });
+      if ('notFound' in result) return res.status(404).json({ error: 'School not found' });
+      if ('sectorLocked' in result) {
+        return res.status(403).json({
+          success: false,
+          code: 'SECTOR_LOCKED_USE_GOVERNANCE',
+          error: `Sector modification rejected: Institution is permanently locked to '${result.activeSector}'.`,
+          activeSector: result.activeSector,
+          requestedSector: result.requestedSector,
+        });
+      }
+      if ('conflict' in result) {
+        return res.status(409).json({
+          success: false,
+          code: 'OPTIMISTIC_LOCK_CONFLICT',
+          error: 'School profile was updated by another session. Reload and retry.',
+          currentVersion: result.currentVersion,
+        });
+      }
+      return res.json({ success: true, schoolProfile: result.schoolProfile });
+    }
+
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const activeSector = resolveAuthoritativeSector(db, schoolId);
@@ -427,8 +517,18 @@ router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner'
 // ==========================================
 
 // 1. Get Headteacher Tenure History
-router.get('/headteacher-history', (req, res) => {
+router.get('/headteacher-history', async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec, failed } = getSchoolPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
+      const history = await v24Repo.listHeadteacherHistory(exec, schoolId);
+      const users = await v24Repo.listUsersInTenant(exec, schoolId);
+      const currentHeadteacher = users.find((u: any) => u?.role === 'Head Teacher' || u?.role === 'Headteacher') || null;
+      return res.json({ headteacherHistory: history, currentHeadteacher });
+    }
+
     const db = readServerDB();
     if (!db.headteacherHistory || db.headteacherHistory.length === 0) {
       // If empty, initialize with current headteacher from users or school setup

@@ -14,6 +14,7 @@ import {
   Trash2,
   ChevronDown,
 } from 'lucide-react';
+import { V26TimetableVersionBar } from '../components/V26Panels';
 import {
   getTimetableSlots,
   getSchoolClasses,
@@ -25,6 +26,7 @@ import {
   deleteTimetableSlot,
 } from '../services/academicsApi';
 import { useAuth } from '../context/AuthContext';
+import { API_BASE, getAuthHeaders } from '../services/api';
 import { getSectorTerminology, resolveInstitutionSector, getDefaultClassesForSector } from '../services/sectorConfig';
 import type { TimetableSlot, SchoolClass, Subject, AcademicYearConfig, AcademicTermConfig } from '../types';
 
@@ -54,6 +56,8 @@ export const TimetableEnginePage: React.FC = () => {
   const [teacherName, setTeacherName] = useState('Mr. Okello Patrick');
   const [roomName, setRoomName] = useState('Room 101');
   const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
+  const [solverStatus, setSolverStatus] = useState<{ type: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [solverBusy, setSolverBusy] = useState(false);
 
   const days: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday')[] = useMemo(
     () => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
@@ -228,6 +232,7 @@ export const TimetableEnginePage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      <V26TimetableVersionBar />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -239,7 +244,94 @@ export const TimetableEnginePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            disabled={solverBusy}
+            onClick={async () => {
+              setSolverBusy(true);
+              try {
+                const res = await fetch(`${API_BASE}/academics/timetable/conflicts`, { headers: getAuthHeaders() });
+                const data = await res.json();
+                setSolverStatus({
+                  type: data.conflictCount > 0 ? 'warn' : 'ok',
+                  text: data.conflictCount > 0
+                    ? `${data.conflictCount} unresolved conflict(s) found.`
+                    : `No conflicts across ${data.slotCount || 0} slot(s). Ready to approve.`,
+                });
+              } catch (err: any) {
+                setSolverStatus({ type: 'err', text: err?.message || 'Conflict check failed.' });
+              } finally {
+                setSolverBusy(false);
+              }
+            }}
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold border border-amber-500/30 flex items-center gap-1.5"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" /> Check Conflicts
+          </button>
+          <button
+            disabled={solverBusy || subjects.length === 0}
+            onClick={async () => {
+              setSolverBusy(true);
+              try {
+                const reqs = subjects.slice(0, 6).map((subj, idx) => ({
+                  classGrade: selectedClass,
+                  stream: selectedStream,
+                  subjectId: subj.id,
+                  subjectName: subj.subjectName,
+                  teacherId: `t-${idx + 1}`,
+                  teacherName: teacherName || 'Staff Teacher',
+                  roomName: `Room ${101 + idx}`,
+                  periodsPerWeek: idx < 2 ? 4 : 3,
+                  allowDouble: idx === 0,
+                }));
+                const res = await fetch(`${API_BASE}/academics/timetable/generate`, {
+                  method: 'POST',
+                  headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+                  body: JSON.stringify({ requests: reqs, commit: true, breakAfterPeriods: [3, 6] }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Generation failed.');
+                setSolverStatus({
+                  type: data.conflicts?.length ? 'warn' : 'ok',
+                  text: `Constraint solver placed ${data.generatedSlots?.length || 0} slot(s); ${data.unplaced?.length || 0} unplaced; ${data.conflicts?.length || 0} conflicts.`,
+                });
+                await loadData();
+              } catch (err: any) {
+                setSolverStatus({ type: 'err', text: err?.message || 'Generation failed.' });
+              } finally {
+                setSolverBusy(false);
+              }
+            }}
+            className="px-3 py-2 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 text-xs font-bold border border-amber-500/40 flex items-center gap-1.5"
+          >
+            <Calendar className="w-3.5 h-3.5" /> Auto-Generate
+          </button>
+          <button
+            disabled={solverBusy}
+            onClick={async () => {
+              setSolverBusy(true);
+              try {
+                const res = await fetch(`${API_BASE}/academics/timetable/approve`, {
+                  method: 'POST',
+                  headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  setSolverStatus({ type: 'warn', text: data.error || 'Cannot approve timetable.' });
+                } else {
+                  setSolverStatus({ type: 'ok', text: `Approved ${data.approvedCount || 0} conflict-free slot(s).` });
+                  await loadData();
+                }
+              } catch (err: any) {
+                setSolverStatus({ type: 'err', text: err?.message || 'Approval failed.' });
+              } finally {
+                setSolverBusy(false);
+              }
+            }}
+            className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 text-xs font-bold border border-emerald-500/40 flex items-center gap-1.5"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" /> Approve
+          </button>
           <button
             onClick={() => window.print()}
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 flex items-center gap-2"
@@ -254,6 +346,21 @@ export const TimetableEnginePage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {solverStatus && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+            solverStatus.type === 'ok'
+              ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+              : solverStatus.type === 'warn'
+                ? 'bg-amber-950/40 border-amber-500/40 text-amber-200'
+                : 'bg-rose-950/40 border-rose-500/40 text-rose-200'
+          }`}
+        >
+          {solverStatus.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
+          <span>{solverStatus.text}</span>
+        </div>
+      )}
 
       {/* Selector Bar: Responsive Matrix with 48px touch targets */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">

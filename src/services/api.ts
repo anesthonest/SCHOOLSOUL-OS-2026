@@ -4,15 +4,21 @@ import type { SchoolProfile, User, RoleDefinition, SystemSettings, AuditLog, Syn
 export const API_BASE = ((import.meta as any).env?.VITE_API_URL ? `${(import.meta as any).env.VITE_API_URL}/api` : '/api');
 
 export function getAuthHeaders(customHeaders: Record<string, string> = {}): Record<string, string> {
+  const isDemoActive =
+    typeof window !== 'undefined' && sessionStorage.getItem('schoolsoul_demo_active') === 'true';
+  const demoToken = typeof window !== 'undefined' ? sessionStorage.getItem('schoolsoul_demo_token') : null;
   const token =
+    (isDemoActive && demoToken) ||
     localStorage.getItem('schoolsoul_token') ||
     sessionStorage.getItem('schoolsoul_token') ||
     localStorage.getItem('schoolsoul_jwt_token') ||
     sessionStorage.getItem('schoolsoul_jwt_token') ||
     localStorage.getItem('schoolsoul_auth_token') ||
     sessionStorage.getItem('schoolsoul_auth_token');
-  const userStr = localStorage.getItem('schoolsoul_user') || sessionStorage.getItem('schoolsoul_user');
-  let schoolId = localStorage.getItem('schoolsoul_active_school_id') || '';
+  const userStr = isDemoActive
+    ? sessionStorage.getItem('schoolsoul_demo_user') || localStorage.getItem('schoolsoul_user')
+    : localStorage.getItem('schoolsoul_user') || sessionStorage.getItem('schoolsoul_user');
+  let schoolId = isDemoActive ? 'demo-tenant-v20' : (localStorage.getItem('schoolsoul_active_school_id') || '');
   let userId = localStorage.getItem('schoolsoul_user_id') || '';
   let userRole = localStorage.getItem('schoolsoul_user_role') || '';
   let userName = localStorage.getItem('schoolsoul_user_name') || '';

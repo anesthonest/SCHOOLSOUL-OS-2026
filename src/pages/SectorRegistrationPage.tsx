@@ -612,7 +612,7 @@ export const SectorRegistrationPage: React.FC<SectorRegistrationPageProps> = ({
                 Register {meta.title} Institution
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                {meta.subtitle}. Once activated, your workspace locks cleanly to this environment.
+                {meta.subtitle}. Your school stays locked to this sector after activation.
               </p>
             </div>
 
@@ -682,10 +682,10 @@ export const SectorRegistrationPage: React.FC<SectorRegistrationPageProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>
                   <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                    1. Choose Institutional Category
+                    1. Choose School Type
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Tailors grade levels, curriculum standards, and navigation modules to your exact model.
+                    Sets your classes, grading, and tools.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -840,10 +840,10 @@ export const SectorRegistrationPage: React.FC<SectorRegistrationPageProps> = ({
             <div className="space-y-5">
               <div className="pb-3 border-b border-slate-100 dark:border-slate-800">
                 <h2 className="text-lg font-black text-slate-900 dark:text-white">
-                  2. Institution Identity & Contact
+                  2. School Details &amp; Contact
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Official details used on your transcripts, report cards, fee receipts, and credential verification.
+                  Shown on reports, transcripts, and fee receipts.
                 </p>
               </div>
 

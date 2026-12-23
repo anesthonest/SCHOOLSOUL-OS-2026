@@ -47,6 +47,7 @@ import { CountryMigrationModal } from '../components/modals/CountryMigrationModa
 import { GlobalCountriesService } from '../framework/globalCountries';
 import { CountryFrameworkRegistry } from '../framework/countryRegistry';
 import { SupportedCountryCode } from '../framework/types';
+import { SetupReadinessCard } from '../components/settings/SetupReadinessCard';
 
 interface SchoolSettingsProps {
   initialTab?: 'profile' | 'sector' | 'branding' | 'academic' | 'operations' | 'country' | 'security' | 'notifications';
@@ -744,7 +745,9 @@ export const SchoolSettings: React.FC<SchoolSettingsProps> = ({ initialTab }) =>
 
       {/* TAB CONTENT: School Profile */}
       {activeTab === 'profile' && (
-        <form onSubmit={handleSaveProfile} className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4 text-xs">
+        <div className="space-y-4">
+          <SetupReadinessCard />
+          <form onSubmit={handleSaveProfile} className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 shadow-xs space-y-4 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">School Name</label>
@@ -827,7 +830,8 @@ export const SchoolSettings: React.FC<SchoolSettingsProps> = ({ initialTab }) =>
               Save Profile Changes
             </button>
           </div>
-        </form>
+          </form>
+        </div>
       )}
 
       {/* TAB CONTENT: Locked Sector Environment, Academic Rules & Governance */}

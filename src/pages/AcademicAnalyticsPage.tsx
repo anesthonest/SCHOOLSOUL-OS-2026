@@ -227,10 +227,10 @@ export const AcademicAnalyticsPage: React.FC<AcademicAnalyticsPageProps> = ({ on
             <span>{schoolProfile?.schoolName || 'SchoolSoul OS'}</span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2 mt-1">
-            <TrendingUp className="w-6 h-6 text-sky-500" /> Academic Performance Analytics
+            <TrendingUp className="w-6 h-6 text-sky-500" /> Academic Reports
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            Live assessment averages, mark sheet readiness, at-risk {terms.learnerPlural.toLowerCase()}, and {terms.unitSingular.toLowerCase()} performance by role.
+            View averages, mark sheets, and {terms.learnerPlural.toLowerCase()} who need support.
           </p>
         </div>
 

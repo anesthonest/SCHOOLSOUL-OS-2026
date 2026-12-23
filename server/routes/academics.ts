@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
+import { detectTimetableConflicts, generateConflictFreeTimetable } from '../services/timetableSolver';
 import {
   requireAuth,
   requireRoles,
@@ -574,6 +575,30 @@ academicsRouter.post('/classes', requirePermission('Academic Structure', 'Create
   res.status(201).json({ success: true, classItem: cls });
 });
 
+academicsRouter.put('/classes/:id', requirePermission('Academic Structure', 'Edit'), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  if (!db.schoolClasses) db.schoolClasses = [];
+  const idx = db.schoolClasses.findIndex((c: any) => c.id === req.params.id && belongsToTenant(c.schoolId, schoolId));
+  if (idx === -1) return res.status(404).json({ success: false, error: 'Class not found.' });
+  const existing = db.schoolClasses[idx];
+  const { className, classCode, level, streams, capacity, classTeacherId, classTeacherName } = req.body;
+  db.schoolClasses[idx] = {
+    ...existing,
+    className: className ? String(className).trim() : existing.className,
+    classCode: classCode ? String(classCode).trim() : existing.classCode,
+    level: level || existing.level,
+    streams: Array.isArray(streams) ? streams : existing.streams,
+    capacity: capacity !== undefined ? Number(capacity) : existing.capacity,
+    classTeacherId: classTeacherId !== undefined ? classTeacherId : existing.classTeacherId,
+    classTeacherName: classTeacherName !== undefined ? classTeacherName : existing.classTeacherName,
+    updatedAt: new Date().toISOString(),
+  };
+  appendAudit(db, req, schoolId, 'CLASS_UPDATE', `Updated class ${db.schoolClasses[idx].className}.`);
+  writeServerDB(db);
+  res.json({ success: true, classItem: db.schoolClasses[idx] });
+});
+
 academicsRouter.get('/departments', requirePermission('Academic Structure', 'View'), (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
@@ -628,18 +653,27 @@ academicsRouter.post(
       const activeSchoolId = resolveTenantSchoolId(req, db);
       if (!db.timetableSlots) db.timetableSlots = [];
 
-      // Conflict check within tenant school
-      const collision = db.timetableSlots.find(
-        (s: any) =>
-          belongsToTenant(s.schoolId, activeSchoolId) &&
-          s.dayOfWeek === dayOfWeek &&
-          Number(s.periodNumber) === Number(periodNumber) &&
-          ((s.classGrade === classGrade && s.stream === stream) || (teacherId && s.teacherId === teacherId && teacherId !== 't-assigned'))
-      );
+      // Conflict check within tenant school (Class, Teacher, and Room)
+      const normRoom = roomName ? String(roomName).trim().toLowerCase() : '';
+      const collision = db.timetableSlots.find((s: any) => {
+        if (!belongsToTenant(s.schoolId, activeSchoolId)) return false;
+        if (s.dayOfWeek !== dayOfWeek || Number(s.periodNumber) !== Number(periodNumber)) return false;
+        const classConflict = s.classGrade === classGrade && s.stream === stream;
+        const teacherConflict = Boolean(teacherId && s.teacherId === teacherId && teacherId !== 't-assigned');
+        const roomConflict = Boolean(normRoom && s.roomName && String(s.roomName).trim().toLowerCase() === normRoom);
+        return classConflict || teacherConflict || roomConflict;
+      });
       if (collision) {
+        const conflictReason =
+          collision.classGrade === classGrade && collision.stream === stream
+            ? `class ${classGrade} (${stream}) is already booked`
+            : teacherId && collision.teacherId === teacherId && teacherId !== 't-assigned'
+              ? `teacher ${collision.teacherName || teacherId} is already assigned`
+              : `room "${roomName}" is already occupied`;
         return res.status(409).json({
           success: false,
-          error: `Timetable collision detected on ${dayOfWeek} Period ${periodNumber} with ${collision.classGrade} (${collision.stream}).`,
+          code: 'TIMETABLE_CONFLICT',
+          error: `Timetable conflict on ${dayOfWeek} Period ${periodNumber}: ${conflictReason} (${collision.classGrade} ${collision.stream}).`,
         });
       }
 
@@ -683,9 +717,25 @@ academicsRouter.put(
       if (!belongsToTenant(db.timetableSlots[index].schoolId, schoolId)) {
         return res.status(403).json({ success: false, error: 'Cross-tenant access denied.' });
       }
+      const next = { ...db.timetableSlots[index], ...req.body };
+      const normRoom = next.roomName ? String(next.roomName).trim().toLowerCase() : '';
+      const collision = db.timetableSlots.find((s: any, i: number) => {
+        if (i === index || !belongsToTenant(s.schoolId, schoolId)) return false;
+        if (s.dayOfWeek !== next.dayOfWeek || Number(s.periodNumber) !== Number(next.periodNumber)) return false;
+        const classConflict = s.classGrade === next.classGrade && s.stream === next.stream;
+        const teacherConflict = Boolean(next.teacherId && s.teacherId === next.teacherId && next.teacherId !== 't-assigned');
+        const roomConflict = Boolean(normRoom && s.roomName && String(s.roomName).trim().toLowerCase() === normRoom);
+        return classConflict || teacherConflict || roomConflict;
+      });
+      if (collision) {
+        return res.status(409).json({
+          success: false,
+          code: 'TIMETABLE_CONFLICT',
+          error: `Timetable conflict on ${next.dayOfWeek} Period ${next.periodNumber} with ${collision.classGrade} (${collision.stream}).`,
+        });
+      }
       db.timetableSlots[index] = {
-        ...db.timetableSlots[index],
-        ...req.body,
+        ...next,
         schoolId,
         updatedAt: new Date().toISOString(),
       };
@@ -715,6 +765,90 @@ academicsRouter.delete(
       appendAudit(db, req, schoolId, 'TIMETABLE_SLOT_DELETE', `Removed timetable slot for ${removed.subjectName} on ${removed.dayOfWeek} P${removed.periodNumber}.`);
       writeServerDB(db);
       res.json({ success: true, message: 'Slot removed from schedule.' });
+    } catch (error: any) {
+      res.status(500).json({ success: false, error: error.message });
+    }
+  }
+);
+
+academicsRouter.get('/timetable/conflicts', (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const slots = (db.timetableSlots || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId));
+    const conflicts = detectTimetableConflicts(slots);
+    res.json({
+      success: true,
+      slotCount: slots.length,
+      conflictCount: conflicts.length,
+      canPublish: conflicts.length === 0,
+      conflicts,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+academicsRouter.post(
+  '/timetable/generate',
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Academic Administrator', 'Director of Studies (DOS)', 'Platform Administrator'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const { requests, days, periodsPerDay, breakAfterPeriods, teacherUnavailable, commit } = req.body || {};
+      if (!Array.isArray(requests) || requests.length === 0) {
+        return res.status(400).json({ success: false, error: 'requests array of class/subject/teacher lesson requirements is required.' });
+      }
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const existingSlots = (db.timetableSlots || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId));
+      const result = generateConflictFreeTimetable({
+        schoolId,
+        days,
+        periodsPerDay,
+        breakAfterPeriods,
+        teacherUnavailable,
+        requests,
+        existingSlots,
+      });
+      if (commit && result.conflicts.length === 0 && result.generatedSlots.length > 0) {
+        if (!db.timetableSlots) db.timetableSlots = [];
+        db.timetableSlots.push(...result.generatedSlots);
+        appendAudit(db, req, schoolId, 'TIMETABLE_GENERATE', `Committed ${result.generatedSlots.length} conflict-free slots via deterministic constraint solver.`);
+        writeServerDB(db);
+      }
+      res.json({ success: true, committed: Boolean(commit && result.conflicts.length === 0), ...result });
+    } catch (error: any) {
+      res.status(500).json({ success: false, error: error.message });
+    }
+  }
+);
+
+academicsRouter.post(
+  '/timetable/approve',
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Academic Administrator', 'Director of Studies (DOS)'),
+  (req: AuthenticatedRequest, res) => {
+    try {
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const slots = (db.timetableSlots || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId));
+      const conflicts = detectTimetableConflicts(slots);
+      if (conflicts.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: 'TIMETABLE_CONFLICTS_REMAIN',
+          error: `Cannot publish timetable: ${conflicts.length} unresolved conflict(s) detected.`,
+          conflicts,
+        });
+      }
+      const now = new Date().toISOString();
+      for (const s of slots) {
+        s.approvalStatus = 'APPROVED';
+        s.approvedByUserId = req.user?.id || 'admin';
+        s.approvedAt = now;
+      }
+      appendAudit(db, req, schoolId, 'TIMETABLE_APPROVE', `Approved and published conflict-free timetable (${slots.length} slots).`);
+      writeServerDB(db);
+      res.json({ success: true, approvedCount: slots.length, approvedAt: now });
     } catch (error: any) {
       res.status(500).json({ success: false, error: error.message });
     }
@@ -1219,6 +1353,27 @@ academicsRouter.get('/class-lists', requirePermission('Student Passport', 'View'
           guardianEmail: includeGuardians === 'true' && canExportGuardianContacts ? (primaryGuardian?.email || s.guardianEmail || '') : undefined,
         };
       });
+
+    if (req.query.format === 'csv') {
+      const csvCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const headers = ['SN', 'Admission No', 'Student ID', 'Full Name', 'Gender', 'Class', 'Stream', 'Combination', 'Status'];
+      if (includeGuardians === 'true' && canExportGuardianContacts) {
+        headers.push('Guardian Name', 'Guardian Phone', 'Guardian Email');
+      }
+      const lines = [
+        headers.map(csvCell).join(','),
+        ...rows.map((r: any) => {
+          const vals = [r.sn, r.admissionNumber, r.studentId, r.fullName, r.gender, r.classGrade, r.stream, r.combinationCode, r.status];
+          if (includeGuardians === 'true' && canExportGuardianContacts) {
+            vals.push(r.guardianName, r.guardianPhone, r.guardianEmail);
+          }
+          return vals.map(csvCell).join(',');
+        }),
+      ];
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="class-list-${String(classGrade || 'all').replace(/[^a-zA-Z0-9_-]/g, '')}.csv"`);
+      return res.send(lines.join('\n'));
+    }
 
     res.json({
       success: true,
@@ -1725,6 +1880,26 @@ academicsRouter.post(
     }
   }
 );
+
+academicsRouter.get('/mark-sheets/:id/export', requirePermission('Mark Sheets & Results', 'View'), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const sheet = (db.markSheets || []).find((m: any) => m.id === req.params.id && belongsToTenant(m.schoolId, schoolId));
+  if (!sheet) return res.status(404).json({ success: false, error: 'Mark sheet not found.' });
+  const marks = (db.studentMarks || []).filter((mk: any) => belongsToTenant(mk.schoolId, schoolId) && mk.markSheetId === sheet.id);
+  const csvCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const lines = [
+    ['Student ID', 'Full Name', 'Class', 'Stream', 'Subject', 'CA Score', 'Exam Score', 'Total', 'Grade', 'Comment'].map(csvCell).join(','),
+    ...marks.map((mk: any) =>
+      [mk.studentId, mk.studentName, mk.classGrade, mk.stream, mk.subjectName, mk.caScore ?? '', mk.examScore ?? '', mk.totalScore ?? mk.score ?? '', mk.grade ?? '', mk.comment ?? '']
+        .map(csvCell)
+        .join(',')
+    ),
+  ];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="mark-sheet-${sheet.id.replace(/[^a-zA-Z0-9_-]/g, '')}.csv"`);
+  res.send(lines.join('\n'));
+});
 
 academicsRouter.get('/mark-sheets/:id/audit-logs', requirePermission('Mark Sheets & Results', 'View'), (req: AuthenticatedRequest, res) => {
   const db = readServerDB();

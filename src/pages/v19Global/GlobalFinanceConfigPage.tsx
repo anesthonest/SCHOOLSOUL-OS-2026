@@ -103,7 +103,7 @@ export const GlobalFinanceConfigPage: React.FC = () => {
           <span>{t('nav.globalFinance', 'Global Multi-Currency Finance & FX Ledger')}</span>
         </h2>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Issue multi-currency school fee invoices and receipts with immutable historical FX snapshots. Institution Primary Currency: <strong>{instCurrency}</strong>.
+          Create fee invoices and receipts in multiple currencies. Main currency: <strong>{instCurrency}</strong>.
         </p>
       </div>
 
@@ -130,7 +130,7 @@ export const GlobalFinanceConfigPage: React.FC = () => {
         <form onSubmit={handleCreateInvoice} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4">
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <Receipt className="w-4 h-4 text-blue-600" />
-            <span>Issue Multi-Currency Student Fee Invoice</span>
+            <span>Create Fee Invoice</span>
           </h3>
           <Input label="Student Full Name" value={studentName} onChange={(e) => setStudentName(e.target.value)} required placeholder="e.g. Amina Kwagala" />
           <Input label="Fee Description" value={description} onChange={(e) => setDescription(e.target.value)} required />

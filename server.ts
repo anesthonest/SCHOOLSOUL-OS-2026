@@ -62,6 +62,11 @@ import authorityBenchmarkV18Routes from './server/routes/authorityBenchmarkV18';
 import countryPacksV19Routes from './server/routes/countryPacksV19';
 import academicsMobilityV19Routes from './server/routes/academicsMobilityV19';
 import identityFinanceAuthorityV19Routes from './server/routes/identityFinanceAuthorityV19';
+import demoV20Routes from './server/routes/demoV20';
+import setupV21Routes from './server/routes/setupV21';
+import storageV22Routes from './server/routes/storageV22';
+import v25OperationsRoutes from './server/routes/v25Operations';
+import v26OperationsRoutes from './server/routes/v26Operations';
 import { setupLiveLearningWebSocket } from './server/services/liveLearningSocket';
 
 async function startServer() {
@@ -150,6 +155,11 @@ async function startServer() {
   app.use('/api/v19', countryPacksV19Routes);
   app.use('/api/v19', academicsMobilityV19Routes);
   app.use('/api/v19', identityFinanceAuthorityV19Routes);
+  app.use('/api/demo', demoV20Routes);
+  app.use('/api/v21', setupV21Routes);
+  app.use('/api/v22/storage', storageV22Routes);
+  app.use('/api/v25', v25OperationsRoutes);
+  app.use('/api/v26', v26OperationsRoutes);
   app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 

@@ -7,6 +7,70 @@ import {
   buildV19QualificationFrameworks,
 } from './v19Seeds';
 
+import {
+  V20_ADDITIVE_VERSION,
+  runV20AdditiveMigrations,
+  rollbackV20AdditiveMigration,
+} from './v20DemoMigration';
+
+export { V20_ADDITIVE_VERSION, runV20AdditiveMigrations, rollbackV20AdditiveMigration };
+
+import {
+  V21_ADDITIVE_VERSION,
+  runV21AdditiveMigrations,
+  rollbackV21AdditiveMigration,
+} from './v21ProductionReadinessMigration';
+
+export { V21_ADDITIVE_VERSION, runV21AdditiveMigrations, rollbackV21AdditiveMigration };
+
+import {
+  V21_1_ADDITIVE_VERSION,
+  runV21_1AdditiveMigrations,
+  rollbackV21_1AdditiveMigration,
+} from './v21_1Migration';
+
+export { V21_1_ADDITIVE_VERSION, runV21_1AdditiveMigrations, rollbackV21_1AdditiveMigration };
+
+import {
+  V22_ADDITIVE_VERSION,
+  runV22AdditiveMigrations,
+  rollbackV22AdditiveMigration,
+} from './v22RelationalMigration';
+
+export { V22_ADDITIVE_VERSION, runV22AdditiveMigrations, rollbackV22AdditiveMigration };
+
+import {
+  V23_ADDITIVE_VERSION,
+  runV23AdditiveMigrations,
+  rollbackV23AdditiveMigration,
+} from './v23OperationalMigration';
+
+export { V23_ADDITIVE_VERSION, runV23AdditiveMigrations, rollbackV23AdditiveMigration };
+
+import {
+  V24_ADDITIVE_VERSION,
+  runV24AdditiveMigrations,
+  rollbackV24AdditiveMigration,
+} from './v24IdentityMigration';
+
+export { V24_ADDITIVE_VERSION, runV24AdditiveMigrations, rollbackV24AdditiveMigration };
+
+import {
+  V25_ADDITIVE_VERSION,
+  runV25AdditiveMigrations,
+  rollbackV25AdditiveMigration,
+} from './v25StudentOpsMigration';
+
+export { V25_ADDITIVE_VERSION, runV25AdditiveMigrations, rollbackV25AdditiveMigration };
+
+import {
+  V26_SCHEMA_VERSION,
+  runV26AdditiveMigrations,
+  rollbackV26AdditiveMigration,
+} from './v26AcademicFinanceMigration';
+
+export { V26_SCHEMA_VERSION, runV26AdditiveMigrations, rollbackV26AdditiveMigration };
+
 export const CURRENT_SCHEMA_VERSION = '2026.9.0';
 export const V13_ADDITIVE_VERSION = '2026.13.0';
 export const V15_ADDITIVE_VERSION = '2026.15.0';
@@ -731,6 +795,78 @@ export function runServerMigrations(db: ServerDBData): { migrated: boolean; back
   if (!v19RolledBack && db.v19SchemaVersion !== V19_ADDITIVE_VERSION) {
     const v19Res = runV19AdditiveMigrations(db);
     if (v19Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V20.0 additive dedicated synthetic DEMO tenant activation
+  const v20RolledBack = ((db as any).v20MigrationHistory || []).some(
+    (m: any) => m.version === V20_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v20RolledBack && (db as any).v20SchemaVersion !== V20_ADDITIVE_VERSION) {
+    const v20Res = runV20AdditiveMigrations(db);
+    if (v20Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V21.0 additive production readiness & setup tracking schema
+  const v21RolledBack = ((db as any).v21MigrationHistory || []).some(
+    (m: any) => m.version === V21_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v21RolledBack && (db as any).v21SchemaVersion !== V21_ADDITIVE_VERSION) {
+    const v21Res = runV21AdditiveMigrations(db);
+    if (v21Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V21.1 additive acceptance & restore evidence tracking schema
+  const v21_1RolledBack = ((db as any).v21_1MigrationHistory || []).some(
+    (m: any) => m.version === V21_1_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v21_1RolledBack && (db as any).v21_1SchemaVersion !== V21_1_ADDITIVE_VERSION) {
+    const v21_1Res = runV21_1AdditiveMigrations(db);
+    if (v21_1Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V22.0 additive relational schema metadata tracking
+  const v22RolledBack = ((db as any).v22MigrationHistory || []).some(
+    (m: any) => m.version === V22_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v22RolledBack && (db as any).v22SchemaVersion !== V22_ADDITIVE_VERSION) {
+    const v22Res = runV22AdditiveMigrations(db);
+    if (v22Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V23.0 additive operational PostgreSQL metadata tracking
+  const v23RolledBack = ((db as any).v23MigrationHistory || []).some(
+    (m: any) => m.version === V23_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v23RolledBack && (db as any).v23SchemaVersion !== V23_ADDITIVE_VERSION) {
+    const v23Res = runV23AdditiveMigrations(db);
+    if (v23Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V24.0 additive identity, institution & access PostgreSQL metadata tracking
+  const v24RolledBack = ((db as any).v24MigrationHistory || []).some(
+    (m: any) => m.version === V24_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v24RolledBack && (db as any).v24SchemaVersion !== V24_ADDITIVE_VERSION) {
+    const v24Res = runV24AdditiveMigrations(db);
+    if (v24Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V25.0 additive student administration & daily operations metadata tracking
+  const v25RolledBack = ((db as any).v25MigrationHistory || []).some(
+    (m: any) => m.version === V25_ADDITIVE_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v25RolledBack && (db as any).v25SchemaVersion !== V25_ADDITIVE_VERSION) {
+    const v25Res = runV25AdditiveMigrations(db);
+    if (v25Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V26.0 additive academic operations, examinations, timetabling & finance metadata tracking
+  const v26RolledBack = ((db as any).v26MigrationHistory || []).some(
+    (m: any) => m.version === V26_SCHEMA_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v26RolledBack && (db as any).v26SchemaVersion !== V26_SCHEMA_VERSION) {
+    const v26Res = runV26AdditiveMigrations(db);
+    if (v26Res.migrated) migrated = true;
   }
 
   return { migrated, backfilledCount };

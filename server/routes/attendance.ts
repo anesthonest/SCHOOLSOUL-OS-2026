@@ -10,15 +10,39 @@ import {
   requireSector,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v25AttendanceRepo } from '../db/relational/v25Repositories';
 
 const router = Router();
 router.use(requireAuth);
 
+function getAttPgOr503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false };
+  } catch (err: any) {
+    res.status(err?.status || 503).json({ error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true };
+  }
+}
+
 const VALID_ATTENDANCE_STATUSES = ['Present', 'Absent', 'Late', 'Authorised Absence'];
 
 // GET /api/attendance/students
-router.get('/students', requirePermission('Attendance Engine', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/students', requirePermission('Attendance Engine', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec: pgExec, failed } = getAttPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const records = await v25AttendanceRepo.listStudentAttendance(pgExec, schoolId, {
+        date: req.query.date ? String(req.query.date) : undefined,
+        studentId: req.query.studentId ? String(req.query.studentId) : undefined,
+        classGrade: req.query.classGrade && req.query.classGrade !== 'All' && req.query.classGrade !== 'ALL' ? String(req.query.classGrade) : undefined,
+        startDate: req.query.fromDate ? String(req.query.fromDate) : undefined,
+        endDate: req.query.toDate ? String(req.query.toDate) : undefined,
+      });
+      return res.json({ success: true, records, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const { date, fromDate, toDate, classGrade, stream, session, subject, studentId } = req.query;
@@ -46,11 +70,31 @@ router.post(
   '/students/batch',
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Deputy Headteacher', 'Academic Administrator', 'Director of Studies (DOS)', 'Teacher', 'Class Teacher', 'Registrar'),
   requirePermission('Attendance Engine', 'Create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const { records, allowOverwrite, operatorUserId, operatorUsername } = req.body;
       if (!Array.isArray(records) || records.length === 0) {
         return res.status(400).json({ error: 'Records must be a non-empty array' });
+      }
+      const { exec: pgExec, failed } = getAttPgOr503(res);
+      if (failed) return;
+      if (pgExec) {
+        const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+        for (const item of records) {
+          if (!item.studentId || !item.date) {
+            return res.status(400).json({ error: 'Each attendance item requires studentId and date.' });
+          }
+          const statusVal = item.status || 'Present';
+          if (!VALID_ATTENDANCE_STATUSES.includes(statusVal)) {
+            return res.status(400).json({ error: `Invalid attendance status "${statusVal}".` });
+          }
+        }
+        const out = await v25AttendanceRepo.bulkMarkAttendanceTx(pgExec, schoolId, records, {
+          userId: operatorUserId || req.user?.id,
+          username: operatorUsername || req.user?.username,
+          userRole: req.user?.role,
+        });
+        return res.json({ success: true, ...out, storageEngine: 'POSTGRES_RELATIONAL' });
       }
 
       const db = readServerDB();
@@ -359,8 +403,20 @@ router.post(
 // MONTHLY / TERMLY SUMMARIES & DOWNLOADABLE REGISTER GRID
 // =========================================================================
 
-router.get('/summary', requirePermission('Attendance Engine', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/summary', requirePermission('Attendance Engine', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec: pgExec, failed } = getAttPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const summary = await v25AttendanceRepo.getAttendanceSummary(
+        pgExec,
+        schoolId,
+        req.query.fromDate ? String(req.query.fromDate) : undefined,
+        req.query.toDate ? String(req.query.toDate) : undefined
+      );
+      return res.json({ success: true, ...summary, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const { month, fromDate, toDate, classGrade } = req.query;

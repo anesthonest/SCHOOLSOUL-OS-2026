@@ -251,10 +251,10 @@ export const EducationNetworkPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <Globe className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-            SchoolSoul Education Network & Partnerships
+            School Network &amp; Partners
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Connected institution discovery, field-level visibility privacy, verified partners, and safeguarded collaboration ({schoolProfile?.schoolName || 'Active Institution'}).
+            Find schools, manage privacy, and work with verified partners ({schoolProfile?.schoolName || 'your school'}).
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs tabular-nums">

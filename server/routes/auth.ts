@@ -4,8 +4,19 @@ import jwt from 'jsonwebtoken';
 import { readServerDB, writeServerDB } from '../db/store';
 import { JWT_SECRET, REFRESH_SECRET, rateLimiter, requireAuth, requireRoles, isDevUnrestrictedAccessEnabled } from '../middleware/authMiddleware';
 import { hashPassword, verifyPassword } from '../utils/passwordHash';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { mapDbUserToSafe, normalizeMembershipStatus, v24Repo } from '../db/relational/v24Repositories';
 
 const router = Router();
+
+function getAuthPgOrRespond503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false as const };
+  } catch (err: any) {
+    res.status(503).json({ error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true as const };
+  }
+}
 
 // Read-only development access mode status (strictly fail-closed in production)
 router.get('/dev-mode-status', (_req, res) => {
@@ -24,6 +35,84 @@ router.post('/login', rateLimiter(15, 60000), async (req, res) => {
     const { password, rememberMe } = req.body;
     if (!identifier || !password) {
       return res.status(400).json({ error: 'Username/Email and Password are required.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const requestedSchoolId = req.body.schoolId ? String(req.body.schoolId).trim() : undefined;
+      const pgUser = await v24Repo.findUserForLogin(exec, String(identifier), requestedSchoolId);
+      if (!pgUser) {
+        return res.status(401).json({ error: 'Invalid credentials.' });
+      }
+      const effStatus = normalizeMembershipStatus(pgUser.membership_status || pgUser.status);
+      if (effStatus === 'PENDING_APPROVAL') {
+        return res.status(403).json({ error: 'Your school access is pending approval by the Headteacher.', status: 'PENDING_APPROVAL' });
+      }
+      if (effStatus === 'PENDING_VERIFICATION') {
+        return res.status(403).json({ error: 'Your account is pending identity verification.', status: 'PENDING_VERIFICATION' });
+      }
+      if (effStatus === 'REJECTED') {
+        return res.status(403).json({ error: 'Your account request was rejected.', status: 'REJECTED' });
+      }
+      if (effStatus === 'REVOKED') {
+        return res.status(403).json({ error: 'Your school access has been revoked by administration.', status: 'REVOKED' });
+      }
+      if (effStatus === 'SUSPENDED') {
+        return res.status(403).json({ error: 'Your account has been suspended. Please contact administration.', status: 'SUSPENDED' });
+      }
+      if (effStatus === 'INACTIVE') {
+        return res.status(403).json({ error: 'Account is inactive. Please contact school administration.', status: 'INACTIVE' });
+      }
+      if (pgUser.lockout_until && new Date(pgUser.lockout_until) > new Date()) {
+        const minutesLeft = Math.ceil((new Date(pgUser.lockout_until).getTime() - Date.now()) / 60000);
+        return res.status(429).json({
+          error: `Account is locked due to repeated failed login attempts. Try again in ${minutesLeft} minute(s).`,
+        });
+      }
+      const { isValid, needsRehash } = await verifyPassword(password, pgUser.password_hash || '');
+      if (!isValid) {
+        const fail = await v24Repo.recordFailedLoginTx(exec, pgUser.school_id, pgUser.id, String(identifier), req.ip);
+        return res.status(401).json({
+          error: `Invalid credentials.${fail.locked ? ' Account has been locked for 15 minutes due to 5 failed attempts.' : ''}`,
+          failedAttempts: fail.failedAttempts,
+        });
+      }
+      const rehashedPassword = needsRehash ? await hashPassword(password) : undefined;
+      const tokenJti = `jti-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const secRoles = Array.isArray(pgUser.secondary_roles) ? pgUser.secondary_roles : [];
+      const payload = {
+        id: pgUser.id,
+        username: pgUser.username,
+        role: pgUser.role_name,
+        secondaryRoles: secRoles,
+        schoolId: pgUser.school_id,
+        campusId: pgUser.campus_id || undefined,
+        department: pgUser.department || undefined,
+        jti: tokenJti,
+      };
+      const token = jwt.sign(payload, JWT_SECRET, { expiresIn: rememberMe ? '30d' : '12h' });
+      const refreshToken = jwt.sign({ ...payload, type: 'refresh' }, REFRESH_SECRET, { expiresIn: '30d' });
+      const expiresAt = new Date(Date.now() + (rememberMe ? 30 : 1) * 24 * 60 * 60 * 1000);
+
+      await v24Repo.completeLoginWithSessionTx(exec, pgUser.school_id, {
+        userId: pgUser.id,
+        username: pgUser.username,
+        roleName: pgUser.role_name,
+        tokenJti,
+        refreshTokenRaw: refreshToken,
+        expiresAt,
+        rehashedPassword,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      return res.json({
+        success: true,
+        user: mapDbUserToSafe({ ...pgUser, failed_login_attempts: 0, lockout_until: null }),
+        token,
+        refreshToken,
+      });
     }
 
     const db = readServerDB();
@@ -167,26 +256,78 @@ router.post('/login', rateLimiter(15, 60000), async (req, res) => {
   }
 });
 
-// Refresh token route
-router.post('/refresh-token', rateLimiter(30, 60000), (req, res) => {
+// Logout Route (revokes active PostgreSQL session by jti)
+router.post('/logout', requireAuth, async (req: any, res) => {
+  const { exec, failed } = getAuthPgOrRespond503(res);
+  if (failed) return;
+  if (exec && req.user?.jti && req.user?.schoolId) {
+    try {
+      const result = await v24Repo.revokeSessionByJti(exec, req.user.schoolId, req.user.jti, req.user.id, 'LOGOUT');
+      return res.json({ success: true, revoked: result.revoked });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+  return res.json({ success: true, revoked: false });
+});
+
+// Refresh token route (single-use rotation in PostgreSQL when enabled)
+router.post('/refresh-token', rateLimiter(30, 60000), async (req, res) => {
   const { refreshToken } = req.body;
   if (!refreshToken) return res.status(401).json({ error: 'Refresh token required' });
 
-  jwt.verify(refreshToken, REFRESH_SECRET, (err: any, decoded: any) => {
-    if (err) return res.status(403).json({ error: 'Invalid or expired refresh token' });
-    const newToken = jwt.sign(
-      {
+  let decoded: any;
+  try {
+    decoded = jwt.verify(refreshToken, REFRESH_SECRET);
+  } catch {
+    return res.status(403).json({ error: 'Invalid or expired refresh token' });
+  }
+
+  const { exec, failed } = getAuthPgOrRespond503(res);
+  if (failed) return;
+  if (exec && decoded?.schoolId && decoded?.id) {
+    try {
+      const newJti = `jti-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      const payloadBase = {
         id: decoded.id,
         username: decoded.username,
         role: decoded.role,
         secondaryRoles: Array.isArray(decoded.secondaryRoles) ? decoded.secondaryRoles : [],
         schoolId: decoded.schoolId,
-      },
-      JWT_SECRET,
-      { expiresIn: '12h' }
-    );
-    res.json({ token: newToken });
-  });
+        jti: newJti,
+      };
+      const newToken = jwt.sign(payloadBase, JWT_SECRET, { expiresIn: '12h' });
+      const newRefreshToken = jwt.sign({ ...payloadBase, type: 'refresh' }, REFRESH_SECRET, { expiresIn: '30d' });
+      const rotated = await v24Repo.rotateRefreshSessionTx(
+        exec,
+        decoded.schoolId,
+        decoded.id,
+        refreshToken,
+        newJti,
+        newRefreshToken,
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      );
+      if (!rotated.ok) {
+        return res.status(403).json({ error: 'Refresh session is invalid, revoked, or expired.', reason: rotated.reason });
+      }
+      return res.json({ token: newToken, refreshToken: newRefreshToken });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  const newToken = jwt.sign(
+    {
+      id: decoded.id,
+      username: decoded.username,
+      role: decoded.role,
+      secondaryRoles: Array.isArray(decoded.secondaryRoles) ? decoded.secondaryRoles : [],
+      schoolId: decoded.schoolId,
+    },
+    JWT_SECRET,
+    { expiresIn: '12h' }
+  );
+  res.json({ token: newToken });
 });
 
 // Change Password Route
@@ -202,6 +343,26 @@ router.post('/change-password', rateLimiter(10, 60000), requireAuth, async (req:
     }
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const schoolId = req.user?.schoolId || 'school-ug-001';
+      const pgUser = await v24Repo.findUserByIdInTenant(exec, schoolId, userId);
+      if (!pgUser) return res.status(404).json({ error: 'User not found' });
+      const { isValid } = await verifyPassword(currentPassword, pgUser.password_hash || '');
+      if (!isValid) return res.status(400).json({ error: 'Current password is incorrect' });
+      const newHash = await hashPassword(newPassword);
+      await v24Repo.updatePasswordAndRevokeSessionsTx(exec, schoolId, {
+        userId,
+        newPasswordHash: newHash,
+        actorUserId: req.user?.id || userId,
+        actorUsername: req.user?.username || pgUser.username,
+        actorRole: req.user?.role || pgUser.role_name,
+        action: 'PASSWORD_CHANGE',
+      });
+      return res.json({ success: true, message: 'Password changed successfully. Active sessions revoked.' });
     }
 
     const db = readServerDB();
@@ -243,6 +404,23 @@ router.post('/reset-password', rateLimiter(10, 60000), requireAuth, requireRoles
     }
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const operatorSchoolId = req.user?.schoolId || 'school-ug-001';
+      const newHash = await hashPassword(newPassword);
+      const updated = await v24Repo.updatePasswordAndRevokeSessionsTx(exec, operatorSchoolId, {
+        userId: targetUserId,
+        newPasswordHash: newHash,
+        actorUserId: adminUserId || req.user?.id || 'system',
+        actorUsername: req.user?.username || 'Admin',
+        actorRole: req.user?.role || 'Administrator',
+        action: 'PASSWORD_RESET_ADMIN',
+      });
+      if (!updated) return res.status(404).json({ error: 'User not found' });
+      return res.json({ success: true, message: `Password for ${updated.username} reset successfully. Prior sessions revoked.` });
     }
 
     const db = readServerDB();
@@ -306,6 +484,41 @@ router.post('/register-request', rateLimiter(20, 60000), async (req, res) => {
 
     if (String(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const targetSchoolId = schoolId || 'school-ug-001';
+      const inst = await v24Repo.getInstitutionProfile(exec, targetSchoolId);
+      const sector = (inst?.operatingSector || 'SECONDARY') as 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+      const hashedPassword = await hashPassword(password);
+      const userId = 'usr-' + Date.now() + '-' + crypto.randomBytes(2).toString('hex');
+      const requestId = 'req-' + Date.now() + '-' + crypto.randomBytes(2).toString('hex');
+      const created = await v24Repo.submitRegisterRequestTx(exec, targetSchoolId, {
+        userId,
+        requestId,
+        fullName: String(fullName).trim(),
+        username: String(username).trim(),
+        email: email ? String(email).trim() : '',
+        phone: phone ? String(phone).trim() : '',
+        employeeNumber: requestedRole === 'Student' || requestedRole === 'Parent' ? '' : `EMP-REQ-${Math.floor(1000 + Math.random() * 9000)}`,
+        requestedRole,
+        passwordHash: hashedPassword,
+        operatingSector: sector,
+        metadata: { nationalIdOrNin, studentIdOrLin, childLinOrNin, department },
+      });
+      if ('duplicate' in created) {
+        return res.status(400).json({ error: 'Username is already registered. Please sign in or use another username.' });
+      }
+      return res.status(201).json({
+        success: true,
+        message: 'Your account has been created and your school access request has been submitted for Headteacher approval.',
+        requestId,
+        userId,
+        status: 'PENDING_APPROVAL',
+        requestedRole,
+      });
     }
 
     const db = readServerDB();
@@ -447,10 +660,29 @@ router.post('/register-request', rateLimiter(20, 60000), async (req, res) => {
 });
 
 // Check account approval status
-router.get('/check-status/:identifier', rateLimiter(30, 60000), (req, res) => {
+router.get('/check-status/:identifier', rateLimiter(30, 60000), async (req, res) => {
   try {
     const { identifier } = req.params;
     if (!identifier) return res.status(400).json({ error: 'Username or email required.' });
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const pgUser = await v24Repo.findUserForLogin(exec, String(identifier));
+      if (!pgUser) return res.status(404).json({ error: 'User record not found.' });
+      return res.json({
+        username: pgUser.username,
+        fullName: pgUser.full_name,
+        status: pgUser.status,
+        approvalStatus: pgUser.approval_status || (pgUser.status === 'Active' ? 'APPROVED' : pgUser.status),
+        requestedRole: pgUser.role_name,
+        role: pgUser.role_name,
+        schoolId: pgUser.school_id,
+        rejectionReason: pgUser.rejection_reason || undefined,
+        createdAt: pgUser.created_at,
+        updatedAt: pgUser.updated_at,
+      });
+    }
 
     const db = readServerDB();
     const cleanId = String(identifier).trim().toLowerCase();
@@ -500,6 +732,47 @@ router.post('/recovery/request', rateLimiter(15, 60000), async (req, res) => {
 
     if (!identifier && !nationalIdOrNin && !studentIdOrLin) {
       return res.status(400).json({ error: 'Please provide your Username, Registered Email, Phone, NIN, or Student LIN.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const lookupId = String(identifier || nationalIdOrNin || studentIdOrLin || '').trim();
+      const pgUser = await v24Repo.findUserForLogin(exec, lookupId, schoolId);
+      if (!pgUser && recoveryType !== 'LOST_BOTH_CONTACTS' && recoveryType !== 'HEADTEACHER_RECOVERY') {
+        return res.status(404).json({ error: 'No user account found matching the provided identifier in this school.' });
+      }
+      const targetSchoolId = pgUser?.school_id || schoolId || 'school-ug-001';
+      const requestId = 'rec-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
+      const generatedOtp = crypto.randomInt(100000, 1000000).toString();
+      let maskedContact = 'Registered Security Contact';
+      if (pgUser?.email) {
+        const parts = String(pgUser.email).split('@');
+        maskedContact = parts[0].slice(0, 2) + '***@' + (parts[1] || '');
+      } else if (pgUser?.phone) {
+        const ph = String(pgUser.phone);
+        maskedContact = ph.slice(0, 4) + '***' + ph.slice(-3);
+      }
+      await v24Repo.createRecoveryRequestTx(exec, targetSchoolId, {
+        id: requestId,
+        userId: pgUser?.id || null,
+        identifier: lookupId,
+        channel: pgUser?.email ? 'EMAIL' : 'SMS',
+        otpRaw: generatedOtp,
+        otpExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        ipAddress: req.ip,
+        metadata: { recoveryType, fullName: pgUser?.full_name || req.body.fullName || 'School Member' },
+      });
+      const isProd = process.env.NODE_ENV === 'production';
+      return res.status(201).json({
+        success: true,
+        requestId,
+        recoveryType,
+        status: 'PENDING_VERIFICATION',
+        maskedContact,
+        ...(!isProd ? { simulatedOtp: generatedOtp } : {}),
+        message: `A 6-digit verification code has been dispatched to ${maskedContact}. Code expires in 15 minutes.`,
+      });
     }
 
     const db = readServerDB();
@@ -616,13 +889,14 @@ router.post('/recovery/request', rateLimiter(15, 60000), async (req, res) => {
 
     writeServerDB(db);
 
+    const isProd = process.env.NODE_ENV === 'production';
     res.status(201).json({
       success: true,
       requestId: requestId,
       recoveryType,
       status: recoveryRecord.status,
       maskedContact,
-      simulatedOtp: generatedOtp, // Provided for instant sandbox testing / preview
+      ...(!isProd ? { simulatedOtp: generatedOtp } : {}),
       message: isEscalation
         ? 'Your recovery escalation has been submitted to the Headteacher & ICT Admin for identity verification.'
         : `A 6-digit verification code has been dispatched to ${maskedContact}. Code expires in 15 minutes.`,
@@ -633,11 +907,29 @@ router.post('/recovery/request', rateLimiter(15, 60000), async (req, res) => {
 });
 
 // 2. Verify Recovery OTP Code
-router.post('/recovery/verify-otp', rateLimiter(20, 60000), (req, res) => {
+router.post('/recovery/verify-otp', rateLimiter(20, 60000), async (req, res) => {
   try {
     const { requestId, otpCode } = req.body;
     if (!requestId || !otpCode) {
       return res.status(400).json({ error: 'Request ID and 6-digit OTP code are required.' });
+    }
+
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const rec = await v24Repo.findRecoveryByIdBypassRls(exec, requestId);
+      if (!rec) return res.status(404).json({ error: 'Recovery session not found or expired.' });
+      const resetToken = 'rst-' + Date.now() + '-' + crypto.randomBytes(32).toString('hex');
+      const result = await v24Repo.verifyRecoveryOtpTx(exec, rec.school_id, requestId, String(otpCode).trim(), resetToken);
+      if ('notFound' in result) return res.status(404).json({ error: 'Recovery session not found.' });
+      if ('error' in result) return res.status(result.status || 400).json({ error: result.error });
+      return res.json({
+        success: true,
+        verified: true,
+        requestId,
+        resetToken,
+        message: 'Code verified successfully. You may now set a new password.',
+      });
     }
 
     const db = readServerDB();
@@ -715,6 +1007,21 @@ router.post('/recovery/complete-reset', rateLimiter(10, 60000), async (req, res)
       return res.status(400).json({ error: 'Password must contain a mix of letters and numbers/symbols.' });
     }
 
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const rec = await v24Repo.findRecoveryByIdBypassRls(exec, requestId);
+      if (!rec) return res.status(403).json({ error: 'Invalid, unverified, or already used reset token.' });
+      const newHash = await hashPassword(newPassword);
+      const result = await v24Repo.completeRecoveryResetTx(exec, rec.school_id, requestId, resetToken, newHash);
+      if ('error' in result) return res.status(result.status || 403).json({ error: result.error });
+      return res.json({
+        success: true,
+        message: `Password for @${result.username} has been updated successfully. Prior sessions revoked.`,
+        username: result.username,
+      });
+    }
+
     const db = readServerDB();
     if (!db.accountRecoveryRequests) db.accountRecoveryRequests = [];
 
@@ -768,8 +1075,16 @@ router.post('/recovery/complete-reset', rateLimiter(10, 60000), async (req, res)
 });
 
 // 4. Get Account Recovery Requests (Headteacher / Admin)
-router.get('/recovery/requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+router.get('/recovery/requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req, res) => {
   try {
+    const { exec, failed } = getAuthPgOrRespond503(res);
+    if (failed) return;
+    if (exec) {
+      const currentUser = (req as any).user;
+      const requests = await v24Repo.listRecoveryRequests(exec, currentUser?.schoolId || 'school-ug-001');
+      return res.json({ requests });
+    }
+
     const db = readServerDB();
     const currentUser = (req as any).user;
     let requests = db.accountRecoveryRequests || [];

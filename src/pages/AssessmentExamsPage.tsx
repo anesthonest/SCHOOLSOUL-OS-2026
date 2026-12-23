@@ -7,6 +7,7 @@ import {
   Edit3,
   Trash2,
 } from 'lucide-react';
+import { V26GradingScaleBar } from '../components/V26Panels';
 import {
   getAssessments,
   getExamSchedules,
@@ -265,6 +266,7 @@ export const AssessmentExamsPage: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-12">
+      <V26GradingScaleBar />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

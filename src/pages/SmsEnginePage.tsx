@@ -13,7 +13,8 @@ import {
   Clock,
   Zap,
 } from 'lucide-react';
-import { getSmsLogs, sendSingleSms, sendBatchSms } from '../services/communicationApi';
+import { getSmsLogs } from '../services/communicationApi';
+import { API_BASE, getAuthHeaders } from '../services/api';
 import type { SmsLog } from '../types';
 
 export const SmsEnginePage: React.FC = () => {
@@ -29,9 +30,17 @@ export const SmsEnginePage: React.FC = () => {
   const [triggerType, setTriggerType] = useState<SmsLog['triggerType']>('Manual');
   const [isSending, setIsSending] = useState(false);
   const [smsNotice, setSmsNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [providerState, setProviderState] = useState<string>('NOT_CONFIGURED');
 
   useEffect(() => {
     loadLogs();
+    fetch(`${API_BASE}/v25/providers/status`, { headers: getAuthHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const sms = data?.providers?.find((p: any) => p.id === 'SMS_PROVIDER');
+        if (sms?.state) setProviderState(sms.state);
+      })
+      .catch(() => {});
   }, []);
 
   const loadLogs = async () => {
@@ -58,22 +67,32 @@ export const SmsEnginePage: React.FC = () => {
 
     setIsSending(true);
     try {
-      if (recipientScope === 'individual') {
-        await sendSingleSms(phoneInput, nameInput, messageContent, selectedProvider, triggerType);
-      } else {
-        const mockRecipients = Array.from({ length: recipientScope === 'class' ? 60 : 450 }).map((_, i) => ({
-          phone: `+25677${(100000 + i).toString()}`,
-          name: `Guardian ${i + 1}`,
-        }));
-        await sendBatchSms(mockRecipients, messageContent, selectedProvider, triggerType);
-      }
-
-      setSmsNotice({ type: 'success', text: 'SMS message queued and sent successfully.' });
+      const res = await fetch(`${API_BASE}/v25/communications/send`, {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          channel: 'SMS',
+          audienceScope: recipientScope.toUpperCase(),
+          recipientContact: recipientScope === 'individual' ? phoneInput : undefined,
+          targetRef: recipientScope === 'individual' ? nameInput : recipientScope,
+          messageBody: messageContent,
+          consentVerified: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to record SMS dispatch.');
+      setSmsNotice({
+        type: data.deliveryStatus === 'PROVIDER_NOT_CONFIGURED' ? 'error' : 'success',
+        text:
+          data.deliveryStatus === 'PROVIDER_NOT_CONFIGURED'
+            ? 'SMS provider is NOT_CONFIGURED. Message recorded without simulating delivery.'
+            : `Message status: ${data.deliveryStatus}`,
+      });
       setMessageContent('');
       await loadLogs();
     } catch (err: any) {
       console.error(err);
-      setSmsNotice({ type: 'error', text: err?.message || 'Failed to send SMS message.' });
+      setSmsNotice({ type: 'error', text: err?.message || 'Failed to record SMS message.' });
     } finally {
       setIsSending(false);
     }
@@ -88,7 +107,7 @@ export const SmsEnginePage: React.FC = () => {
             <Smartphone className="w-5 h-5 text-emerald-400" /> Multi-Provider SMS Engine & Gateway Framework
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Offline-resilient SMS dispatch, automated triggers, telecom provider fallback & cost estimation.
+            Gateway state: <span className="font-bold text-amber-300">{providerState}</span> — external SMS is never simulated as delivered when unconfigured.
           </p>
         </div>
 

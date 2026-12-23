@@ -88,7 +88,7 @@ export const InstitutionVerificationPage: React.FC = () => {
           <span>{t('nav.institutionVerification', 'Global Institutional Identity & Verification')}</span>
         </h2>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Submit institutional identity documentation for independent SchoolSoul Network verification. Self-verification is strictly disabled.
+          Upload school documents for review. Schools cannot verify themselves.
         </p>
       </div>
 

@@ -13,8 +13,19 @@ import {
   belongsToTenant,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v25StudentRepo } from '../db/relational/v25Repositories';
 
 const router = Router();
+
+function getStudentsPgOr503(res: any) {
+  try {
+    return { exec: resolveOperationalPgExecutor(), failed: false };
+  } catch (err: any) {
+    res.status(err?.status || 503).json({ error: err?.message || 'PostgreSQL unavailable.', code: err?.code || 'POSTGRES_REQUIRED_UNAVAILABLE' });
+    return { exec: null, failed: true };
+  }
+}
 
 function generateUniqueAdmissionNumber(db: any, schoolId: string, year: number): string {
   const existingSet = new Set(
@@ -86,8 +97,32 @@ function requireStudentReadOrSelf(req: AuthenticatedRequest, res: any, next: any
 }
 
 // GET list all students with filters (Protected, strictly tenant-isolated & ownership-scoped)
-router.get('/', requireAuth, requireStudentReadOrSelf, (req: AuthenticatedRequest, res) => {
+router.get('/', requireAuth, requireStudentReadOrSelf, async (req: AuthenticatedRequest, res) => {
   try {
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const normRole = normalizeServerRoleName(req.user?.role || '');
+      let allowedStudentIds: Set<string> | null = null;
+      if (normRole === 'student' || normRole === 'parent') {
+        allowedStudentIds = await v25StudentRepo.resolveAuthorizedStudentIdsForUser(pgExec, schoolId, {
+          id: req.user!.id,
+          role: req.user!.role,
+          email: (req.user as any)?.email,
+          fullName: req.user?.fullName,
+        });
+      }
+      const students = await v25StudentRepo.listStudents(pgExec, schoolId, {
+        search: req.query.search ? String(req.query.search) : undefined,
+        grade: req.query.grade ? String(req.query.grade) : undefined,
+        stream: req.query.stream ? String(req.query.stream) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        residence: req.query.residence ? String(req.query.residence) : undefined,
+        allowedStudentIds,
+      });
+      return res.json({ students, total: students.length, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     const { search, grade, stream, status, residence } = req.query;
@@ -203,11 +238,18 @@ function buildEnrichedGuardiansForTenant(db: any, schoolId: string, query?: { se
   return rows.sort((a: any, b: any) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
 }
 
-router.get('/guardians', requireAuth, (req: AuthenticatedRequest, res) => {
+router.get('/guardians', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const norm = normalizeServerRoleName(req.user?.role || '');
     if (norm === 'student' || norm === 'parent') {
       return res.status(403).json({ error: 'Access Denied: Parents and Students cannot access the school-wide parent contacts directory.' });
+    }
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const guardians = await v25StudentRepo.listGuardians(pgExec, schoolId, req.query.studentId ? String(req.query.studentId) : undefined);
+      return res.json({ success: true, total: guardians.length, canExport: true, guardians, storageEngine: 'POSTGRES_RELATIONAL' });
     }
     const db = readServerDB();
     const roles = getEffectiveRolesForRequest(req, db);
@@ -256,14 +298,33 @@ router.get('/guardians/export', requireAuth, (req: AuthenticatedRequest, res) =>
   }
 });
 
-router.post('/guardians', requireAuth, requirePermission('Student Passport', 'Edit'), (req: AuthenticatedRequest, res) => {
+router.post('/guardians', requireAuth, requirePermission('Student Passport', 'Edit'), async (req: AuthenticatedRequest, res) => {
   try {
-    const db = readServerDB();
-    const schoolId = resolveTenantSchoolId(req, db);
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
     const { fullName, relationship, phoneNumber, email, nationalId, residentialAddress, occupation, isPrimaryContact, isEmergencyContact, studentId, studentIds } = req.body;
     if (!fullName || !phoneNumber) {
       return res.status(400).json({ error: 'Guardian fullName and phoneNumber are required.' });
     }
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const guardian = await v25StudentRepo.createGuardianTx(pgExec, schoolId, {
+        fullName: String(fullName).trim(),
+        relationship: relationship || 'Parent',
+        phoneNumber: String(phoneNumber).trim(),
+        email: email || '',
+        nationalId: nationalId || '',
+        residentialAddress: residentialAddress || '',
+        occupation: occupation || '',
+        isPrimaryContact: Boolean(isPrimaryContact),
+        isEmergencyContact: Boolean(isEmergencyContact),
+        studentId,
+        linkedStudentIds: Array.isArray(studentIds) ? studentIds : studentId ? [studentId] : [],
+      });
+      return res.status(201).json({ success: true, guardian, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
 
     const rawIds: string[] = Array.isArray(studentIds) ? studentIds : studentId ? [studentId] : [];
     const validIds = rawIds.filter((sid) =>
@@ -345,9 +406,29 @@ router.delete('/guardians/:guardianId', requireAuth, requirePermission('Student 
 });
 
 // GET single student 10-section 360-degree profile payload (Protected & ownership-enforced)
-router.get('/:id', requireAuth, requireStudentReadOrSelf, (req: AuthenticatedRequest, res) => {
+router.get('/:id', requireAuth, requireStudentReadOrSelf, async (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const record = await v25StudentRepo.getStudentById(pgExec, schoolId, id);
+      if (!record) return res.status(404).json({ error: 'Student Passport record not found in this school' });
+      const normRole = normalizeServerRoleName(req.user?.role || '');
+      if (normRole === 'student' || normRole === 'parent') {
+        const allow = await v25StudentRepo.resolveAuthorizedStudentIdsForUser(pgExec, schoolId, {
+          id: req.user!.id,
+          role: req.user!.role,
+          email: (req.user as any)?.email,
+          fullName: req.user?.fullName,
+        });
+        if (!allow.has(String(record.student.id)) && !allow.has(String(record.student.studentId || ''))) {
+          return res.status(403).json({ error: 'Access Denied: You may only view authorized student records.' });
+        }
+      }
+      return res.json({ ...record, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
 
@@ -460,11 +541,59 @@ router.post(
   requireAuth,
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Director of Studies (DOS)', 'Academic Administrator', 'Teacher', 'Registrar'),
   requirePermission('Student Passport', 'Create'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const data = req.body;
       if (!data.firstName || !data.lastName || !data.classGrade) {
         return res.status(400).json({ error: 'First name, last name, and class grade are required.' });
+      }
+      const { exec: pgExec, failed } = getStudentsPgOr503(res);
+      if (failed) return;
+      if (pgExec) {
+        const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+        const year = new Date().getFullYear();
+        const fullName = `${data.firstName} ${data.middleName ? data.middleName + ' ' : ''}${data.lastName}`.trim();
+        const stuId = `stu-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        const studentIdCode = data.studentId || `LIN-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const admissionNumber = data.admissionNumber
+          ? String(data.admissionNumber).trim().toUpperCase()
+          : `ADM-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const studentPayload = {
+          id: stuId,
+          schoolId,
+          studentId: studentIdCode,
+          admissionNumber,
+          firstName: String(data.firstName).trim(),
+          middleName: data.middleName ? String(data.middleName).trim() : '',
+          lastName: String(data.lastName).trim(),
+          fullName,
+          gender: data.gender || 'Male',
+          dateOfBirth: data.dateOfBirth || '',
+          classGrade: data.classGrade,
+          stream: data.stream || 'A',
+          residenceType: data.residenceType || 'Day',
+          status: data.status || 'Active',
+        };
+        const guardianPayload = data.guardianName
+          ? {
+              id: `gdn-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+              fullName: String(data.guardianName).trim(),
+              phoneNumber: String(data.guardianPhone || '').trim(),
+              email: data.guardianEmail || '',
+              relationship: data.guardianRelationship || 'Parent',
+              isPrimaryContact: true,
+            }
+          : null;
+        try {
+          const saved = await v25StudentRepo.createStudentTx(pgExec, schoolId, studentPayload, guardianPayload, {
+            userId: req.user?.id,
+            username: req.user?.username,
+            userRole: req.user?.role,
+          });
+          return res.status(201).json({ success: true, ...saved, storageEngine: 'POSTGRES_RELATIONAL' });
+        } catch (err: any) {
+          return res.status(err?.status || 500).json({ error: err.message, code: err.code });
+        }
       }
 
       const db = readServerDB();
@@ -776,11 +905,23 @@ router.post(
   requireAuth,
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Director of Studies (DOS)', 'Academic Administrator', 'Registrar'),
   requirePermission('Student Passport', 'Edit'),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const { studentIds, action, targetClass, targetStream, academicYear, reason } = req.body;
       if (!Array.isArray(studentIds) || studentIds.length === 0 || !action) {
         return res.status(400).json({ error: 'studentIds array and action (PROMOTE|TRANSFER|GRADUATE|WITHDRAW) are required.' });
+      }
+      const { exec: pgExec, failed } = getStudentsPgOr503(res);
+      if (failed) return;
+      if (pgExec) {
+        const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+        const students = await v25StudentRepo.promoteOrTransferTx(
+          pgExec,
+          schoolId,
+          { studentIds, action, targetClass, targetStream, academicYear, reason },
+          { userId: req.user?.id, username: req.user?.username, userRole: req.user?.role }
+        );
+        return res.json({ success: true, count: students.length, students, storageEngine: 'POSTGRES_RELATIONAL' });
       }
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
@@ -1081,10 +1222,22 @@ router.post('/:id/notes', requireAuth, (req: AuthenticatedRequest, res) => {
 });
 
 // POST generate / reissue Digital ID Card (Protected)
-router.post('/:id/digital-id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Registrar'), (req: AuthenticatedRequest, res) => {
+router.post('/:id/digital-id', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Registrar'), async (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    const { operatorUserId, operatorUsername } = req.body;
+    const { operatorUserId, operatorUsername, expiresAt } = req.body;
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const digitalId = await v25StudentRepo.issueDigitalIdTx(pgExec, schoolId, id, expiresAt, {
+        userId: operatorUserId || req.user?.id,
+        username: operatorUsername || req.user?.username,
+        userRole: req.user?.role,
+      });
+      if (!digitalId) return res.status(404).json({ error: 'Student not found in this school' });
+      return res.json({ success: true, digitalId, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
 
@@ -1271,10 +1424,54 @@ router.post(
   }
 );
 
-// POST verify QR payload or Student ID (Rate Limited terminal scan, tenant scoped when authenticated)
-router.post('/verify-qr', rateLimiter(60, 60000), (req: AuthenticatedRequest, res) => {
+// POST revoke active Digital ID / QR code (Protected — V25)
+router.post('/:id/qr-revoke', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Registrar', 'Security'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const { id } = req.params;
+    const reason = String(req.body?.reason || 'Revoked by school administration').trim();
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const revoked = await v25StudentRepo.revokeDigitalIdTx(pgExec, schoolId, id, reason, {
+        userId: req.user?.id,
+        username: req.user?.username,
+        userRole: req.user?.role,
+      });
+      return res.json({ success: true, revokedCount: revoked.length, cards: revoked, storageEngine: 'POSTGRES_RELATIONAL' });
+    }
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    let count = 0;
+    for (const c of db.digitalIdCards || []) {
+      if (c.studentId === id && belongsToTenant(c.schoolId, schoolId) && c.status === 'Active') {
+        c.status = 'Revoked';
+        c.revokedAt = new Date().toISOString();
+        c.revokedReason = reason;
+        count++;
+      }
+    }
+    writeServerDB(db);
+    res.json({ success: true, revokedCount: count });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST verify QR payload or Student ID (Rate Limited terminal scan, enforces expiry & revocation)
+router.post('/verify-qr', rateLimiter(60, 60000), async (req: AuthenticatedRequest, res) => {
   try {
     const { qrString, studentId } = req.body;
+    const { exec: pgExec, failed } = getStudentsPgOr503(res);
+    if (failed) return;
+    if (pgExec) {
+      const schoolId = req.user?.schoolId || 'school-acceptance-1796468424301';
+      const result = await v25StudentRepo.verifyQr(pgExec, schoolId, qrString, studentId);
+      if (!result) {
+        return res.status(404).json({ verified: false, message: 'No student record matches the scanned QR code or ID.' });
+      }
+      return res.json({ ...result, storageEngine: 'POSTGRES_RELATIONAL', message: result.verified ? 'Student Identity Verified Successfully' : result.reason || `Warning: ${result.status}` });
+    }
     const db = readServerDB();
     const schoolId = req.user?.schoolId ? resolveTenantSchoolId(req, db) : db.schoolProfile?.id;
 
@@ -1312,10 +1509,14 @@ router.post('/verify-qr', rateLimiter(60, 60000), (req: AuthenticatedRequest, re
 
     const digitalId = (db.digitalIdCards || []).find((c: any) => c.studentId === foundStudent.id);
     const primaryGuardian = (db.guardians || []).find((g: any) => g.studentId === foundStudent.id && g.isPrimaryContact);
+    const isRevoked = digitalId && digitalId.status === 'Revoked';
+    const isExpired = digitalId && digitalId.expiresAt && new Date(digitalId.expiresAt).getTime() < Date.now();
+    const verified = foundStudent.status === 'Active' && !isRevoked && !isExpired;
+    const statusLabel = isRevoked ? 'Revoked' : isExpired ? 'Expired' : foundStudent.status;
 
     res.json({
-      verified: foundStudent.status === 'Active',
-      status: foundStudent.status,
+      verified,
+      status: statusLabel,
       student: {
         id: foundStudent.id,
         studentId: foundStudent.studentId,
@@ -1330,7 +1531,13 @@ router.post('/verify-qr', rateLimiter(60, 60000), (req: AuthenticatedRequest, re
         guardianPhone: primaryGuardian?.phoneNumber || 'N/A',
       },
       digitalId: digitalId || null,
-      message: foundStudent.status === 'Active' ? 'Student Identity Verified Successfully' : `Warning: Student status is ${foundStudent.status}`,
+      message: verified
+        ? 'Student Identity Verified Successfully'
+        : isRevoked
+          ? 'Warning: Digital ID card has been revoked.'
+          : isExpired
+            ? 'Warning: Digital ID card has expired.'
+            : `Warning: Student status is ${foundStudent.status}`,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });

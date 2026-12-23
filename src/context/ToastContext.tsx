@@ -25,13 +25,20 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [hasDemoBar, setHasDemoBar] = useState(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const syncDemoBarPresence = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    setHasDemoBar(Boolean(document.querySelector('[aria-label="Demonstration Controls"]')));
+  }, []);
+
   const showToast = useCallback(
     ({ type, title, message, duration = 4500 }: Omit<ToastItem, 'id'>) => {
+      syncDemoBarPresence();
       const id = 'toast-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4);
       const newToast: ToastItem = { id, type, title, message, duration };
 
@@ -43,7 +50,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }, duration);
       }
     },
-    [dismissToast]
+    [dismissToast, syncDemoBarPresence]
   );
 
   const showSuccess = useCallback((title: string, message?: string) => {
@@ -79,7 +86,9 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+        className={`fixed ${
+          hasDemoBar ? 'bottom-36 lg:bottom-16' : 'bottom-4'
+        } right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0`}
       >
         {toasts.map((toast) => (
           <div

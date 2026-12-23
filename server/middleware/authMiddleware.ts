@@ -7,6 +7,8 @@ import { readServerDB, type ServerDBData } from '../db/store';
 import { V7_UGANDA_BUILTIN_ROLES, V15_ENTERPRISE_BUILTIN_ROLES } from '../db/migrations';
 import { normalizeEducationSector, resolveInstitutionSector } from '../../src/services/sectorConfig';
 import type { EducationSector, InstitutionSubType } from '../../src/types';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { normalizeMembershipStatus, v24Repo } from '../db/relational/v24Repositories';
 
 const SECRET_FILE = path.join(process.cwd(), 'data', '.runtime_secrets.json');
 
@@ -68,6 +70,8 @@ export interface AuthenticatedRequest extends Request {
     campusId?: string;
     department?: string;
     fullName?: string;
+    jti?: string;
+    iat?: number;
   };
 }
 
@@ -148,18 +152,88 @@ export function authenticateJWT(req: AuthenticatedRequest, res: Response, next: 
   }
 }
 
-// Strict Authentication Enforcement
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+// Strict Authentication Enforcement (V24 PostgreSQL-first session & membership check)
+export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.user || !req.user.id) {
     return res.status(401).json({ error: 'Authentication required to access this resource.' });
   }
 
-  // Dynamic user status validation against current server state
+  let pgExec: ReturnType<typeof resolveOperationalPgExecutor> = null;
+  try {
+    pgExec = resolveOperationalPgExecutor();
+  } catch (err: any) {
+    if (err?.code === 'POSTGRES_REQUIRED_UNAVAILABLE') {
+      return res.status(503).json({ error: err.message, code: err.code });
+    }
+    return res.status(503).json({ error: 'Authentication store unavailable.' });
+  }
+
+  if (pgExec) {
+    try {
+      const schoolId = req.user.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : '';
+      let state: { user: any; session: any } | null = null;
+      if (schoolId) {
+        state = await v24Repo.validateSessionState(pgExec, schoolId, req.user.id, req.user.jti);
+      } else {
+        const u = await v24Repo.findUserByIdBypassRls(pgExec, req.user.id);
+        state = u ? { user: u, session: null } : null;
+      }
+
+      if (state?.session) {
+        if (state.session.status === 'REVOKED') {
+          return res.status(401).json({
+            error: 'Session has been revoked. Please log in again.',
+            sessionRevoked: true,
+          });
+        }
+        if (state.session.status === 'EXPIRED' || (state.session.expires_at && new Date(state.session.expires_at) <= new Date())) {
+          return res.status(401).json({
+            error: 'Session has expired. Please log in again.',
+            sessionExpired: true,
+          });
+        }
+      }
+
+      const pgUser = state?.user;
+      if (pgUser) {
+        if (req.user.iat && pgUser.password_changed_at) {
+          const tokenIssuedAt = req.user.iat * 1000;
+          const passwordChangedAtTime = new Date(pgUser.password_changed_at).getTime();
+          if (tokenIssuedAt < passwordChangedAtTime) {
+            return res.status(401).json({
+              error: 'Session invalidated due to recent password reset. Please log in again.',
+              sessionInvalidated: true,
+            });
+          }
+        }
+        const effectiveStatus = normalizeMembershipStatus(pgUser.membership_status || pgUser.status);
+        if (effectiveStatus === 'PENDING_APPROVAL') {
+          return res.status(403).json({ error: 'Account pending Headteacher approval. System access restricted.', status: 'PENDING_APPROVAL' });
+        }
+        if (effectiveStatus === 'SUSPENDED') {
+          return res.status(403).json({ error: 'Account has been suspended by school administration.', status: 'SUSPENDED' });
+        }
+        if (effectiveStatus === 'REJECTED') {
+          return res.status(403).json({ error: 'Account application has been rejected.', status: 'REJECTED' });
+        }
+        if (effectiveStatus === 'REVOKED') {
+          return res.status(403).json({ error: 'Account access has been revoked.', status: 'REVOKED' });
+        }
+        if (effectiveStatus === 'INACTIVE') {
+          return res.status(403).json({ error: 'Account is inactive.', status: 'INACTIVE' });
+        }
+      }
+      return next();
+    } catch (err: any) {
+      return res.status(503).json({ error: 'Unable to validate session against PostgreSQL.', code: 'SESSION_VALIDATION_ERROR' });
+    }
+  }
+
+  // Dynamic user status validation against JSON server state
   try {
     const db = readServerDB();
     const currentUser = db.users?.find((u) => u.id === req.user?.id);
     if (currentUser) {
-      // Invalidate session if token was issued before the last password reset
       if (req.user && (req.user as any).iat && currentUser.passwordChangedAt) {
         const tokenIssuedAt = (req.user as any).iat * 1000;
         const passwordChangedAtTime = new Date(currentUser.passwordChangedAt).getTime();
@@ -302,8 +376,15 @@ export function resolveAuthorizedStudentIdsForUser(db: ServerDBData, schoolId: s
         g.userId === user.id ||
         (userEmail && g.email && String(g.email).trim().toLowerCase() === userEmail) ||
         (userPhoneTail && guardianPhoneTail && guardianPhoneTail === userPhoneTail);
-      if (matchesGuardian && g.studentId) {
-        ids.add(String(g.studentId));
+      if (matchesGuardian) {
+        if (g.studentId) {
+          ids.add(String(g.studentId));
+        }
+        if (Array.isArray(g.linkedStudentIds)) {
+          for (const lid of g.linkedStudentIds) {
+            if (lid) ids.add(String(lid));
+          }
+        }
       }
     }
     // Also map student.id <-> student.studentId for linked children
@@ -783,13 +864,30 @@ export function resolveTenantSubType(
  * Server-side sector isolation middleware. Rejects cross-sector API requests with HTTP 403.
  */
 export function requireSector(...allowedSectors: EducationSector[]) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ success: false, error: 'Authentication required.' });
     }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
-    const activeSector = resolveAuthoritativeSector(db, schoolId);
+    let activeSector: EducationSector | null = null;
+    try {
+      const pgExec = resolveOperationalPgExecutor();
+      if (pgExec && schoolId) {
+        const instRes = await pgExec.query<{ operating_sector: string }>(
+          `SELECT operating_sector FROM ss_institutions WHERE id = $1 LIMIT 1`,
+          [schoolId]
+        );
+        const pgSec = normalizeSectorCode(instRes.rows[0]?.operating_sector);
+        if (pgSec) activeSector = pgSec;
+      }
+    } catch {
+      // Fall through to JSON lookup only when PG query isn't fatal;
+      // missing DATABASE_URL when STORAGE_ENGINE=postgres is already enforced by requireAuth.
+    }
+    if (!activeSector) {
+      activeSector = resolveAuthoritativeSector(db, schoolId);
+    }
     if (!allowedSectors.includes(activeSector)) {
       return res.status(403).json({
         success: false,

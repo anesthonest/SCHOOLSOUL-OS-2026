@@ -197,7 +197,7 @@ export const GlobalCountryConfigPage: React.FC = () => {
             <span>{t('nav.globalFramework', 'Global Country & Multilingual Framework')}</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Configure country education frameworks, national calendars, grading scales, multilingual UI ({direction.toUpperCase()}), and data retention rules.
+            Choose your country, language ({direction.toUpperCase()}), currency, and offline packs.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -226,14 +226,14 @@ export const GlobalCountryConfigPage: React.FC = () => {
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex items-start gap-3">
           <Lock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-            <p className="font-bold text-slate-900 dark:text-slate-100">V17 Sector Isolation Enforced: {activeSector}</p>
+            <p className="font-bold text-slate-900 dark:text-slate-100">Locked Sector: {activeSector}</p>
             <p className="mt-0.5">{t('onboarding.sectorLockedNote')}</p>
           </div>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
           <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-            <p className="font-bold text-slate-900 dark:text-slate-100">Country Regulatory Confirmation Notice</p>
+            <p className="font-bold text-slate-900 dark:text-slate-100">Compliance Notice</p>
             <p className="mt-0.5">{t('common.disclaimerCompliance')}</p>
           </div>
         </div>
@@ -255,7 +255,7 @@ export const GlobalCountryConfigPage: React.FC = () => {
       {/* Institution Active Country & Multilingual Settings */}
       <form onSubmit={handleSaveSchoolConfig} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Active Institution Country & Localization Profile</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">School Country &amp; Language</h3>
           {config?.countryPackVersion && (
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
               Pack v{config.countryPackVersion} · TZ: {config.timeZone}

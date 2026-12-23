@@ -243,10 +243,10 @@ export const AuthorityInteropPage: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
             <Landmark className="w-6 h-6 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span>National Authority Reporting & Interoperability Engine</span>
+            <span>Ministry Reports &amp; Exports</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Provider-independent statutory return generation from live DB figures & duplicate-safe schema imports ({schoolProfile?.schoolName || 'Active Institution'}).
+            Create official returns and import data safely for {schoolProfile?.schoolName || 'your school'}.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

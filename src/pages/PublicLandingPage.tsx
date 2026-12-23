@@ -61,14 +61,14 @@ const SECTOR_CARDS: Array<{
     sector: 'PRIMARY',
     id: 'choose-primary-btn',
     testId: 'sector-card-primary',
-    title: 'Primary & Nursery Education',
-    audience: 'Baby Class, Middle, Top & Primary 1–Primary 7',
+    title: 'Primary Education',
+    audience: 'Nursery and Kindergarten · Primary 1–7',
     description:
-      'Dedicated child-centered environment for Early Childhood Development, Lower Primary and Upper Primary schools.',
+      'Simple tools for early learning, primary classes, attendance, and parent updates.',
     bullets: [
-      'Nursery competencies & PLE readiness tracking',
-      'Guardian pickup verification & sick-bay care logs',
-      'Pupil terminology, learning areas & parent updates',
+      'Nursery learning and primary exam readiness',
+      'Guardian pickup checks and sick-bay logs',
+      'Pupil records, attendance, and parent updates',
     ],
     ctaLabel: 'Choose Primary Education',
     icon: <School className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />,
@@ -82,13 +82,13 @@ const SECTOR_CARDS: Array<{
     id: 'choose-secondary-btn',
     testId: 'sector-card-secondary',
     title: 'Secondary Education',
-    audience: 'O-Level (S1–S4) & A-Level (S5–S6)',
+    audience: 'Ordinary Level (S1–S4) · Advanced Level (S5–S6)',
     description:
-      'Purpose-built secondary operating environment for O-Level schools, A-Level academies, and combined high schools.',
+      'Built for secondary schools, exams, subject combinations, and boarding care.',
     bullets: [
-      'Uganda NCDC Competency-Based & UNEB grading',
-      'O-Level / A-Level track & subject combinations',
-      'Boarding dormitories, bed allocation & exeat passes',
+      'National grading and competency tracking',
+      'O-Level and A-Level tracks and combinations',
+      'Dormitories, bed lists, and exeat passes',
     ],
     ctaLabel: 'Choose Secondary Education',
     icon: <BookOpen className="w-6 h-6 text-blue-600 dark:text-blue-400" />,
@@ -102,13 +102,13 @@ const SECTOR_CARDS: Array<{
     id: 'choose-higher-ed-btn',
     testId: 'sector-card-higher-ed',
     title: 'Higher Education & TVET',
-    audience: 'Universities, Colleges, Technical & Vocational Institutes',
+    audience: 'Universities · Colleges · Technical & Vocational Institutions',
     description:
-      'Enterprise tertiary management system structured for campuses, faculties, programmes, semesters, and workshops.',
+      'Manage campuses, programmes, semesters, grading, and verified transcripts.',
     bullets: [
-      'Faculties, academic programmes & course prerequisites',
-      'Credit-unit enforcement, GPA 5.0 / 4.0 / ECTS & TVET',
-      'Verified academic transcripts, research & internships',
+      'Faculties, programmes, and course registration',
+      'Credit units, GPA, and TVET skills grading',
+      'Transcripts, research, and internships',
     ],
     ctaLabel: 'Choose Higher Education & TVET',
     icon: <GraduationCap className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />,
@@ -254,7 +254,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               Your institution. Your education sector. One powerful operating system.
             </p>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl mx-auto leading-relaxed">
-              Choose the education sector your institution operates. SchoolSoul OS will configure the right environment, tools and dashboards for your institution.
+              Choose your education sector. SchoolSoul OS will set up the right workspace for your school.
             </p>
           </div>
 

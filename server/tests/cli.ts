@@ -27,6 +27,12 @@ import { runV16AcademicSuite } from './verifyV16AcademicSuite';
 import { runV17SectorOnboardingVerification } from './verifyV17SectorOnboardingSuite';
 import { runV18EcosystemVerification } from './verifyV18EcosystemSuite';
 import { runV19GlobalVerification } from './verifyV19GlobalSuite';
+import { runV20CoreOperationsSuite } from './verifyV20CoreOperationsSuite';
+import { runV21ProductionReadinessSuite } from './verifyV21ProductionReadinessSuite';
+import { runV21_1AcceptanceSuite } from './verifyV21_1AcceptanceSuite';
+import { runV22RelationalProductionSuite } from './verifyV22RelationalProductionSuite';
+import { runV23OperationalPostgresSuite } from '../../tests/verifyV23OperationalPostgresSuite';
+import { runV24IdentityInstitutionPostgresSuite } from '../../tests/verifyV24IdentityInstitutionPostgresSuite';
 
 async function main() {
   const dbPath = path.join(process.cwd(), 'data', 'schoolsoul_db.json');
@@ -203,6 +209,13 @@ async function main() {
       console.log(`${icon} [${res.category} / ${res.id}] ${res.name}: ${res.details}`);
     }
 
+    const v20Suite = await runV20CoreOperationsSuite();
+    const v21Suite = await runV21ProductionReadinessSuite();
+    const v21_1Suite = await runV21_1AcceptanceSuite();
+    const v22Suite = await runV22RelationalProductionSuite();
+    const v23Suite = await runV23OperationalPostgresSuite();
+    const v24Suite = await runV24IdentityInstitutionPostgresSuite();
+
     const failures = results
       .filter(r => r.status === 'FAIL')
       .concat(pesapalResults.filter(r => r.status === 'FAIL') as any)
@@ -230,7 +243,13 @@ async function main() {
       .concat(v16Results.filter(r => r.status === 'FAIL') as any)
       .concat(v17Results.filter(r => r.status === 'FAIL') as any)
       .concat(v18Results.filter(r => r.status === 'FAIL') as any)
-      .concat(v19Results.filter(r => r.status === 'FAIL') as any);
+      .concat(v19Results.filter(r => r.status === 'FAIL') as any)
+      .concat(v20Suite.results.filter(r => !r.passed) as any)
+      .concat(v21Suite.results.filter(r => !r.passed) as any)
+      .concat(v21_1Suite.results.filter(r => !r.passed) as any)
+      .concat(v22Suite.results.filter(r => !r.passed) as any)
+      .concat(v23Suite.results.filter(r => !r.passed) as any)
+      .concat(v24Suite.results.filter(r => !r.passed) as any);
 
     if (failures.length > 0) {
       console.error(`\n❌ Suite failed with ${failures.length} test failures.`);

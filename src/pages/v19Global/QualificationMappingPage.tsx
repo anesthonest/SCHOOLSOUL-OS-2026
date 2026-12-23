@@ -104,7 +104,7 @@ export const QualificationMappingPage: React.FC = () => {
           <span>{t('nav.qualificationMapping', 'International Qualification Frameworks & Cross-Border Mapping')}</span>
         </h2>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Transparent reference mapping across National Frameworks, IUCEA-EAC, Continental ACQF, and UNESCO ISCED-2011. SchoolSoul never auto-declares official legal equivalence.
+          Compare certificates across national and regional frameworks. Official approval always comes from the receiving school or authority.
         </p>
       </div>
 
@@ -112,7 +112,7 @@ export const QualificationMappingPage: React.FC = () => {
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex items-start gap-3">
         <ShieldAlert className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-          <strong>Advisory Mapping Engine:</strong> Every mapping records the source/target framework version, rule trace, and recognizing authority. Final statutory or admissions equivalence remains under the authority of the receiving institution or national qualifications authority.
+          <strong>Guidance Only:</strong> Final recognition must be confirmed by the receiving school or national authority.
         </p>
       </div>
 
@@ -149,7 +149,7 @@ export const QualificationMappingPage: React.FC = () => {
             <span>Verified Official Transcript Attached</span>
           </label>
           <Button type="submit" disabled={submitting} className="min-h-[44px]">
-            {submitting ? 'Evaluating...' : 'Run Equivalency Evaluation'}
+            {submitting ? 'Checking...' : 'Check Equivalence'}
           </Button>
         </div>
       </form>
