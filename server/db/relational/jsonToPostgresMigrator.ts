@@ -23,6 +23,12 @@ import {
   initializeRelationalSchema,
   withTransaction,
 } from './storageEngine';
+import {
+  isSectorFailure,
+  parseStrictSector,
+  resolveInstitutionSectorRecord,
+  SectorResolutionError,
+} from '../../services/sectorResolution';
 
 export interface TableReconciliationRow {
   sourceCollection: string;
@@ -49,18 +55,16 @@ export interface MigrationReport {
 }
 
 function normalizeSector(raw?: string | null): 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION' {
-  const v = String(raw || '').trim().toUpperCase();
-  if (v === 'PRIMARY' || v === 'NURSERY' || v === 'NURSERY_PRIMARY') return 'PRIMARY';
-  if (
-    v === 'HIGHER_EDUCATION' ||
-    v === 'HIGHER_EDUCATION_TVET' ||
-    v === 'HIGHER_ED' ||
-    v === 'TVET' ||
-    v === 'UNIVERSITY'
-  ) {
-    return 'HIGHER_EDUCATION';
-  }
-  return 'SECONDARY';
+  const parsed = parseStrictSector(raw);
+  if (parsed) return parsed;
+  throw new SectorResolutionError({
+    ok: false,
+    code: raw ? 'SECTOR_FIELD_INVALID' : 'SECTOR_MISSING',
+    httpStatus: raw ? 409 : 403,
+    message: raw
+      ? `Cannot migrate invalid education sector '${raw}'.`
+      : 'Cannot migrate record without an explicit education sector.',
+  });
 }
 
 function toIsoDate(raw?: string | null): string | null {
@@ -126,7 +130,17 @@ export async function migrateJsonDataToPostgres(
   await initializeRelationalSchema(exec);
 
   const defaultSchoolId = String(db.schoolProfile?.id || 'school-ug-001');
-  const mainSector = normalizeSector(db.schoolProfile?.educationSector || db.settings?.educationSector);
+  const mainProfileRes = resolveInstitutionSectorRecord(db.schoolProfile);
+  const mainSettingsRes = isSectorFailure(mainProfileRes) && mainProfileRes.code === 'SECTOR_MISSING'
+    ? resolveInstitutionSectorRecord(db.settings)
+    : mainProfileRes;
+  if (isSectorFailure(mainSettingsRes)) {
+    throw new SectorResolutionError({
+      ...mainSettingsRes,
+      message: `Main schoolProfile sector migration aborted: ${mainSettingsRes.message}`,
+    });
+  }
+  const mainSector = mainSettingsRes.sector;
 
   let legacyStubInstitutionsCreated = 0;
   let disambiguatedAdmissions = 0;
@@ -143,7 +157,14 @@ export async function migrateJsonDataToPostgres(
     const knownInsts: any[] = Array.isArray(d.v17Institutions) ? d.v17Institutions : [];
     for (const inst of knownInsts) {
       const id = String(inst.id);
-      const sector = normalizeSector(inst.operatingSector || inst.educationSector);
+      const sectorRes = resolveInstitutionSectorRecord(inst);
+      if (isSectorFailure(sectorRes)) {
+        throw new SectorResolutionError({
+          ...sectorRes,
+          message: `Institution '${id}' migration aborted: ${sectorRes.message}`,
+        });
+      }
+      const sector = sectorRes.sector;
       const isDemo = Boolean(inst.isDemo || id === 'demo-tenant-v20');
       await tx.query(
         `INSERT INTO ss_institutions (

@@ -9,6 +9,15 @@ import { normalizeEducationSector, resolveInstitutionSector } from '../../src/se
 import type { EducationSector, InstitutionSubType } from '../../src/types';
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
 import { normalizeMembershipStatus, v24Repo } from '../db/relational/v24Repositories';
+import {
+  isSectorFailure,
+  isSectorSuccess,
+  parseStrictSector,
+  resolveAuthoritativeSectorOrThrow,
+  resolveAuthoritativeSectorStrict,
+  resolveInstitutionSectorRecord,
+  SectorResolutionError,
+} from '../services/sectorResolution';
 
 const SECRET_FILE = path.join(process.cwd(), 'data', '.runtime_secrets.json');
 
@@ -800,8 +809,7 @@ export function formatStudentDisplayName(student: any): string {
 }
 
 export function normalizeSectorCode(raw?: string | null): EducationSector | null {
-  if (!raw || !String(raw).trim()) return null;
-  return normalizeEducationSector(String(raw));
+  return parseStrictSector(raw);
 }
 
 /**
@@ -831,24 +839,11 @@ export function resolveAuthoritativeInstitution(db: ServerDBData, schoolId: stri
 
 /**
  * Authoritatively determines the active institution's permanent operating sector.
+ * Uses the single canonical conflict-aware, fail-closed resolver.
  * Never trusts client headers (e.g., x-education-sector), query params, or request bodies.
  */
 export function resolveAuthoritativeSector(db: ServerDBData, schoolId: string): EducationSector {
-  const fromRegistry = ((db as any).v17Institutions || []).find((inst: any) => inst.id === schoolId);
-  if (fromRegistry) {
-    const normalized = normalizeSectorCode(fromRegistry.operatingSector || fromRegistry.educationSector);
-    if (normalized) return normalized;
-  }
-  if (db.schoolProfile && (!schoolId || db.schoolProfile.id === schoolId)) {
-    return resolveInstitutionSector(db.schoolProfile, db.settings).sector;
-  }
-  const tenantRule = ((db as any).institutionalRulesConfig || []).find(
-    (r: any) => r.schoolId === schoolId && r.educationSector
-  );
-  if (tenantRule) {
-    return normalizeEducationSector(tenantRule.educationSector);
-  }
-  return resolveInstitutionSector(null, db.settings).sector;
+  return resolveAuthoritativeSectorOrThrow(db, schoolId);
 }
 
 export function resolveTenantSubType(
@@ -861,7 +856,8 @@ export function resolveTenantSubType(
 }
 
 /**
- * Server-side sector isolation middleware. Rejects cross-sector API requests with HTTP 403.
+ * Server-side sector isolation middleware. Rejects cross-sector API requests with HTTP 403
+ * and fails closed with HTTP 409 on conflicting or invalid sector fields.
  */
 export function requireSector(...allowedSectors: EducationSector[]) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -870,7 +866,7 @@ export function requireSector(...allowedSectors: EducationSector[]) {
     }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
-    let activeSector: EducationSector | null = null;
+    let pgSector: EducationSector | null = null;
     try {
       const pgExec = resolveOperationalPgExecutor();
       if (pgExec && schoolId) {
@@ -878,16 +874,47 @@ export function requireSector(...allowedSectors: EducationSector[]) {
           `SELECT operating_sector FROM ss_institutions WHERE id = $1 LIMIT 1`,
           [schoolId]
         );
-        const pgSec = normalizeSectorCode(instRes.rows[0]?.operating_sector);
-        if (pgSec) activeSector = pgSec;
+        const rawPg = instRes.rows[0]?.operating_sector;
+        if (rawPg !== undefined && rawPg !== null && String(rawPg).trim() !== '') {
+          pgSector = parseStrictSector(rawPg);
+          if (!pgSector) {
+            return res.status(409).json({
+              success: false,
+              code: 'SECTOR_FIELD_INVALID',
+              error: `PostgreSQL institution sector '${rawPg}' is invalid. Access denied pending reconciliation.`,
+            });
+          }
+        }
       }
     } catch {
-      // Fall through to JSON lookup only when PG query isn't fatal;
-      // missing DATABASE_URL when STORAGE_ENGINE=postgres is already enforced by requireAuth.
+      // Missing DATABASE_URL when STORAGE_ENGINE=postgres is enforced by requireAuth.
     }
-    if (!activeSector) {
-      activeSector = resolveAuthoritativeSector(db, schoolId);
+
+    const strictRes = resolveAuthoritativeSectorStrict(db, schoolId);
+    if (pgSector && strictRes.ok && strictRes.sector !== pgSector) {
+      return res.status(409).json({
+        success: false,
+        code: 'SECTOR_FIELD_CONFLICT',
+        error: `Sector mismatch between PostgreSQL ('${pgSector}') and institution record ('${strictRes.sector}'). Access denied pending governed reconciliation.`,
+        conflictingFields: { postgres: pgSector, registry: strictRes.sector },
+      });
     }
+
+    let activeSector: EducationSector;
+    if (pgSector && isSectorFailure(strictRes) && strictRes.code === 'SECTOR_MISSING') {
+      activeSector = pgSector;
+    } else if (isSectorFailure(strictRes)) {
+      return res.status(strictRes.httpStatus).json({
+        success: false,
+        code: strictRes.code,
+        error: strictRes.message,
+        conflictingFields: strictRes.conflictingFields,
+        invalidFields: strictRes.invalidFields,
+      });
+    } else {
+      activeSector = strictRes.sector;
+    }
+
     if (!allowedSectors.includes(activeSector)) {
       return res.status(403).json({
         success: false,
@@ -900,5 +927,7 @@ export function requireSector(...allowedSectors: EducationSector[]) {
     next();
   };
 }
+
+export { isSectorFailure, isSectorSuccess, resolveAuthoritativeSectorStrict, resolveInstitutionSectorRecord, SectorResolutionError };
 
 

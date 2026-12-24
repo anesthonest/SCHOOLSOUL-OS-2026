@@ -13,6 +13,7 @@ import crypto from 'crypto';
 import type { ServerDBData } from '../store';
 import { type SqlExecutor, withTransaction } from './storageEngine';
 import { normalizeMembershipStatus, sha256Digest } from './v24Repositories';
+import { isSectorFailure, resolveInstitutionSectorRecord } from '../../services/sectorResolution';
 
 export interface V24MigrationSummary {
   institutionsUpserted: number;
@@ -29,12 +30,7 @@ export interface V24MigrationSummary {
   durationMs: number;
 }
 
-function normSector(raw?: string | null): 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION' {
-  const s = String(raw || '').toUpperCase();
-  if (s.includes('PRIMARY') || s.includes('NURSERY')) return 'PRIMARY';
-  if (s.includes('HIGH') || s.includes('UNIV') || s.includes('TVET') || s.includes('TERT')) return 'HIGHER_EDUCATION';
-  return 'SECONDARY';
-}
+
 
 export async function migrateV24IdentityDataToPostgres(
   db: ServerDBData,
@@ -64,7 +60,17 @@ export async function migrateV24IdentityDataToPostgres(
     for (const inst of insts) {
       if (!inst?.id) continue;
       seenInst.add(inst.id);
-      const sector = normSector(inst.operatingSector || inst.educationSector);
+      const sectorRes = resolveInstitutionSectorRecord(inst);
+      if (isSectorFailure(sectorRes)) {
+        conflicts.push({
+          entity: 'v17Institutions',
+          id: String(inst.id),
+          severity: 'BLOCKER',
+          reason: `${sectorRes.code}: ${sectorRes.message}`,
+        });
+        continue;
+      }
+      const sector = sectorRes.sector;
       const isMain = inst.id === mainSchoolId;
       const src = isMain && db.schoolProfile ? { ...db.schoolProfile, ...inst } : inst;
       await tx.query(

@@ -161,6 +161,10 @@ export const SchoolQRCodeModal: React.FC<SchoolQRCodeModalProps> = ({
 
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Official Verification Portal & Discovery Identity
+                  {(data.schoolQr as any)?.communityLabel ? ` · ${(data.schoolQr as any).communityLabel}` : ''}
+                </p>
+                <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1 inline-block">
+                  Identity QR only — does not grant access. Use the 15-min Join Invitation QR to invite members.
                 </p>
 
                 {/* QR Code Container */}

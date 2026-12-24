@@ -27,6 +27,10 @@ import {
   V26_RELATIONAL_VERSION,
   V26_TENANT_SCOPED_TABLES,
   ALL_V26_TENANT_SCOPED_TABLES,
+  V27_ADDITIVE_DDL_SQL,
+  V27_RELATIONAL_VERSION,
+  V27_TENANT_SCOPED_TABLES,
+  ALL_V27_TENANT_SCOPED_TABLES,
   buildRlsPoliciesSql,
 } from './schema.sql';
 import {
@@ -464,6 +468,56 @@ export async function evaluateV26Status() {
     tenantScopedRlsTables: ALL_V26_TENANT_SCOPED_TABLES.length,
     v26NewTables: V26_TENANT_SCOPED_TABLES.length,
     cutoverPermitted: false,
+    evaluatedAt: new Date().toISOString(),
+  };
+}
+
+export async function initializeV27RelationalSchema(exec: SqlExecutor): Promise<{
+  version: string;
+  globalTables: number;
+  totalTables: number;
+  tenantScopedRlsTables: number;
+  v27TablesAdded: number;
+}> {
+  await initializeV26RelationalSchema(exec);
+  await exec.query('BEGIN');
+  try {
+    await exec.query(V27_ADDITIVE_DDL_SQL);
+    await exec.query(buildRlsPoliciesSql(ALL_V27_TENANT_SCOPED_TABLES));
+    await exec.query(
+      `INSERT INTO ss_schema_migrations (version, description)
+       VALUES ($1, $2)
+       ON CONFLICT (version) DO NOTHING`,
+      [
+        V27_RELATIONAL_VERSION,
+        'V27.0 intelligence, early warning rules & alerts, learner interventions, forecast snapshots, AI metadata audit logs, human-confirmed action proposals, and automation rules/jobs queue',
+      ]
+    );
+    await exec.query('COMMIT');
+  } catch (err) {
+    await exec.query('ROLLBACK');
+    throw err;
+  }
+  return {
+    version: V27_RELATIONAL_VERSION,
+    globalTables: 5,
+    totalTables: ALL_V27_TENANT_SCOPED_TABLES.length + 5,
+    tenantScopedRlsTables: ALL_V27_TENANT_SCOPED_TABLES.length,
+    v27TablesAdded: V27_TENANT_SCOPED_TABLES.length,
+  };
+}
+
+export async function evaluateV27Status() {
+  const v26 = await evaluateV26Status();
+  return {
+    ...v26,
+    schemaVersion: V27_RELATIONAL_VERSION,
+    previousSchemaVersion: V26_RELATIONAL_VERSION,
+    totalRelationalTables: ALL_V27_TENANT_SCOPED_TABLES.length + 5,
+    tenantScopedRlsTables: ALL_V27_TENANT_SCOPED_TABLES.length,
+    v27NewTables: V27_TENANT_SCOPED_TABLES.length,
+    cutoverPermitted: false,
+    liveSettlementEnabled: false as const,
     evaluatedAt: new Date().toISOString(),
   };
 }

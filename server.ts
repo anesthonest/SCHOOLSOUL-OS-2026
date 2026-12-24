@@ -4,6 +4,7 @@ import { createServer as createViteServer } from 'vite';
 
 import { applySecurityHeaders, authenticateJWT } from './server/middleware/authMiddleware';
 import { validateEnvironment, logSystemStartupBanner } from './server/config/environmentValidator';
+import { enforceProductionSecretsOrThrow } from './server/config/productionSecrets';
 import { initServerDatabase } from './server/db/store';
 import { closePostgresPool } from './server/db/postgresStore';
 import { backgroundWorker } from './server/services/backgroundWorker';
@@ -67,6 +68,11 @@ import setupV21Routes from './server/routes/setupV21';
 import storageV22Routes from './server/routes/storageV22';
 import v25OperationsRoutes from './server/routes/v25Operations';
 import v26OperationsRoutes from './server/routes/v26Operations';
+import v27OperationsRoutes from './server/routes/v27Operations';
+import v28ReadinessRoutes from './server/routes/v28Readiness';
+import v29ReadinessRoutes from './server/routes/v29Readiness';
+import unifiedCoreV303Routes from './server/routes/unifiedCoreV303';
+import v304ProductionRoutes from './server/routes/v304Production';
 import { setupLiveLearningWebSocket } from './server/services/liveLearningSocket';
 
 async function startServer() {
@@ -75,9 +81,10 @@ async function startServer() {
   // Standard Container Port (3000)
   const PORT = 3000;
 
-  // Validate Production Environment Configuration
+  // Validate Production Environment Configuration & Refuse Production Startup on Missing/Weak Secrets
   const configReport = validateEnvironment();
   logSystemStartupBanner(configReport);
+  enforceProductionSecretsOrThrow();
 
   // Initialize Database (PostgreSQL if DATABASE_URL configured, or local file store)
   await initServerDatabase();
@@ -160,6 +167,11 @@ async function startServer() {
   app.use('/api/v22/storage', storageV22Routes);
   app.use('/api/v25', v25OperationsRoutes);
   app.use('/api/v26', v26OperationsRoutes);
+  app.use('/api/v27', v27OperationsRoutes);
+  app.use('/api/v28', v28ReadinessRoutes);
+  app.use('/api/v29', v29ReadinessRoutes);
+  app.use('/api/core', unifiedCoreV303Routes);
+  app.use('/api/v304', v304ProductionRoutes);
   app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 

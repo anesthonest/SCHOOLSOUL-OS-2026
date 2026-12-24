@@ -5,7 +5,8 @@ import { validateEnvironment } from '../config/environmentValidator';
 import { pesapalProvider } from '../services/pesapalService';
 import { healthMonitor } from '../services/healthMonitor';
 import { resilienceEngine } from '../services/resilienceEngine';
-import { SCHOOLSOUL_V6_MANIFEST } from '../config/version';
+import { SCHOOLSOUL_V28_MANIFEST } from '../config/version';
+import { requireAuth, requireRoles } from '../middleware/authMiddleware';
 
 const router = Router();
 
@@ -25,10 +26,12 @@ router.get(['/health', '/api/health'], async (req: Request, res: Response) => {
   res.json({
     status: 'online',
     system: 'SchoolSoul Production Operating System',
-    version: SCHOOLSOUL_V6_MANIFEST.version,
-    schemaVersion: SCHOOLSOUL_V6_MANIFEST.schemaVersion,
-    buildIdentifier: SCHOOLSOUL_V6_MANIFEST.buildIdentifier,
-    freezeStatus: SCHOOLSOUL_V6_MANIFEST.freezeStatus,
+    version: SCHOOLSOUL_V28_MANIFEST.version,
+    schemaVersion: SCHOOLSOUL_V28_MANIFEST.schemaVersion,
+    buildIdentifier: SCHOOLSOUL_V28_MANIFEST.buildIdentifier,
+    freezeStatus: SCHOOLSOUL_V28_MANIFEST.freezeStatus,
+    cutoverPermitted: SCHOOLSOUL_V28_MANIFEST.cutoverPermitted,
+    liveSettlementEnabled: SCHOOLSOUL_V28_MANIFEST.liveSettlementEnabled,
     uptimeSeconds,
     environment: envReport.nodeEnv,
     timestamp: new Date().toISOString(),
@@ -127,7 +130,7 @@ router.get('/health/diagnostics', async (req: Request, res: Response) => {
  * V5 Controlled Self-Healing Trigger: /api/health/self-heal
  * Executes safe Level 1 repairs with verification
  */
-router.post('/health/self-heal', async (req: Request, res: Response) => {
+router.post('/health/self-heal', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Administrator', 'Super Administrator'), async (req: Request, res: Response) => {
   try {
     const { scope } = req.body || {};
 

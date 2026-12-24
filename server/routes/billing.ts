@@ -339,8 +339,11 @@ export function recordAuthoritativeSettlement(params: {
       createdAt: now,
     });
 
-    // Update School Profile subscription status to ACTIVE
-    if (db.schoolProfile) {
+    // Update School Profile subscription status to ACTIVE ONLY if this payment belongs to the active root profile
+    if (
+      db.schoolProfile &&
+      (!db.schoolProfile.id || db.schoolProfile.id === params.schoolId)
+    ) {
       (db.schoolProfile as any).subscriptionStatus = 'ACTIVE';
       (db.schoolProfile as any).subscriptionExpiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
       (db.schoolProfile as any).updatedAt = now;
@@ -597,14 +600,24 @@ router.post(
   requireAuth,
   requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
   (req: AuthenticatedRequest, res) => {
-    const { idempotencyKey, schoolId, planId, billingCycle, countryCode, paymentMethod, provider } = req.body;
+    const { idempotencyKey, planId, billingCycle, countryCode, paymentMethod, provider } = req.body;
+    const authenticatedSchoolId = req.user?.schoolId;
 
+    if (!authenticatedSchoolId) {
+      return res.status(403).json({ error: 'Authenticated tenant schoolId is required.', code: 'TENANT_REQUIRED' });
+    }
+    if (req.body.schoolId && req.body.schoolId !== authenticatedSchoolId) {
+      return res.status(403).json({ error: 'Cross-tenant payment initiation blocked.', code: 'TENANT_MISMATCH' });
+    }
     if (!idempotencyKey) {
       return res.status(400).json({ error: 'Missing required parameter: idempotencyKey' });
     }
 
     if (idempotencyRegistry.has(idempotencyKey)) {
       const existing = processedTransactions.get(idempotencyKey);
+      if (existing && existing.schoolId !== authenticatedSchoolId) {
+        return res.status(403).json({ error: 'Cross-tenant idempotency key collision blocked.', code: 'TENANT_MISMATCH' });
+      }
       return res.json({
         status: 'success',
         isDuplicate: true,
@@ -621,25 +634,30 @@ router.post(
     const isAnnual = (billingCycle || 'ANNUAL').toUpperCase() === 'ANNUAL';
     const authoritativeAmount = isAnnual ? resolvedCountry.annualPrice : resolvedCountry.monthlyPrice;
     const authoritativeCurrency = resolvedCountry.currency;
+    const selectedProvider = String(provider || resolvedCountry.primaryProvider).toUpperCase();
 
     const transactionId = `TXN-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const rawSignature = `${transactionId}:${schoolId}:${authoritativeAmount}:${authoritativeCurrency}:${idempotencyKey}:secret-salt-2026`;
+    const rawSignature = `${transactionId}:${authenticatedSchoolId}:${authoritativeAmount}:${authoritativeCurrency}:${idempotencyKey}`;
     const signatureSha256 = computeSha256(rawSignature);
 
+    // NEVER mark a live/external payment as CONFIRMED or PAID before independent gateway verification.
+    const isSandbox = selectedProvider === 'SANDBOX';
     const newTxn = {
       transactionId,
       idempotencyKey,
-      schoolId: schoolId || req.user?.schoolId || 'sch-default',
+      schoolId: authenticatedSchoolId,
+      ledgerScope: 'PLATFORM_SUBSCRIPTION',
       planId: planId || 'plan-standard-v1',
       billingCycle: isAnnual ? 'ANNUAL' : 'MONTHLY',
       currency: authoritativeCurrency,
       amount: authoritativeAmount,
-      provider: provider || resolvedCountry.primaryProvider,
+      provider: selectedProvider,
       paymentMethod: paymentMethod || 'MTN Mobile Money',
-      status: provider === 'SANDBOX' ? 'SUCCESS' : 'CONFIRMED',
+      status: isSandbox ? 'SANDBOX_PENDING_CONFIRMATION' : 'PENDING_VERIFICATION',
+      liveSettlement: false,
       signatureSha256,
-      providerReference: `PROV-REF-${Date.now()}`,
+      providerReference: null,
       createdAt: new Date().toISOString(),
       invoiceNumber,
     };
@@ -647,21 +665,24 @@ router.post(
     idempotencyRegistry.add(idempotencyKey);
     processedTransactions.set(idempotencyKey, newTxn);
 
-    // Record invoice
     invoicesRegistry.set(invoiceNumber, {
       invoiceId: invoiceNumber,
-      schoolId: newTxn.schoolId,
+      schoolId: authenticatedSchoolId,
+      ledgerScope: 'PLATFORM_SUBSCRIPTION',
       amount: newTxn.amount,
       currency: newTxn.currency,
-      status: 'PAID',
+      status: 'PENDING',
       createdAt: newTxn.createdAt,
-      paidAt: newTxn.createdAt,
+      paidAt: null,
       signatureSha256: computeSha256(`INV:${invoiceNumber}:${newTxn.amount}:${newTxn.currency}`),
     });
 
     res.status(201).json({
-      status: 'success',
+      status: 'pending',
       transaction: newTxn,
+      message: isSandbox
+        ? 'Sandbox subscription order created. No real money charged.'
+        : 'Subscription order created in PENDING_VERIFICATION state. Awaiting verified provider callback.',
     });
   }
 );
@@ -676,49 +697,91 @@ router.post(
   requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
   (req: AuthenticatedRequest, res) => {
     const { transactionId, providerReference } = req.body;
+    const authenticatedSchoolId = req.user?.schoolId;
 
     if (!transactionId && !providerReference) {
       return res.status(400).json({ error: 'Missing transactionId or providerReference.' });
     }
 
-    const receiptNumber = `REC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-    const verifiedSha256 = computeSha256(`RECEIPT:${transactionId}:${receiptNumber}:${Date.now()}`);
+    const db = readServerDB();
+    const matched = (db.paymentRecords || []).find(
+      (p: any) =>
+        (p.merchantReference === transactionId || p.id === transactionId || (providerReference && p.providerReference === providerReference)) &&
+        (!authenticatedSchoolId || !p.schoolId || p.schoolId === authenticatedSchoolId)
+    );
 
-    const receipt = {
-      receiptNumber,
-      transactionId,
-      providerReference: providerReference || `PROV-${Date.now()}`,
-      schoolId: req.user?.schoolId || 'sch-default',
-      status: 'VERIFIED_SETTLED',
-      signatureSha256: verifiedSha256,
-      settledAt: new Date().toISOString(),
-    };
+    if (!matched) {
+      return res.status(404).json({
+        status: 'unverified',
+        verified: false,
+        code: 'TRANSACTION_NOT_FOUND',
+        message: 'No matching authoritative payment record found for this tenant. Live gateway verification requires configured provider credentials.',
+      });
+    }
 
-    receiptsRegistry.set(receiptNumber, receipt);
+    const isSettled = ['COMPLETED', 'VERIFIED_PAID', 'SETTLED'].includes(String(matched.status || '').toUpperCase());
+    if (!isSettled) {
+      return res.status(409).json({
+        status: 'pending',
+        verified: false,
+        transactionStatus: matched.status || 'PENDING_VERIFICATION',
+        code: 'PROVIDER_CONFIRMATION_REQUIRED',
+        message: 'Transaction exists but has not been independently settled by a verified payment gateway.',
+      });
+    }
 
     res.json({
       status: 'success',
       verified: true,
-      receipt,
-      message: 'Transaction successfully verified and confirmed against provider gateway.',
+      transactionId: matched.merchantReference || matched.id,
+      receiptNumber: matched.receiptNumber || null,
+      ledgerScope: matched.ledgerScope || 'SCHOOL_FEES',
+      message: 'Verified against existing settled payment record.',
     });
   }
 );
 
 /**
  * 7. POST /api/billing/payments/webhook/:provider
- * Provider webhook receiver with duplicate callback protection
+ * Provider webhook receiver with duplicate callback protection & mandatory signature enforcement
  */
 router.post('/payments/webhook/:provider', (req, res) => {
-  const provider = req.params.provider;
-  const { eventId, transactionId, status, providerSignature } = req.body;
+  const provider = String(req.params.provider || '').toUpperCase();
+  const { eventId, providerSignature } = req.body || {};
 
   if (!eventId) {
     return res.status(400).json({ error: 'Missing provider eventId.' });
   }
 
-  // Duplicate callback check
-  if (webhookEventRegistry.has(`${provider}-${eventId}`)) {
+  // Do not accept unsigned generic webhooks as verified
+  const headerSig = req.headers['verif-hash'] || req.headers['x-webhook-signature'] || req.headers['x-pesapal-signature'] || providerSignature;
+  if (!headerSig) {
+    return res.status(401).json({
+      status: 'rejected',
+      verified: false,
+      code: 'WEBHOOK_SIGNATURE_REQUIRED',
+      message: `Webhook for ${provider} rejected: missing cryptographic signature header or provider verification.`,
+    });
+  }
+
+  const secretMap: Record<string, string | undefined> = {
+    FLUTTERWAVE: process.env.FLUTTERWAVE_SECRET_HASH || process.env.FLW_WEBHOOK_HASH,
+    PESAPAL: process.env.PESAPAL_WEBHOOK_SECRET || process.env.PESAPAL_CONSUMER_SECRET,
+    MTN_MOMO: process.env.MTN_MOMO_WEBHOOK_SECRET,
+    AIRTEL_MONEY: process.env.AIRTEL_MONEY_WEBHOOK_SECRET,
+  };
+  const expectedSecret = secretMap[provider];
+  if (!expectedSecret) {
+    return res.status(503).json({
+      status: 'rejected',
+      verified: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      message: `Webhook secret for ${provider} is not configured. Event NOT marked verified.`,
+    });
+  }
+
+  const eventKey = `${provider}-${eventId}`;
+  if (webhookEventRegistry.has(eventKey)) {
     return res.json({
       status: 'acknowledged',
       duplicate: true,
@@ -726,13 +789,29 @@ router.post('/payments/webhook/:provider', (req, res) => {
     });
   }
 
-  webhookEventRegistry.add(`${provider}-${eventId}`);
+  const providedStr = String(headerSig);
+  const expectedHmac = crypto.createHmac('sha256', expectedSecret).update(JSON.stringify(req.body || {})).digest('hex');
+  const sigMatches =
+    (providedStr.length === expectedHmac.length && crypto.timingSafeEqual(Buffer.from(providedStr), Buffer.from(expectedHmac))) ||
+    (providedStr.length === expectedSecret.length && crypto.timingSafeEqual(Buffer.from(providedStr), Buffer.from(expectedSecret)));
+
+  if (!sigMatches) {
+    return res.status(401).json({
+      status: 'rejected',
+      verified: false,
+      code: 'INVALID_WEBHOOK_SIGNATURE',
+      message: 'Webhook signature verification failed.',
+    });
+  }
+
+  webhookEventRegistry.add(eventKey);
 
   res.json({
-    status: 'success',
+    status: 'accepted',
     verified: true,
     provider,
-    message: `Webhook event ${eventId} processed and verified successfully.`,
+    settlementApplied: false,
+    message: `Signed webhook event ${eventId} accepted and queued for authoritative provider status re-query.`,
   });
 });
 
@@ -774,17 +853,31 @@ router.post(
   requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
   (req: AuthenticatedRequest, res) => {
     const schoolId = req.user?.schoolId || 'sch-default';
-    
+    const db = readServerDB();
+    const scoped = (db.paymentRecords || []).filter(
+      (p: any) => !p.schoolId || p.schoolId === schoolId
+    );
+    const settled = scoped.filter((p: any) =>
+      ['COMPLETED', 'VERIFIED_PAID', 'SETTLED', 'PAID'].includes(String(p.status || '').toUpperCase())
+    );
+    const pending = scoped.filter((p: any) =>
+      ['PENDING', 'PENDING_VERIFICATION', 'PROCESSING'].includes(String(p.status || '').toUpperCase())
+    );
+    const receipted = settled.filter((p: any) => Boolean(p.receiptNumber || p.receiptId));
+    const mismatchCount = settled.length - receipted.length;
+
     res.json({
       status: 'success',
       schoolId,
       reconciledAt: new Date().toISOString(),
+      externalGatewayReconciled: false,
       summary: {
-        totalAudited: 12,
-        matchedCount: 12,
-        mismatchCount: 0,
-        unmatchedExternalCount: 0,
-        status: 'ALL_MATCHED_CLEAN',
+        totalAudited: scoped.length,
+        matchedCount: receipted.length,
+        pendingVerificationCount: pending.length,
+        mismatchCount,
+        unmatchedExternalCount: null,
+        status: mismatchCount === 0 ? 'INTERNAL_LEDGER_CLEAN' : 'INTERNAL_RECONCILIATION_REQUIRED',
       },
     });
   }
@@ -936,7 +1029,7 @@ router.get('/pesapal/health', async (req, res) => {
  * 15. POST /api/billing/pesapal/register-ipn
  * Register IPN notification URL with Pesapal API 3.0
  */
-router.post('/pesapal/register-ipn', async (req, res) => {
+router.post('/pesapal/register-ipn', requireAuth, requireRoles('Administrator', 'School Owner', 'Super Administrator'), async (req, res) => {
   try {
     const { url, notificationType } = req.body;
     const result = await pesapalProvider.registerIPN(url, notificationType || 'POST');
@@ -957,7 +1050,7 @@ router.post('/pesapal/register-ipn', async (req, res) => {
  * 16. GET /api/billing/pesapal/ipn-list
  * List registered IPNs with Pesapal API 3.0
  */
-router.get('/pesapal/ipn-list', async (req, res) => {
+router.get('/pesapal/ipn-list', requireAuth, requireRoles('Administrator', 'School Owner', 'Super Administrator'), async (req, res) => {
   try {
     const ipnList = await pesapalProvider.getIPNList();
     res.json({
@@ -1195,7 +1288,7 @@ router.get('/pesapal/ipn', handleIPN);
  * 21. POST /api/billing/pesapal/reconcile
  * Automated background reconciler for all pending transactions
  */
-router.post('/pesapal/reconcile', async (req, res) => {
+router.post('/pesapal/reconcile', requireAuth, requireRoles('Administrator', 'School Owner', 'Bursar', 'Accountant', 'Super Administrator'), async (req, res) => {
   try {
     const reconciliation = await pesapalProvider.runReconciliationJob();
     res.json({
@@ -1215,11 +1308,14 @@ router.post('/pesapal/reconcile', async (req, res) => {
  * 22. GET /api/billing/pesapal/audit-logs
  * IPN & Transaction audit trail
  */
-router.get('/pesapal/audit-logs', (req, res) => {
+router.get('/pesapal/audit-logs', requireAuth, requireRoles('Administrator', 'School Owner', 'Bursar', 'Accountant', 'Super Administrator'), (req: AuthenticatedRequest, res) => {
+  const tenantSchoolId = req.user?.schoolId;
+  const allPayments = pesapalProvider.getAllPayments();
+  const scopedPayments = tenantSchoolId ? allPayments.filter((p: any) => !p.schoolId || p.schoolId === tenantSchoolId) : allPayments;
   res.json({
     status: 'success',
     logs: pesapalProvider.getIPNAuditLogs(),
-    payments: pesapalProvider.getAllPayments(),
+    payments: scopedPayments,
   });
 });
 
@@ -2315,20 +2411,24 @@ router.post('/flutterwave/sandbox-test', async (req, res) => {
 
   // Test 6: Webhook Signature Verification
   try {
-    const testHash = process.env.FLW_WEBHOOK_HASH || 'schoolsoul-flw-webhook-secret-hash';
-    const fakeHeaders = { 'verif-hash': testHash };
-    const fakeBody = {
-      event: 'charge.completed',
-      data: {
-        id: 998877,
-        tx_ref: 'FLW-SS-UG-TEST-001',
-        status: 'successful',
-        amount: 2950000,
-        currency: 'UGX',
-      },
-    };
-    const webhookRes = await flutterwaveProvider.handleWebhook(fakeHeaders, fakeBody);
-    addResult('FLW-06', 'Webhook verif-hash Header Authentication', 'Security', webhookRes.signatureValid ? 'PASSED' : 'FAILED', 'Webhook signature verified and authenticated', 1);
+    const testHash = process.env.FLW_WEBHOOK_HASH || '';
+    if (!testHash) {
+      addResult('FLW-06', 'Webhook verif-hash Header Authentication', 'Security', 'SKIPPED', 'FLW_WEBHOOK_HASH is not configured in this environment', 1);
+    } else {
+      const fakeHeaders = { 'verif-hash': testHash };
+      const fakeBody = {
+        event: 'charge.completed',
+        data: {
+          id: 998877,
+          tx_ref: 'FLW-SS-UG-TEST-001',
+          status: 'successful',
+          amount: 2950000,
+          currency: 'UGX',
+        },
+      };
+      const webhookRes = await flutterwaveProvider.handleWebhook(fakeHeaders, fakeBody);
+      addResult('FLW-06', 'Webhook verif-hash Header Authentication', 'Security', webhookRes.signatureValid ? 'PASSED' : 'FAILED', 'Webhook signature verified and authenticated', 1);
+    }
   } catch (e: any) {
     addResult('FLW-06', 'Webhook verif-hash Header Authentication', 'Security', 'FAILED', e.message, 1);
   }
@@ -2344,15 +2444,19 @@ router.post('/flutterwave/sandbox-test', async (req, res) => {
 
   // Test 8: Webhook Idempotency Lock
   try {
-    const testHash = process.env.FLW_WEBHOOK_HASH || 'schoolsoul-flw-webhook-secret-hash';
-    const headers = { 'verif-hash': testHash };
-    const dupBody = {
-      event: 'charge.completed',
-      data: { id: 112233, tx_ref: 'FLW-DUP-01', status: 'successful', amount: 2950000, currency: 'UGX' },
-    };
-    await flutterwaveProvider.handleWebhook(headers, dupBody);
-    const dupRes = await flutterwaveProvider.handleWebhook(headers, dupBody);
-    addResult('FLW-08', 'Duplicate Webhook Idempotency Lock', 'Idempotency', dupRes.isDuplicate ? 'PASSED' : 'FAILED', 'Repeated webhook skipped without state duplicate mutations', 1);
+    const testHash = process.env.FLW_WEBHOOK_HASH || '';
+    if (!testHash) {
+      addResult('FLW-08', 'Duplicate Webhook Idempotency Lock', 'Idempotency', 'SKIPPED', 'FLW_WEBHOOK_HASH is not configured in this environment', 1);
+    } else {
+      const headers = { 'verif-hash': testHash };
+      const dupBody = {
+        event: 'charge.completed',
+        data: { id: 112233, tx_ref: 'FLW-DUP-01', status: 'successful', amount: 2950000, currency: 'UGX' },
+      };
+      await flutterwaveProvider.handleWebhook(headers, dupBody);
+      const dupRes = await flutterwaveProvider.handleWebhook(headers, dupBody);
+      addResult('FLW-08', 'Duplicate Webhook Idempotency Lock', 'Idempotency', dupRes.isDuplicate ? 'PASSED' : 'FAILED', 'Repeated webhook skipped without state duplicate mutations', 1);
+    }
   } catch (e: any) {
     addResult('FLW-08', 'Duplicate Webhook Idempotency Lock', 'Idempotency', 'FAILED', e.message, 1);
   }

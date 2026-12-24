@@ -84,7 +84,7 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
     const publicKey = process.env.FLW_PUBLIC_KEY || '';
     const secretKey = process.env.FLW_SECRET_KEY || '';
     const encryptionKey = process.env.FLW_ENCRYPTION_KEY || '';
-    const webhookHash = process.env.FLW_WEBHOOK_HASH || 'schoolsoul-flw-webhook-secret-hash';
+    const webhookHash = process.env.FLW_WEBHOOK_HASH || '';
     const paymentsEnabled = process.env.FLW_PAYMENTS_ENABLED === 'true';
 
     return {

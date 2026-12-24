@@ -28,14 +28,23 @@ const rooms: Map<string, Map<string, ConnectedPeer>> = new Map();
 // Room-specific whiteboard stroke histories for immediate catchup on join
 const roomWhiteboards: Map<string, any[]> = new Map();
 
+const RUNTIME_ROOM_SOCKET_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getRoomTokenSecret(): string {
+  return process.env.ROOM_TOKEN_SECRET || RUNTIME_ROOM_SOCKET_SECRET;
+}
+
 function verifyRoomToken(token: string): any | null {
   try {
     const raw = Buffer.from(token, 'base64').toString('utf-8');
     const parsed = JSON.parse(raw);
-    const secret = process.env.ROOM_TOKEN_SECRET || 'schoolsoul_secure_live_key_2026';
+    const secret = getRoomTokenSecret();
     const { sig, ...dataObj } = parsed;
+    if (!sig || typeof sig !== 'string') return null;
     const expectedHmac = crypto.createHmac('sha256', secret).update(JSON.stringify(dataObj)).digest('hex');
-    if (sig !== expectedHmac && process.env.NODE_ENV === 'production') {
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expectedHmac, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       return null;
     }
     if (parsed.expiresAt && Date.now() > parsed.expiresAt) {

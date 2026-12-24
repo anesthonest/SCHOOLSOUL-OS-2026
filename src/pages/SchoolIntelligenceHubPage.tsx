@@ -23,6 +23,7 @@ import { fetchV7FinanceDashboard, formatUGX } from '../services/financeApi';
 import { fetchAttendanceSummary } from '../services/attendanceApi';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import { isServerOnline } from '../services/api';
+import { V27IntelligenceHubBar } from '../components/V27Panels';
 import { EDUCATION_SECTOR_PRESETS, getSectorTerminology, resolveInstitutionSector } from '../services/sectorConfig';
 
 interface SchoolIntelligenceHubPageProps {
@@ -446,6 +447,7 @@ export const SchoolIntelligenceHubPage: React.FC<SchoolIntelligenceHubPageProps>
           })}
         </div>
       </div>
+      <V27IntelligenceHubBar />
     </div>
   );
 };

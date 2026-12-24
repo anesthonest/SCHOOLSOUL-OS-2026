@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ShoppingBag,
   QrCode,
@@ -46,6 +46,13 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { getSectorTerminology } from '../../services/sectorConfig';
 import {
+  resolveMarketCacheScope,
+  readMarketCache,
+  writeMarketCache,
+  buildMarketCacheKey,
+  purgeLegacyGlobalMarketKeys,
+} from '../../services/marketplaceCache';
+import {
   fetchMarketListings,
   deleteMarketListing,
   togglePublishListing,
@@ -71,6 +78,7 @@ import { MarketCartDrawer } from '../../components/marketplace/MarketCartDrawer'
 import { MarketWishlistDrawer } from '../../components/marketplace/MarketWishlistDrawer';
 import { MarketSellerHub } from '../../components/marketplace/MarketSellerHub';
 import { MarketCanteenFastStock } from '../../components/marketplace/MarketCanteenFastStock';
+import { MarketCouponsPanel } from '../../components/marketplace/MarketCouponsPanel';
 import { MarketDisputesModal } from '../../components/marketplace/MarketDisputesModal';
 import { MarketOrderReceiptModal } from '../../components/marketplace/MarketOrderReceiptModal';
 import { MarketHelpRulesModal } from '../../components/marketplace/MarketHelpRulesModal';
@@ -93,7 +101,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   const terms = getSectorTerminology(schoolProfile);
   // Navigation & Tabs
   const [activeTab, setActiveTab] = useState<
-    'catalog' | 'canteen' | 'seller-hub' | 'my-listings' | 'moderation' | 'orders'
+    'catalog' | 'canteen' | 'seller-hub' | 'my-listings' | 'moderation' | 'orders' | 'coupons'
   >('catalog');
 
   // Listings & State
@@ -102,14 +110,16 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
   const [isLoading, setIsLoading] = useState(true);
   const [stats, setStats] = useState<MarketStats | null>(null);
 
-  // Cart & Wishlist state
+  // Cart & Wishlist state (strictly scoped by schoolId + sector + userId)
+  const initialCartScope = resolveMarketCacheScope({
+    schoolProfile,
+    user: authUser,
+    schoolId: schoolProfile?.id || (authUser as any)?.schoolId || 'school-001',
+  });
+  const activeCartScopeKeyRef = useRef<string>(buildMarketCacheKey('cart', initialCartScope));
   const [cartItems, setCartItems] = useState<MarketplaceCartItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('schoolsoul_market_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+    purgeLegacyGlobalMarketKeys();
+    return readMarketCache<MarketplaceCartItem[]>('cart', initialCartScope) || [];
   });
   const [isCartOpen, setIsCartOpen] = useState(false);
 
@@ -189,14 +199,27 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
     localStorage.setItem('schoolsoul_user', JSON.stringify(updatedUser));
   };
 
-  // Save Cart to LocalStorage
+  const resolvedScope = resolveMarketCacheScope({
+    schoolId: activeSchoolId,
+    schoolProfile,
+    user: currentUser || authUser,
+  });
+  const activeCartScopeKey = buildMarketCacheKey('cart', resolvedScope);
+
+  // Reload cart when switching account, school, or sector (never leak previous cart)
   useEffect(() => {
-    try {
-      localStorage.setItem('schoolsoul_market_cart', JSON.stringify(cartItems));
-    } catch {
-      // safe fallback
+    if (activeCartScopeKeyRef.current !== activeCartScopeKey) {
+      activeCartScopeKeyRef.current = activeCartScopeKey;
+      const scopedCart = readMarketCache<MarketplaceCartItem[]>('cart', resolvedScope) || [];
+      setCartItems(scopedCart);
     }
-  }, [cartItems]);
+  }, [activeCartScopeKey]);
+
+  // Save Cart strictly to the active scoped key
+  useEffect(() => {
+    if (activeCartScopeKeyRef.current !== activeCartScopeKey) return;
+    writeMarketCache('cart', resolvedScope, cartItems, { timestamp: Date.now(), force: true });
+  }, [cartItems, activeCartScopeKey]);
 
   useEffect(() => {
     if (authUser) {
@@ -222,17 +245,24 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       'school-001';
     setActiveSchoolId(schoolId);
 
-    loadMarketData();
-    loadWishlist();
+    const nextScope = resolveMarketCacheScope({
+      schoolId,
+      schoolProfile,
+      user: authUser,
+    });
+    loadMarketData(nextScope.schoolId, nextScope.sector);
+    loadWishlist(nextScope.schoolId, nextScope.sector);
   }, [authUser?.id, authRole, schoolProfile?.id]);
 
-  const loadMarketData = async () => {
+  const loadMarketData = async (overrideSchoolId?: string, overrideSector?: string) => {
+    const targetSchoolId = overrideSchoolId || activeSchoolId;
+    const targetSector = overrideSector || resolvedScope.sector;
     setIsLoading(true);
     try {
       const [listingsRes, statsRes, catRes] = await Promise.all([
-        fetchMarketListings({ schoolId: activeSchoolId }, currentUser),
-        fetchMarketStats(currentUser, activeSchoolId),
-        fetchMarketCategories(currentUser, activeSchoolId),
+        fetchMarketListings({ schoolId: targetSchoolId, sector: targetSector }, currentUser),
+        fetchMarketStats(currentUser, targetSchoolId, targetSector),
+        fetchMarketCategories(currentUser, targetSchoolId),
       ]);
 
       if (listingsRes.success && listingsRes.data) {
@@ -251,9 +281,11 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
     }
   };
 
-  const loadWishlist = async () => {
+  const loadWishlist = async (overrideSchoolId?: string, overrideSector?: string) => {
+    const targetSchoolId = overrideSchoolId || activeSchoolId;
+    const targetSector = overrideSector || resolvedScope.sector;
     try {
-      const res = await fetchWishlist(currentUser, activeSchoolId);
+      const res = await fetchWishlist(currentUser, targetSchoolId, targetSector);
       if (res.success && res.data) {
         setWishlist(res.data);
       }
@@ -558,15 +590,20 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20 flex items-center gap-1.5">
-              <ShoppingBag className="w-3.5 h-3.5" /> {terms.institutionNoun} Marketplace Ecosystem
+              <ShoppingBag className="w-3.5 h-3.5" /> {terms.isHigherEd ? 'Higher Education & TVET' : terms.isPrimary ? 'Primary & Nursery' : 'Secondary'} School Market
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Pesapal 3.0 Verified &amp; Bursar Integrated</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Separate Market Ledger · Verification Gated</span>
+            {terms.isPrimary && (
+              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                Guardian &amp; School Moderation Active
+              </span>
+            )}
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             {terms.isHigherEd ? 'Campus Market & Student Venture Showcase' : 'School Market & Student Enterprise Showcase'}
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-400 max-w-2xl">
-            Promoting {terms.learnerSingular.toLowerCase()} vocational enterprise, biology honey harvest, robotics prototypes, crafts, and fast canteen passes with verified QR collection tokens.
+            Promoting {terms.learnerSingular.toLowerCase()} vocational enterprise, approved projects, crafts, and campus supplies with verified QR collection tokens. Kept strictly separate from school fees and platform subscriptions.
           </p>
         </div>
 
@@ -627,7 +664,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
           {/* Refresh button */}
           <button
             type="button"
-            onClick={loadMarketData}
+            onClick={() => loadMarketData()}
             className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer border border-slate-200 dark:border-slate-700"
             title="Refresh Market Catalog"
           >
@@ -789,7 +826,35 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
             <span>Staff Moderation Queue</span>
           </button>
         )}
+
+        {isStaffOrAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('coupons')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition whitespace-nowrap ${
+              activeTab === 'coupons'
+                ? 'bg-amber-500 text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Coupons</span>
+          </button>
+        )}
       </div>
+
+      {/* ---------------------------------------------------- */}
+      {/* Sub-View: Staff Coupons & Promotions Management */}
+      {/* ---------------------------------------------------- */}
+      {activeTab === 'coupons' && isStaffOrAdmin && (
+        <MarketCouponsPanel
+          currentUser={currentUser}
+          activeSchoolId={activeSchoolId}
+          activeSectorLabel={`${terms.institutionNoun} (${terms.sector.replace('_', ' ')})`}
+          availableCategories={categories.map((c) => c.name)}
+          availableProducts={items}
+        />
+      )}
 
       {/* ---------------------------------------------------- */}
       {/* Sub-View: Canteen Fast Menu */}
@@ -820,7 +885,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* ---------------------------------------------------- */}
       {/* Search, Category Filters, & Controls (Catalog / My Listings / Moderation) */}
       {/* ---------------------------------------------------- */}
-      {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && (
+      {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && activeTab !== 'coupons' && (
         <div className="space-y-3">
           <div className="p-4 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             {/* Search Input */}
@@ -935,7 +1000,7 @@ export const StudentMarketplacePage: React.FC<StudentMarketplacePageProps> = ({ 
       {/* ---------------------------------------------------- */}
       {/* Products Grid (Catalog, My Listings, & Moderation) */}
       {/* ---------------------------------------------------- */}
-      {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && (
+      {activeTab !== 'orders' && activeTab !== 'canteen' && activeTab !== 'seller-hub' && activeTab !== 'coupons' && (
         <>
           {sortedItems.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">

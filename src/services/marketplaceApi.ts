@@ -1,4 +1,10 @@
 import { getAuthHeaders as getBaseAuthHeaders } from './api';
+import {
+  resolveMarketCacheScope,
+  readMarketCache,
+  writeMarketCache,
+  extractLatestRecordTimestamp,
+} from './marketplaceCache';
 import type {
   MarketplaceItem,
   MarketplaceOrder,
@@ -196,6 +202,7 @@ export async function fetchMarketListings(
     page?: number;
     limit?: number;
     schoolId?: string;
+    sector?: string;
   },
   user?: User | null
 ): Promise<MarketListingsResponse> {
@@ -210,6 +217,12 @@ export async function fetchMarketListings(
   if (params?.page) query.set('page', String(params.page));
   if (params?.limit) query.set('limit', String(params.limit));
 
+  const cacheScope = resolveMarketCacheScope({
+    schoolId: params?.schoolId,
+    sector: params?.sector,
+    user,
+  });
+
   try {
     const res = await fetch(`/api/market/listings?${query.toString()}`, {
       headers: getAuthHeaders(user, params?.schoolId),
@@ -220,12 +233,24 @@ export async function fetchMarketListings(
     }
 
     const data: MarketListingsResponse = await res.json();
+    // Only cache unfiltered first-page catalog responses so partial search views don't clobber offline catalog
+    const isUnfilteredCatalog =
+      !params?.category &&
+      !params?.search &&
+      !params?.sellerId &&
+      !params?.status &&
+      params?.isPublished === undefined &&
+      params?.minPrice === undefined &&
+      params?.maxPrice === undefined &&
+      (!params?.page || params.page === 1);
+    if (data.success && Array.isArray(data.data) && isUnfilteredCatalog) {
+      const serverTs = extractLatestRecordTimestamp(data.data) ?? Date.now();
+      writeMarketCache('items', cacheScope, data.data, { timestamp: serverTs });
+    }
     return data;
   } catch (err: any) {
-    console.warn('API fetch failed, reading fallback from localStorage:', err);
-    // Offline / LocalStorage Fallback
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    const localItems: MarketplaceItem[] = stored ? JSON.parse(stored) : [];
+    console.warn('API fetch failed, reading fallback from scoped offline cache:', err);
+    const localItems = readMarketCache<MarketplaceItem[]>('items', cacheScope) || [];
     return {
       success: true,
       data: localItems,
@@ -245,8 +270,10 @@ export async function fetchMarketListings(
 export async function fetchMarketListingById(
   id: string,
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; data?: MarketplaceItem; error?: string }> {
+  const cacheScope = resolveMarketCacheScope({ schoolId, sector, user });
   try {
     const res = await fetch(`/api/market/listings/${id}`, {
       headers: getAuthHeaders(user, schoolId),
@@ -254,12 +281,18 @@ export async function fetchMarketListingById(
     if (!res.ok) {
       throw new Error(`Failed to fetch listing (${res.status})`);
     }
-    return await res.json();
+    const result = await res.json();
+    if (result.success && result.data) {
+      const existing = readMarketCache<MarketplaceItem[]>('items', cacheScope) || [];
+      const idx = existing.findIndex((i) => i.id === id);
+      const next = idx >= 0 ? existing.map((i, k) => (k === idx ? result.data : i)) : [result.data, ...existing];
+      const serverTs = extractLatestRecordTimestamp([result.data]) ?? Date.now();
+      writeMarketCache('items', cacheScope, next, { timestamp: serverTs });
+    }
+    return result;
   } catch (err: any) {
-    // Offline fallback
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    if (stored) {
-      const items: MarketplaceItem[] = JSON.parse(stored);
+    const items = readMarketCache<MarketplaceItem[]>('items', cacheScope);
+    if (items) {
       const found = items.find((i) => i.id === id);
       if (found) return { success: true, data: found };
     }
@@ -370,7 +403,8 @@ export async function uploadMarketProductVideo(
 export async function createMarketListing(
   listingData: Partial<MarketplaceItem>,
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; data?: MarketplaceItem; error?: string }> {
   try {
     const res = await fetch('/api/market/listings', {
@@ -384,11 +418,17 @@ export async function createMarketListing(
       throw new Error(result.error || 'Failed to create listing');
     }
 
-    // Sync to local cache
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    const items: MarketplaceItem[] = stored ? JSON.parse(stored) : [];
-    items.unshift(result.data);
-    localStorage.setItem('schoolsoul_marketplace_items', JSON.stringify(items));
+    const cacheScope = resolveMarketCacheScope({
+      schoolId: result.data?.schoolId || schoolId,
+      sector: result.data?.sector || sector,
+      user,
+    });
+    const existing = readMarketCache<MarketplaceItem[]>('items', cacheScope) || [];
+    const next = [result.data, ...existing.filter((i) => i.id !== result.data?.id)];
+    writeMarketCache('items', cacheScope, next, {
+      timestamp: extractLatestRecordTimestamp([result.data]) ?? Date.now(),
+      force: true,
+    });
 
     return result;
   } catch (err: any) {
@@ -403,7 +443,8 @@ export async function updateMarketListing(
   id: string,
   updates: Partial<MarketplaceItem>,
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; data?: MarketplaceItem; error?: string }> {
   try {
     const res = await fetch(`/api/market/listings/${id}`, {
@@ -417,15 +458,18 @@ export async function updateMarketListing(
       throw new Error(result.error || 'Failed to update listing');
     }
 
-    // Update local cache
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    if (stored) {
-      const items: MarketplaceItem[] = JSON.parse(stored);
-      const idx = items.findIndex((i) => i.id === id);
-      if (idx !== -1) {
-        items[idx] = result.data;
-        localStorage.setItem('schoolsoul_marketplace_items', JSON.stringify(items));
-      }
+    const cacheScope = resolveMarketCacheScope({
+      schoolId: result.data?.schoolId || schoolId,
+      sector: result.data?.sector || sector,
+      user,
+    });
+    const existing = readMarketCache<MarketplaceItem[]>('items', cacheScope);
+    if (existing) {
+      const next = existing.map((i) => (i.id === id ? result.data : i));
+      writeMarketCache('items', cacheScope, next, {
+        timestamp: extractLatestRecordTimestamp([result.data]) ?? Date.now(),
+        force: true,
+      });
     }
 
     return result;
@@ -440,7 +484,8 @@ export async function updateMarketListing(
 export async function deleteMarketListing(
   id: string,
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const res = await fetch(`/api/market/listings/${id}`, {
@@ -453,12 +498,11 @@ export async function deleteMarketListing(
       throw new Error(result.error || 'Failed to delete listing');
     }
 
-    // Remove from local cache
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    if (stored) {
-      const items: MarketplaceItem[] = JSON.parse(stored);
-      const filtered = items.filter((i) => i.id !== id);
-      localStorage.setItem('schoolsoul_marketplace_items', JSON.stringify(filtered));
+    const cacheScope = resolveMarketCacheScope({ schoolId, sector, user });
+    const existing = readMarketCache<MarketplaceItem[]>('items', cacheScope);
+    if (existing) {
+      const filtered = existing.filter((i) => i.id !== id);
+      writeMarketCache('items', cacheScope, filtered, { timestamp: Date.now(), force: true });
     }
 
     return { success: true };
@@ -587,8 +631,10 @@ export async function submitMarketOrder(
 // ----------------------------------------------------------------------
 export async function fetchMarketStats(
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; data?: MarketStats; error?: string }> {
+  const cacheScope = resolveMarketCacheScope({ schoolId, sector, user });
   try {
     const res = await fetch('/api/market/stats', {
       headers: getAuthHeaders(user, schoolId),
@@ -598,8 +644,7 @@ export async function fetchMarketStats(
     }
     return await res.json();
   } catch (err: any) {
-    const stored = localStorage.getItem('schoolsoul_marketplace_items');
-    const localItems: MarketplaceItem[] = stored ? JSON.parse(stored) : [];
+    const localItems = readMarketCache<MarketplaceItem[]>('items', cacheScope) || [];
     const totalOrders = localItems.reduce((sum, i) => sum + (i.orders?.length || 0), 0);
     const totalRevenue = localItems.reduce(
       (sum, i) => sum + (i.orders || []).reduce((os, o) => os + Number(o.totalPrice || 0), 0),
@@ -657,18 +702,25 @@ export async function fetchMarketCategories(
 // ----------------------------------------------------------------------
 export async function fetchWishlist(
   user?: User | null,
-  schoolId?: string
+  schoolId?: string,
+  sector?: string
 ): Promise<{ success: boolean; data?: any[]; error?: string }> {
+  const cacheScope = resolveMarketCacheScope({ schoolId, sector, user });
   try {
     const res = await fetch('/api/market/wishlist', {
       headers: getAuthHeaders(user, schoolId),
     });
     if (!res.ok) throw new Error('Failed to load wishlist');
-    return await res.json();
+    const result = await res.json();
+    if (result.success && Array.isArray(result.data)) {
+      writeMarketCache('wishlist', cacheScope, result.data, {
+        timestamp: extractLatestRecordTimestamp(result.data) ?? Date.now(),
+      });
+    }
+    return result;
   } catch (err: any) {
-    // Fallback to local storage for offline resilience
-    const local = localStorage.getItem('schoolsoul_market_wishlist');
-    return { success: true, data: local ? JSON.parse(local) : [] };
+    const local = readMarketCache<any[]>('wishlist', cacheScope);
+    return { success: true, data: local || [] };
   }
 }
 
@@ -768,6 +820,131 @@ export async function validateDiscountCode(
     };
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to validate discount code' };
+  }
+}
+
+export interface MarketCouponActivity {
+  id: string;
+  action: 'CREATED' | 'UPDATED' | 'ACTIVATED' | 'DEACTIVATED' | 'REDEEMED';
+  actorId?: string;
+  actorName?: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface MarketCoupon {
+  id: string;
+  schoolId: string;
+  sector?: string;
+  code: string;
+  description?: string;
+  type: 'PERCENTAGE' | 'FIXED';
+  value: number;
+  minOrderAmount?: number;
+  maxDiscount?: number;
+  validFrom?: string;
+  expiresAt?: string;
+  usageLimit?: number | null;
+  usedCount: number;
+  totalDiscountGiven?: number;
+  applicableCategories?: string[];
+  applicableProductIds?: string[];
+  isActive: boolean;
+  isExpired?: boolean;
+  isScheduled?: boolean;
+  isExhausted?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  lastUsedAt?: string;
+  activityLog?: MarketCouponActivity[];
+}
+
+export async function fetchMarketDiscounts(
+  user?: User | null,
+  schoolId?: string,
+  options?: { manage?: boolean }
+): Promise<{ success: boolean; data?: MarketCoupon[]; sector?: string; error?: string }> {
+  try {
+    const query = options?.manage ? '?manage=true' : '';
+    const res = await fetch(`/api/market/discounts${query}`, {
+      headers: getAuthHeaders(user, schoolId),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to load discount codes' };
+  }
+}
+
+export async function createMarketDiscount(
+  payload: {
+    code: string;
+    description?: string;
+    type: 'PERCENTAGE' | 'FIXED';
+    value: number;
+    minOrderAmount?: number;
+    maxDiscount?: number;
+    validFrom?: string;
+    expiresAt?: string;
+    usageLimit?: number | null;
+    applicableCategories?: string[];
+    applicableProductIds?: string[];
+  },
+  user?: User | null,
+  schoolId?: string
+): Promise<{ success: boolean; data?: MarketCoupon; error?: string }> {
+  try {
+    const res = await fetch('/api/market/discounts', {
+      method: 'POST',
+      headers: getAuthHeaders(user, schoolId),
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to create discount code' };
+  }
+}
+
+export async function updateMarketDiscount(
+  id: string,
+  payload: {
+    isActive?: boolean;
+    description?: string;
+    minOrderAmount?: number;
+    maxDiscount?: number;
+    validFrom?: string | null;
+    expiresAt?: string | null;
+    usageLimit?: number | null;
+    applicableCategories?: string[];
+    applicableProductIds?: string[];
+  },
+  user?: User | null,
+  schoolId?: string
+): Promise<{ success: boolean; data?: MarketCoupon; error?: string }> {
+  try {
+    const res = await fetch(`/api/market/discounts/${id}`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(user, schoolId),
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to update discount code' };
+  }
+}
+
+export async function deactivateMarketDiscount(
+  id: string,
+  user?: User | null,
+  schoolId?: string
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  try {
+    const res = await fetch(`/api/market/discounts/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(user, schoolId),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to deactivate discount code' };
   }
 }
 

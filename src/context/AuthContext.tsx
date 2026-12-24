@@ -3,6 +3,7 @@ import type { User, SchoolProfile, RoleDefinition, PermissionAction, ModuleName 
 import { db } from '../db/indexedDB';
 import { fetchSchoolProfile, logAuditEvent, initializeLocalStoreDefaults, fetchAllRoles, isServerOnline, API_BASE } from '../services/api';
 import { setDevUnrestrictedAccessCache } from '../security/accessControl';
+import { clearMarketSessionCaches } from '../services/marketplaceCache';
 
 interface AuthContextType {
   user: User | null;
@@ -690,6 +691,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sessionStorage.removeItem('schoolsoul_user');
     sessionStorage.removeItem('schoolsoul_token');
     sessionStorage.removeItem('schoolsoul_dev_preview_role');
+    clearMarketSessionCaches({ removeLegacyGlobalKeys: true });
     await refreshSchoolProfile().catch(() => {});
   };
 

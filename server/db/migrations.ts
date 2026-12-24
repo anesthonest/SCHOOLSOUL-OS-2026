@@ -71,6 +71,30 @@ import {
 
 export { V26_SCHEMA_VERSION, runV26AdditiveMigrations, rollbackV26AdditiveMigration };
 
+import {
+  V27_SCHEMA_VERSION,
+  runV27AdditiveMigrations,
+  rollbackV27AdditiveMigration,
+} from './v27IntelligenceMigration';
+
+export { V27_SCHEMA_VERSION, runV27AdditiveMigrations, rollbackV27AdditiveMigration };
+
+import {
+  V28_SCHEMA_VERSION,
+  runV28AdditiveMigrations,
+  rollbackV28AdditiveMigration,
+} from './v28ReleaseMigration';
+
+export { V28_SCHEMA_VERSION, runV28AdditiveMigrations, rollbackV28AdditiveMigration };
+
+import {
+  V29_SCHEMA_VERSION,
+  runV29AdditiveMigrations,
+  rollbackV29AdditiveMigration,
+} from './v29ReleaseMigration';
+
+export { V29_SCHEMA_VERSION, runV29AdditiveMigrations, rollbackV29AdditiveMigration };
+
 export const CURRENT_SCHEMA_VERSION = '2026.9.0';
 export const V13_ADDITIVE_VERSION = '2026.13.0';
 export const V15_ADDITIVE_VERSION = '2026.15.0';
@@ -867,6 +891,33 @@ export function runServerMigrations(db: ServerDBData): { migrated: boolean; back
   if (!v26RolledBack && (db as any).v26SchemaVersion !== V26_SCHEMA_VERSION) {
     const v26Res = runV26AdditiveMigrations(db);
     if (v26Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V27.0 additive intelligence, AI & operational automation metadata tracking
+  const v27RolledBack = ((db as any).v27MigrationHistory || []).some(
+    (m: any) => m.version === V27_SCHEMA_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v27RolledBack && (db as any).v27SchemaVersion !== V27_SCHEMA_VERSION) {
+    const v27Res = runV27AdditiveMigrations(db);
+    if (v27Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V28.0 Release Candidate 1 marker
+  const v28RolledBack = ((db as any).v28MigrationHistory || []).some(
+    (m: any) => m.version === V28_SCHEMA_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v28RolledBack && (db as any).v28SchemaVersion !== V28_SCHEMA_VERSION) {
+    const v28Res = runV28AdditiveMigrations(db);
+    if (v28Res.migrated) migrated = true;
+  }
+
+  // Non-destructive V29.0 Unified Completion Release Candidate 1 marker
+  const v29RolledBack = ((db as any).v29MigrationHistory || []).some(
+    (m: any) => m.version === V29_SCHEMA_VERSION && m.status === 'ROLLED_BACK'
+  );
+  if (!v29RolledBack && (db as any).v29SchemaVersion !== V29_SCHEMA_VERSION) {
+    const v29Res = runV29AdditiveMigrations(db);
+    if (v29Res.migrated) migrated = true;
   }
 
   return { migrated, backfilledCount };

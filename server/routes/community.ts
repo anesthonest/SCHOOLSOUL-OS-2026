@@ -2,13 +2,57 @@ import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { getServerDB, mutateServerDB } from '../db/store';
 
+import { requireAuth, resolveAuthoritativeSector } from '../middleware/authMiddleware';
+
 const uuidv4 = () => crypto.randomUUID();
 
 export const communityRouter = Router();
+communityRouter.use(requireAuth);
 
-// Helper to extract tenant school ID
+const COMMUNITY_STAFF_ROLES = new Set([
+  'administrator', 'super admin', 'super administrator', 'admin',
+  'headteacher', 'head teacher', 'deputy headteacher', 'dos', 'director of studies',
+  'teacher', 'class teacher', 'lecturer', 'dean', 'academic registrar',
+  'vice chancellor', 'safeguarding officer', 'student affairs officer', 'staff',
+]);
+
+function isCommunityStaffRole(role: string): boolean {
+  return COMMUNITY_STAFF_ROLES.has(String(role || '').trim().toLowerCase());
+}
+
+// Helper to extract tenant school ID authoritatively from authenticated session
 function getSchoolId(req: Request): string {
-  return (req.headers['x-school-id'] as string) || (req.query.schoolId as string) || 'school-001';
+  const user = (req as any).user;
+  if (user?.schoolId) return String(user.schoolId);
+  const db = getServerDB();
+  return db.schoolProfile?.id || 'school-001';
+}
+
+function getAuthUserId(req: Request): string {
+  const user = (req as any).user;
+  return user?.id ? String(user.id) : '';
+}
+
+function getAuthUserRole(req: Request): string {
+  const user = (req as any).user;
+  return user?.role ? String(user.role) : 'Guest';
+}
+
+function getAuthUserName(req: Request): string {
+  const user = (req as any).user;
+  return user?.fullName || user?.username || 'Community Member';
+}
+
+function resolveCommunitySector(schoolId: string): { sector: 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION'; communityLabel: string } {
+  const db = getServerDB();
+  const sector = resolveAuthoritativeSector(db, schoolId);
+  if (sector === 'PRIMARY') {
+    return { sector: 'PRIMARY', communityLabel: 'Primary & Nursery QR Community' };
+  }
+  if (sector === 'HIGHER_EDUCATION') {
+    return { sector: 'HIGHER_EDUCATION', communityLabel: 'Higher Education & TVET QR Community' };
+  }
+  return { sector: 'SECONDARY', communityLabel: 'Secondary QR Community' };
 }
 
 // Safety keyword dictionary for anti-bullying and content safeguarding
@@ -594,7 +638,7 @@ communityRouter.get('/groups/my', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     await ensureDefaultGroups(schoolId);
-    const userId = (req.query.userId as string) || (req.headers['x-user-id'] as string) || 'usr-student-1';
+    const userId = getAuthUserId(req);
 
     const db = await getServerDB();
     const memberships = (db.groupMemberships || []).filter(
@@ -646,7 +690,7 @@ communityRouter.get('/groups/discover', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     await ensureDefaultGroups(schoolId);
-    const userId = (req.query.userId as string) || (req.headers['x-user-id'] as string) || 'usr-student-1';
+    const userId = getAuthUserId(req);
     const category = (req.query.category as string) || 'ALL';
     const searchQuery = (req.query.query as string) || '';
 
@@ -726,19 +770,23 @@ communityRouter.get('/groups/:id', async (req: Request, res: Response) => {
 communityRouter.post('/groups', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const authRole = getAuthUserRole(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can create community groups.' });
+    }
+    const authUserId = getAuthUserId(req);
+    const authUserName = getAuthUserName(req);
+    const sectorMeta = resolveCommunitySector(schoolId);
     const {
       name,
       description,
       type,
       visibility = 'SCHOOL_DISCOVERABLE',
-      ownerId,
-      ownerName,
-      ownerRole,
       classGrade,
       stream,
       subjectCode,
       allowStudentPosts = true,
-      requirePostModeration = false,
+      requirePostModeration = sectorMeta.sector === 'PRIMARY',
       allowMediaUploads = true,
       requireApproval = true,
       autoJoinEligible = false,
@@ -755,14 +803,16 @@ communityRouter.post('/groups', async (req: Request, res: Response) => {
     const newGroup = {
       id: `grp-${uuidv4().substring(0, 8)}`,
       schoolId,
+      sector: sectorMeta.sector,
+      communityLabel: sectorMeta.communityLabel,
       name,
       description: description || '',
       type,
       visibility,
       status: 'ACTIVE',
-      ownerId: ownerId || 'usr-admin-1',
-      ownerName: ownerName || 'Administrator',
-      ownerRole: ownerRole || 'Administrator',
+      ownerId: authUserId,
+      ownerName: authUserName,
+      ownerRole: authRole,
       classGrade: classGrade || undefined,
       stream: stream || undefined,
       subjectCode: subjectCode || undefined,
@@ -823,6 +873,17 @@ communityRouter.post('/groups', async (req: Request, res: Response) => {
 communityRouter.put('/groups/:id', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const authRole = getAuthUserRole(req);
+    const authUserId = getAuthUserId(req);
+    const authUserName = getAuthUserName(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can modify group settings.' });
+    }
+    const allowedFields = [
+      'name', 'description', 'visibility', 'status', 'allowStudentPosts',
+      'requirePostModeration', 'allowMediaUploads', 'requireApproval',
+      'canStudentLeave', 'maxMembers', 'rules', 'tags',
+    ];
     let updatedGroup: any = null;
 
     await mutateServerDB((db) => {
@@ -831,9 +892,15 @@ communityRouter.put('/groups/:id', async (req: Request, res: Response) => {
 
       const idx = db.communityGroups.findIndex((g: any) => g.id === req.params.id && g.schoolId === schoolId);
       if (idx !== -1) {
+        const current = db.communityGroups[idx];
+        const safePatch: Record<string, any> = {};
+        for (const key of allowedFields) {
+          if (req.body[key] !== undefined) safePatch[key] = req.body[key];
+        }
         db.communityGroups[idx] = {
-          ...db.communityGroups[idx],
-          ...req.body,
+          ...current,
+          ...safePatch,
+          schoolId: current.schoolId,
           updatedAt: new Date().toISOString(),
         };
         updatedGroup = db.communityGroups[idx];
@@ -841,9 +908,9 @@ communityRouter.put('/groups/:id', async (req: Request, res: Response) => {
         db.auditLogs.unshift({
           id: `audit-${Date.now()}`,
           timestamp: new Date().toISOString(),
-          userId: req.body.updatedByUserId || 'usr-admin',
-          username: req.body.updatedByUserName || 'Staff',
-          userRole: 'Staff',
+          userId: authUserId,
+          username: authUserName,
+          userRole: authRole,
           action: 'COMMUNITY_GROUP_UPDATE',
           details: `Updated settings for group "${updatedGroup.name}" (${updatedGroup.id})`,
         });
@@ -1068,7 +1135,14 @@ communityRouter.get('/requests', async (req: Request, res: Response) => {
 communityRouter.post('/requests/:id/review', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
-    const { action, reviewerId = 'usr-teacher-1', reviewerName = 'Teacher Reviewer', reviewerRole = 'Teacher', reviewNotes } = req.body;
+    const authRole = getAuthUserRole(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can review community membership requests.' });
+    }
+    const reviewerId = getAuthUserId(req);
+    const reviewerName = getAuthUserName(req);
+    const sectorMeta = resolveCommunitySector(schoolId);
+    const { action, reviewNotes } = req.body;
 
     if (!action || !['APPROVE', 'REJECT'].includes(action)) {
       return res.status(400).json({ success: false, error: 'action must be APPROVE or REJECT' });
@@ -1100,6 +1174,7 @@ communityRouter.post('/requests/:id/review', async (req: Request, res: Response)
       const newStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
 
       request.status = newStatus;
+      request.sector = sectorMeta.sector;
       request.reviewedBy = reviewerId;
       request.reviewedByName = reviewerName;
       request.reviewedAt = now;
@@ -1156,7 +1231,7 @@ communityRouter.post('/requests/:id/review', async (req: Request, res: Response)
           timestamp: now,
           userId: reviewerId,
           username: reviewerName,
-          userRole: reviewerRole,
+          userRole: authRole,
           action: 'COMMUNITY_REQUEST_APPROVE',
           details: `Approved join request for ${request.studentName} to join group "${groupTitle}" (${request.groupId})`,
         });
@@ -1181,7 +1256,7 @@ communityRouter.post('/requests/:id/review', async (req: Request, res: Response)
           timestamp: now,
           userId: reviewerId,
           username: reviewerName,
-          userRole: reviewerRole,
+          userRole: authRole,
           action: 'COMMUNITY_REQUEST_REJECT',
           details: `Rejected join request for ${request.studentName} in group "${groupTitle}" (${request.groupId}). Notes: ${reviewNotes || 'None'}`,
         });
@@ -1962,7 +2037,12 @@ communityRouter.post('/messages/:id/react', async (req: Request, res: Response) 
 communityRouter.post('/messages/:id/pin', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
-    const { isPinned, pinnedBy } = req.body;
+    const authRole = getAuthUserRole(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized staff can pin or unpin messages.' });
+    }
+    const { isPinned } = req.body;
+    const pinnedBy = getAuthUserId(req);
 
     let updatedMsg: any = null;
     await mutateServerDB((db) => {
@@ -1971,7 +2051,7 @@ communityRouter.post('/messages/:id/pin', async (req: Request, res: Response) =>
       if (!msg) throw new Error('Message not found');
 
       msg.isPinned = isPinned ?? true;
-      msg.pinnedBy = pinnedBy || undefined;
+      msg.pinnedBy = pinnedBy;
       msg.updatedAt = new Date().toISOString();
       updatedMsg = msg;
     });
@@ -2015,6 +2095,11 @@ communityRouter.get('/announcements', async (req: Request, res: Response) => {
 communityRouter.post('/announcements', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const authRole = getAuthUserRole(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can publish announcements.' });
+    }
+    const sectorMeta = resolveCommunitySector(schoolId);
     const {
       title,
       content,
@@ -2022,9 +2107,6 @@ communityRouter.post('/announcements', async (req: Request, res: Response) => {
       targetScope = 'SCHOOL_WIDE',
       targetId,
       targetName,
-      authorId,
-      authorName,
-      authorRole = 'Staff',
       isPinned = false,
       attachments = [],
     } = req.body;
@@ -2036,15 +2118,16 @@ communityRouter.post('/announcements', async (req: Request, res: Response) => {
     const newAnnouncement = {
       id: `ann-${uuidv4().substring(0, 8)}`,
       schoolId,
+      sector: sectorMeta.sector,
       title,
       content,
       priority,
       targetScope,
       targetId: targetId || undefined,
       targetName: targetName || undefined,
-      authorId: authorId || 'usr-admin-1',
-      authorName: authorName || 'School Desk',
-      authorRole,
+      authorId: getAuthUserId(req),
+      authorName: getAuthUserName(req),
+      authorRole: authRole,
       isPinned,
       attachments,
       createdAt: new Date().toISOString(),
@@ -2240,17 +2323,21 @@ communityRouter.post('/reports', async (req: Request, res: Response) => {
 communityRouter.post('/reports/:id/action', async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const authRole = getAuthUserRole(req);
+    if (!isCommunityStaffRole(authRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized staff and moderators can take moderation actions.' });
+    }
+    const moderatorId = getAuthUserId(req);
+    const moderatorName = getAuthUserName(req);
     const {
       actionType,
-      moderatorId,
-      moderatorName,
       notes,
       affectedUserId,
       affectedUserName,
     } = req.body;
 
-    if (!actionType || !moderatorId) {
-      return res.status(400).json({ success: false, error: 'actionType and moderatorId are required' });
+    if (!actionType) {
+      return res.status(400).json({ success: false, error: 'actionType is required' });
     }
 
     let updatedReport: any = null;
@@ -2333,25 +2420,35 @@ communityRouter.post('/media/upload', async (req: Request, res: Response) => {
     }
 
     const MAX_BYTES = 25 * 1024 * 1024;
-    if (fileSize && fileSize > MAX_BYTES) {
+    const rawBase64 = String(base64Data).includes(',') ? String(base64Data).split(',')[1] : String(base64Data);
+    const actualDecodedBytes = Buffer.byteLength(rawBase64, 'base64');
+    if (actualDecodedBytes > MAX_BYTES || (fileSize && Number(fileSize) > MAX_BYTES)) {
       return res.status(400).json({ success: false, error: 'File size exceeds maximum 25MB limit' });
     }
 
+    const safeMime = String(mimeType || '').toLowerCase();
+    if (safeMime.includes('svg') || safeMime.includes('html') || safeMime.includes('javascript')) {
+      return res.status(400).json({ success: false, error: 'Active script or SVG formats are blocked for community safeguarding.' });
+    }
+
     const ALLOWED_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'application/pdf', 'application/msword', 'application/vnd.openxmlformats'];
-    const isAllowed = ALLOWED_MIME_PREFIXES.some((prefix) => mimeType && mimeType.startsWith(prefix));
+    const isAllowed = ALLOWED_MIME_PREFIXES.some((prefix) => safeMime.startsWith(prefix));
     if (!isAllowed) {
       return res.status(400).json({ success: false, error: 'Invalid file format for school community. Only safe media & documents allowed.' });
     }
 
+    const sectorMeta = resolveCommunitySector(schoolId);
     const attachmentId = `att-${uuidv4().substring(0, 8)}`;
-    const url = base64Data.startsWith('data:') ? base64Data : `data:${mimeType || 'application/octet-stream'};base64,${base64Data}`;
+    const url = String(base64Data).startsWith('data:') ? base64Data : `data:${safeMime};base64,${rawBase64}`;
 
     const attachmentMeta = {
       id: attachmentId,
+      schoolId,
+      sector: sectorMeta.sector,
       fileType: fileType || 'document',
-      fileName,
-      fileSize: fileSize || 0,
-      mimeType: mimeType || 'application/octet-stream',
+      fileName: String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_'),
+      fileSize: actualDecodedBytes,
+      mimeType: safeMime,
       url,
       isSafeChecked: true,
     };
@@ -2377,9 +2474,13 @@ communityRouter.post('/sync', async (req: Request, res: Response) => {
       if (!db.communityGroups) db.communityGroups = [];
       if (!db.groupMembershipRequests) db.groupMembershipRequests = [];
 
-      // Sync pending messages
+      const authUserId = getAuthUserId(req);
+      const authUserName = getAuthUserName(req);
+      const authRole = getAuthUserRole(req);
+      const sectorMeta = resolveCommunitySector(schoolId);
+      // Sync pending messages (authoritative session identity & tenant scope)
       for (const item of pendingMessages) {
-        if (!item.senderId || (!item.content && (!item.attachments || item.attachments.length === 0))) {
+        if (!item.content && (!item.attachments || item.attachments.length === 0)) {
           continue;
         }
 
@@ -2401,10 +2502,11 @@ communityRouter.post('/sync', async (req: Request, res: Response) => {
           id: item.id || `msg-${uuidv4().substring(0, 10)}`,
           clientMessageId: item.clientMessageId,
           schoolId,
+          sector: sectorMeta.sector,
           groupId: item.groupId,
-          senderId: item.senderId,
-          senderName: item.senderName || 'User',
-          senderRole: item.senderRole || 'Student',
+          senderId: authUserId,
+          senderName: authUserName,
+          senderRole: authRole,
           senderAvatar: item.senderAvatar,
           content: item.content || '',
           messageType: item.messageType || 'TEXT',

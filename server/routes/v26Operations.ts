@@ -29,7 +29,21 @@ import { detectTimetableConflicts } from '../services/timetableSolver';
 const router = Router();
 router.use(requireAuth);
 
-const ACAD_ADMIN_ROLES = ['Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Academic Administrator', 'Director of Studies', 'Registrar', 'Dean', 'ICT Administrator', 'Super Administrator'];
+const ACAD_ADMIN_ROLES = [
+  'Administrator',
+  'School Owner',
+  'Head Teacher',
+  'Headteacher',
+  'Deputy Headteacher',
+  'Academic Administrator',
+  'Director of Studies',
+  'Registrar',
+  'Academic Registrar',
+  'Vice Chancellor',
+  'Dean',
+  'ICT Administrator',
+  'Super Administrator',
+];
 const FIN_ADMIN_ROLES = ['Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Bursar', 'Accountant', 'Finance Officer', 'Super Administrator'];
 
 function pgOr503(res: any) {

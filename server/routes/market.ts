@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { getServerDB, mutateServerDB } from '../db/store';
+import { requireAuth } from '../middleware/authMiddleware';
 import { pesapalProvider } from '../services/pesapalService';
 import {
   calculateAuthoritativeOrderBreakdown,
@@ -57,34 +58,157 @@ export const MEDIA_CONFIG = {
   ],
 };
 
-// Helper: Extract tenant schoolId safely
+export type CanonicalMarketSector = 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+
+export function normalizeMarketSector(raw?: string | null): CanonicalMarketSector {
+  const val = String(raw || '').trim().toUpperCase();
+  if (val === 'PRIMARY' || val === 'NURSERY' || val === 'NURSERY_PRIMARY') return 'PRIMARY';
+  if (
+    val === 'HIGHER_EDUCATION' ||
+    val === 'HIGHER_EDUCATION_TVET' ||
+    val === 'HIGHER_ED' ||
+    val === 'HIGHER_ED_TVET' ||
+    val === 'TVET' ||
+    val === 'UNIVERSITY' ||
+    val === 'COLLEGE'
+  ) {
+    return 'HIGHER_EDUCATION';
+  }
+  return 'SECONDARY';
+}
+
+export function resolveMarketSector(schoolId: string): {
+  sector: CanonicalMarketSector;
+  marketLabel: string;
+  guardianOversightRequired: boolean;
+  categories: string[];
+} {
+  const db = getServerDB();
+  const inst = (db.v17Institutions || []).find((i: any) => i?.id === schoolId || i?.schoolId === schoolId);
+  const rawSector = inst?.educationSector || inst?.sector || (db.schoolProfile?.id === schoolId ? (db.schoolProfile?.educationSector || (db.schoolProfile as any)?.sector) : undefined);
+  const sector = normalizeMarketSector(rawSector);
+  if (sector === 'PRIMARY') {
+    return {
+      sector,
+      marketLabel: 'Primary & Nursery School Market',
+      guardianOversightRequired: true,
+      categories: ['Artwork', 'Art & Crafts', 'Agricultural Produce', 'Approved School Projects', 'Books & Stationery', 'School Canteen & Snacks'],
+    };
+  }
+  if (sector === 'HIGHER_EDUCATION') {
+    return {
+      sector,
+      marketLabel: 'Higher Education & TVET School Market',
+      guardianOversightRequired: false,
+      categories: ['Research & Innovation', 'Technical & Vocational', 'Digital & Creative', 'Agricultural Produce', 'Approved Services', 'Innovation Product', 'School Merchandise'],
+    };
+  }
+  return {
+    sector,
+    marketLabel: 'Secondary School Market',
+    guardianOversightRequired: false,
+    categories: ['Art & Crafts', 'Agricultural Produce', 'Technical & Practical', 'Student Services', 'Books & Stationery', 'Tech Projects', 'Innovation Product', 'School Merchandise', 'School Canteen & Snacks', 'Uniforms & Apparel'],
+  };
+}
+
+// Helper: Resolve safe upload file path inside UPLOADS_DIR (prevents path traversal)
+function resolveSafeMarketUploadPath(schoolId: string, fileId: string, ext: string): string {
+  const safeSchool = String(schoolId || 'school').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'school';
+  const safeFileId = String(fileId || 'file').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'file';
+  const safeExt = path.extname(ext || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const baseDir = path.resolve(UPLOADS_DIR);
+  const resolved = path.resolve(baseDir, `${safeSchool}_${safeFileId}${safeExt}`);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('Invalid upload storage path');
+  }
+  return resolved;
+}
+
+// Helper: Check market webhook signature (timing-safe, fail closed when unconfigured)
+function verifyMarketWebhookSecret(req: Request): { ok: boolean; status: number; error?: string } {
+  const configuredSecret = process.env.PESAPAL_WEBHOOK_SECRET || process.env.PAYMENT_WEBHOOK_SECRET || '';
+  if (!configuredSecret) {
+    return { ok: false, status: 503, error: 'Payment webhook secret is not configured.' };
+  }
+  const provided = String(
+    req.headers['x-webhook-signature'] ||
+    req.headers['x-pesapal-signature'] ||
+    req.headers['x-schoolsoul-webhook-secret'] ||
+    ''
+  );
+  if (!provided) {
+    return { ok: false, status: 401, error: 'Missing webhook signature header.' };
+  }
+  const providedBuf = Buffer.from(provided, 'utf8');
+  const expectedBuf = Buffer.from(configuredSecret, 'utf8');
+  if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    return { ok: true, status: 200 };
+  }
+  const bodyHmac = crypto
+    .createHmac('sha256', configuredSecret)
+    .update(JSON.stringify(req.body || {}))
+    .digest('hex');
+  const hmacBuf = Buffer.from(bodyHmac, 'utf8');
+  if (providedBuf.length === hmacBuf.length && crypto.timingSafeEqual(providedBuf, hmacBuf)) {
+    return { ok: true, status: 200 };
+  }
+  return { ok: false, status: 401, error: 'Invalid webhook signature.' };
+}
+
+// Helper: Extract tenant schoolId authoritatively (NEVER allow headers/query to override authenticated user's tenant)
 export function getSchoolId(req: Request): string {
   const user = (req as any).user;
-  return (
-    (req.headers['x-school-id'] as string) ||
-    user?.schoolId ||
-    (req.query.schoolId as string) ||
-    req.body?.schoolId ||
-    'school-001'
-  );
+  if (user?.schoolId) return String(user.schoolId);
+  const db = getServerDB();
+  return db.schoolProfile?.id || 'school-001';
 }
 
-// Helper: Extract user identifier
+// Helper: Extract user identifier authoritatively
 export function getUserId(req: Request): string {
   const user = (req as any).user;
-  return (req.headers['x-user-id'] as string) || user?.id || (req.query.userId as string) || 'usr-student-1';
+  if (user?.id) return String(user.id);
+  return 'usr-anonymous';
 }
 
-// Helper: Extract user role
+// Helper: Extract user role authoritatively (NEVER trust x-user-role / query.userRole)
 export function getUserRole(req: Request): string {
   const user = (req as any).user;
-  return (req.headers['x-user-role'] as string) || user?.role || (req.query.userRole as string) || 'Student';
+  if (user?.role) return String(user.role);
+  return 'Guest';
 }
 
-// Helper: Extract user full name
+// Helper: Extract user full name authoritatively
 export function getUserName(req: Request): string {
   const user = (req as any).user;
-  return (req.headers['x-user-name'] as string) || user?.fullName || (req.query.userName as string) || 'Authorized Student Seller';
+  if (user?.fullName || user?.username) return String(user.fullName || user.username);
+  return 'Verified User';
+}
+
+// Helper: Anonymize individual student attribution for Primary & Secondary safeguarding while preserving club/dept labels
+export function anonymizeStudentCreator(rawName: string, sector: CanonicalMarketSector): string {
+  const clean = String(rawName || '').trim();
+  if (!clean) return 'Student Creator';
+  if (sector === 'HIGHER_EDUCATION') return clean;
+  if (/\b(club|team|society|department|dept|class|senior|primary|nursery|canteen|workshop|lab|group|council|committee)\b/i.test(clean)) {
+    return clean;
+  }
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`;
+  }
+  return parts[0];
+}
+
+const MARKET_STAFF_ROLES = [
+  'administrator', 'super admin', 'super administrator', 'admin',
+  'headteacher', 'head teacher', 'deputy headteacher',
+  'vice chancellor', 'academic registrar', 'dean',
+  'bursar', 'accountant', 'dos', 'director of studies',
+  'teacher', 'class teacher', 'lecturer', 'staff', 'school owner',
+];
+
+function isMarketStaffRole(role: string): boolean {
+  return MARKET_STAFF_ROLES.includes(String(role || '').trim().toLowerCase());
 }
 
 // Magic bytes validator for security
@@ -304,9 +428,10 @@ export function ensureDefaultMarketData(schoolId: string) {
 // ----------------------------------------------------
 // 1. LIST MARKET LISTINGS (with Filters & Tenant Scope)
 // ----------------------------------------------------
-marketRouter.get('/listings', (req: Request, res: Response) => {
+marketRouter.get('/listings', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
     ensureDefaultMarketData(schoolId);
 
     const db = getServerDB();
@@ -395,7 +520,7 @@ marketRouter.get('/listings', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 2. GET SINGLE MARKET LISTING BY ID
 // ----------------------------------------------------
-marketRouter.get('/listings/:id', (req: Request, res: Response) => {
+marketRouter.get('/listings/:id', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     ensureDefaultMarketData(schoolId);
@@ -431,7 +556,7 @@ marketRouter.get('/listings/:id', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 3. IMAGE UPLOAD HANDLER (Server-Side Magic Bytes & Size Validation)
 // ----------------------------------------------------
-marketRouter.post('/upload/image', async (req: Request, res: Response) => {
+marketRouter.post('/upload/image', requireAuth, async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -491,8 +616,7 @@ marketRouter.post('/upload/image', async (req: Request, res: Response) => {
 
     // Generate safe UUID storage name
     const imageId = `img-${uuidv4()}`;
-    const safeStorageFileName = `${schoolId}_${imageId}${ext}`;
-    const localFilePath = path.join(UPLOADS_DIR, safeStorageFileName);
+    const localFilePath = resolveSafeMarketUploadPath(schoolId, imageId, ext);
 
     // Save to disk
     try {
@@ -531,7 +655,7 @@ marketRouter.post('/upload/image', async (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 4. VIDEO UPLOAD HANDLER (Server-Side Magic Bytes & Size Validation)
 // ----------------------------------------------------
-marketRouter.post('/upload/video', async (req: Request, res: Response) => {
+marketRouter.post('/upload/video', requireAuth, async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -600,8 +724,7 @@ marketRouter.post('/upload/video', async (req: Request, res: Response) => {
     }
 
     const videoId = `vid-${uuidv4()}`;
-    const safeStorageFileName = `${schoolId}_${videoId}${ext}`;
-    const localFilePath = path.join(UPLOADS_DIR, safeStorageFileName);
+    const localFilePath = resolveSafeMarketUploadPath(schoolId, videoId, ext);
 
     // Save to disk
     try {
@@ -640,7 +763,7 @@ marketRouter.post('/upload/video', async (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 5. CREATE NEW PRODUCT LISTING
 // ----------------------------------------------------
-marketRouter.post('/listings', (req: Request, res: Response) => {
+marketRouter.post('/listings', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -693,22 +816,31 @@ marketRouter.post('/listings', (req: Request, res: Response) => {
       }
     }
 
-    const newListing: MarketplaceItem = {
+    const marketMeta = resolveMarketSector(schoolId);
+    const requiresGuardianModeration = marketMeta.guardianOversightRequired && !isMarketStaffRole(userRole);
+    const newListing: any = {
       id,
       schoolId,
+      tenantId: schoolId,
+      sector: marketMeta.sector,
+      marketLabel: marketMeta.marketLabel,
+      ledgerScope: 'SCHOOL_MARKET',
+      guardianOversightRequired: marketMeta.guardianOversightRequired,
+      moderationStatus: requiresGuardianModeration ? 'Pending' : 'Approved',
       title: title.trim(),
       description: description ? description.trim() : '',
-      category: category || 'General Merchandise',
+      category: category || marketMeta.categories[0] || 'General Merchandise',
       price: Number(price),
       currency: currency || 'UGX',
       inventoryCount: Number(inventoryCount),
-      studentCreator: studentCreator ? studentCreator.trim() : userName,
+      variants: Array.isArray(req.body.variants) ? req.body.variants : undefined,
+      studentCreator: anonymizeStudentCreator(studentCreator ? studentCreator.trim() : userName, marketMeta.sector),
       grade: grade ? grade.trim() : 'General',
       sellerId: userId,
       sellerName: userName,
       sellerRole: userRole,
-      status: Number(inventoryCount) === 0 ? 'Sold Out' : (status as any),
-      isPublished: Boolean(isPublished),
+      status: Number(inventoryCount) === 0 ? 'Sold Out' : requiresGuardianModeration ? 'Pending Moderation' : (status as any),
+      isPublished: requiresGuardianModeration ? false : Boolean(isPublished),
       qrCode,
       primaryImage: primaryImageUrl,
       images: imageList,
@@ -737,7 +869,7 @@ marketRouter.post('/listings', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 6. UPDATE PRODUCT LISTING & MEDIA REORDERING
 // ----------------------------------------------------
-marketRouter.put('/listings/:id', (req: Request, res: Response) => {
+marketRouter.put('/listings/:id', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -793,10 +925,27 @@ marketRouter.put('/listings/:id', (req: Request, res: Response) => {
         if (item.inventoryCount === 0) item.status = 'Sold Out';
         else if (item.status === 'Sold Out') item.status = 'Active';
       }
-      if (studentCreator !== undefined) item.studentCreator = studentCreator.trim();
+      if (studentCreator !== undefined) {
+        const meta = resolveMarketSector(schoolId);
+        item.studentCreator = anonymizeStudentCreator(studentCreator.trim(), meta.sector);
+      }
       if (grade !== undefined) item.grade = grade.trim();
-      if (isPublished !== undefined) item.isPublished = Boolean(isPublished);
-      if (status !== undefined) item.status = status;
+      if (Array.isArray(req.body.variants)) item.variants = req.body.variants;
+      if (isPublished !== undefined) {
+        if (item.moderationStatus === 'Pending' && Boolean(isPublished) && !isStaffOrAdmin) {
+          // Non-staff cannot bypass moderation approval
+          item.isPublished = false;
+        } else {
+          item.isPublished = Boolean(isPublished);
+        }
+      }
+      if (status !== undefined) {
+        if (item.moderationStatus === 'Pending' && status === 'Active' && !isStaffOrAdmin) {
+          item.status = 'Pending Moderation';
+        } else {
+          item.status = status;
+        }
+      }
 
       // Update media if provided
       if (mediaImages !== undefined) {
@@ -834,7 +983,7 @@ marketRouter.put('/listings/:id', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 7. DELETE PRODUCT LISTING
 // ----------------------------------------------------
-marketRouter.delete('/listings/:id', (req: Request, res: Response) => {
+marketRouter.delete('/listings/:id', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -870,7 +1019,7 @@ marketRouter.delete('/listings/:id', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 8. REPLACE SPECIFIC MEDIA ITEM (Safely preserves original on failure)
 // ----------------------------------------------------
-marketRouter.put('/listings/:id/media/:mediaId/replace', async (req: Request, res: Response) => {
+marketRouter.put('/listings/:id/media/:mediaId/replace', requireAuth, async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -952,7 +1101,7 @@ marketRouter.put('/listings/:id/media/:mediaId/replace', async (req: Request, re
 // ----------------------------------------------------
 // 9. DELETE SPECIFIC MEDIA ITEM (Image or Video)
 // ----------------------------------------------------
-marketRouter.delete('/listings/:id/media/:mediaId', (req: Request, res: Response) => {
+marketRouter.delete('/listings/:id/media/:mediaId', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -1013,7 +1162,7 @@ marketRouter.delete('/listings/:id/media/:mediaId', (req: Request, res: Response
 // ----------------------------------------------------
 // 10. PUBLISH / UNPUBLISH LISTING TOGGLE
 // ----------------------------------------------------
-marketRouter.put('/listings/:id/publish', (req: Request, res: Response) => {
+marketRouter.put('/listings/:id/publish', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -1059,9 +1208,11 @@ marketRouter.put('/listings/:id/publish', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 11. PLACE MARKET ORDER / RESERVATION
 // ----------------------------------------------------
-marketRouter.post('/orders', (req: Request, res: Response) => {
+marketRouter.post('/orders', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
+    const buyerId = getUserId(req);
     const { itemId, buyerName, buyerPhone, buyerEmail, quantity = 1, paymentMethod = 'Bursar Collection' } = req.body;
 
     if (!itemId || !buyerName || !buyerPhone) {
@@ -1079,7 +1230,7 @@ marketRouter.post('/orders', (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'Cross-school order violation.' });
     }
 
-    const reqQty = Number(quantity) || 1;
+    const reqQty = Math.max(1, Number(quantity) || 1);
     if (item.inventoryCount < reqQty) {
       return res.status(400).json({ success: false, error: `Insufficient inventory: only ${item.inventoryCount} units available.` });
     }
@@ -1096,10 +1247,16 @@ marketRouter.post('/orders', (req: Request, res: Response) => {
     const year = new Date().getFullYear();
     const orderNumber = `ORD-SCH-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
     const qrCollectionToken = `QR-PICKUP-${orderNumber}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const isDigital = /pesapal|momo|mtn|airtel|card|flutterwave/i.test(String(paymentMethod));
 
-    const newOrder: MarketplaceOrder = {
+    const newOrder: any = {
       id: `ord-${uuidv4().substring(0, 8)}`,
       orderNumber,
+      schoolId,
+      tenantId: schoolId,
+      sector: marketMeta.sector,
+      ledgerScope: 'SCHOOL_MARKET',
+      buyerId,
       buyerName: buyerName.trim(),
       buyerPhone: buyerPhone.trim(),
       buyerEmail: buyerEmail ? buyerEmail.trim() : undefined,
@@ -1112,8 +1269,9 @@ marketRouter.post('/orders', (req: Request, res: Response) => {
       totalPrice: breakdown.totalPrice,
       currency,
       paymentMethod,
-      paymentStatus: paymentMethod.toLowerCase().includes('pesapal') ? 'PAID_VERIFIED' : 'PENDING_BURSAR_VERIFICATION',
-      status: 'Approved & Scheduled',
+      // SECURITY: Never mark an order PAID_VERIFIED before authoritative provider or Bursar verification.
+      paymentStatus: isDigital ? 'PENDING_VERIFICATION' : 'PENDING_BURSAR_VERIFICATION',
+      status: isDigital ? 'Pending Payment Verification' : 'Approved & Scheduled',
       collectionDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
       qrCollectionToken,
       createdAt: new Date().toISOString(),
@@ -1147,12 +1305,12 @@ marketRouter.post('/orders', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 12. GET MARKET ORDERS (Filtered by School & User)
 // ----------------------------------------------------
-marketRouter.get('/orders', (req: Request, res: Response) => {
+marketRouter.get('/orders', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
-    const userRole = getUserRole(req).toLowerCase();
-    const isStaffOrAdmin = ['administrator', 'super admin', 'admin', 'headteacher', 'head teacher', 'bursar', 'teacher', 'staff'].includes(userRole);
+    const userRole = getUserRole(req);
+    const isStaffOrAdmin = isMarketStaffRole(userRole);
 
     const db = getServerDB();
     let orders = (db.marketOrders || []).filter((o) => o.schoolId === schoolId);
@@ -1160,7 +1318,7 @@ marketRouter.get('/orders', (req: Request, res: Response) => {
     // If student, only show orders on items they own or orders they placed
     if (!isStaffOrAdmin) {
       const userListings = (db.marketListings || []).filter((i) => i.sellerId === userId).map((i) => i.id);
-      orders = orders.filter((o) => userListings.includes(o.itemId) || o.buyerPhone === req.query.phone);
+      orders = orders.filter((o) => userListings.includes(o.itemId) || o.buyerId === userId || (req.query.phone && o.buyerPhone === req.query.phone));
     }
 
     res.json({ success: true, data: orders });
@@ -1172,9 +1330,10 @@ marketRouter.get('/orders', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 13. MARKET STATS & REVENUE INSIGHTS
 // ----------------------------------------------------
-marketRouter.get('/stats', (req: Request, res: Response) => {
+marketRouter.get('/stats', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
     ensureDefaultMarketData(schoolId);
 
     const db = getServerDB();
@@ -1194,6 +1353,10 @@ marketRouter.get('/stats', (req: Request, res: Response) => {
     res.json({
       success: true,
       data: {
+        schoolId,
+        sector: marketMeta.sector,
+        marketLabel: marketMeta.marketLabel,
+        ledgerScope: 'SCHOOL_MARKET',
         totalProducts,
         activeProducts,
         totalOrders,
@@ -1214,7 +1377,7 @@ marketRouter.get('/stats', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 13B. ADMIN & BURSAR MARKETPLACE TRANSACTION FEES REPORT
 // ----------------------------------------------------
-marketRouter.get('/admin/market-fees-report', (req: Request, res: Response) => {
+marketRouter.get('/admin/market-fees-report', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userRole = getUserRole(req).toLowerCase();
@@ -1298,27 +1461,17 @@ marketRouter.get('/admin/market-fees-report', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 14. GET CATEGORIES WITH PRODUCT COUNTS
 // ----------------------------------------------------
-marketRouter.get('/categories', (req: Request, res: Response) => {
+marketRouter.get('/categories', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
     ensureDefaultMarketData(schoolId);
 
     const db = getServerDB();
     const listings = (db.marketListings || []).filter((i) => i.schoolId === schoolId && (i.isPublished ?? true));
 
     const counts: Record<string, number> = {};
-    const defaultCategories = [
-      'Art & Crafts',
-      'Agricultural Produce',
-      'Books & Stationery',
-      'Tech Projects',
-      'School Merchandise',
-      'Innovation Product',
-      'School Canteen & Snacks',
-      'Uniforms & Apparel',
-    ];
-
-    defaultCategories.forEach((c) => {
+    marketMeta.categories.forEach((c) => {
       counts[c] = 0;
     });
 
@@ -1332,7 +1485,13 @@ marketRouter.get('/categories', (req: Request, res: Response) => {
       count,
     }));
 
-    res.json({ success: true, data: categoryList });
+    res.json({
+      success: true,
+      sector: marketMeta.sector,
+      marketLabel: marketMeta.marketLabel,
+      guardianOversightRequired: marketMeta.guardianOversightRequired,
+      data: categoryList,
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, error: 'Failed to retrieve marketplace categories.' });
   }
@@ -1341,7 +1500,7 @@ marketRouter.get('/categories', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 15. USER WISHLIST ENDPOINTS
 // ----------------------------------------------------
-marketRouter.get('/wishlist', (req: Request, res: Response) => {
+marketRouter.get('/wishlist', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -1354,7 +1513,7 @@ marketRouter.get('/wishlist', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.post('/wishlist/toggle', (req: Request, res: Response) => {
+marketRouter.post('/wishlist/toggle', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -1406,9 +1565,10 @@ marketRouter.post('/wishlist/toggle', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 16. SERVER-SIDE CART VALIDATION & PRICING CALCULATION
 // ----------------------------------------------------
-marketRouter.post('/cart/validate', (req: Request, res: Response) => {
+marketRouter.post('/cart/validate', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
     const { items = [], discountCode } = req.body;
 
     if (!Array.isArray(items)) {
@@ -1451,6 +1611,7 @@ marketRouter.post('/cart/validate', (req: Request, res: Response) => {
         validatedItems.push({
           itemId: liveItem.id,
           title: liveItem.title,
+          category: liveItem.category,
           unitPrice,
           quantity: availableQty,
           selectedVariant: entry.selectedVariant,
@@ -1460,31 +1621,29 @@ marketRouter.post('/cart/validate', (req: Request, res: Response) => {
       }
     }
 
-    // Apply Discount Code if provided
+    // Apply Discount Code if provided (strictly server-side validation)
     let discountAmount = 0;
     let appliedDiscount: any = null;
     if (discountCode) {
-      const codeClean = String(discountCode).trim().toUpperCase();
-      const discountRecord = (db.marketDiscounts || []).find(
-        (d) => d.schoolId === schoolId && d.code.toUpperCase() === codeClean && d.isActive
+      const evalResult = evaluateMarketCoupon(
+        db.marketDiscounts || [],
+        String(discountCode),
+        schoolId,
+        marketMeta.sector,
+        validatedItems.map((vi) => ({ itemId: vi.itemId, category: vi.category, lineTotal: vi.lineTotal }))
       );
-
-      if (discountRecord) {
-        if (discountRecord.minOrderAmount && subtotal < discountRecord.minOrderAmount) {
-          warnings.push(`Discount code ${codeClean} requires a minimum order of ${discountRecord.minOrderAmount.toLocaleString()} UGX.`);
-        } else {
-          if (discountRecord.type === 'PERCENTAGE') {
-            discountAmount = Math.round((subtotal * discountRecord.value) / 100);
-            if (discountRecord.maxDiscount && discountAmount > discountRecord.maxDiscount) {
-              discountAmount = discountRecord.maxDiscount;
-            }
-          } else {
-            discountAmount = Math.min(subtotal, discountRecord.value);
-          }
-          appliedDiscount = { code: codeClean, discountAmount };
-        }
+      if (evalResult.valid && evalResult.discountRecord) {
+        discountAmount = evalResult.discountAmount;
+        appliedDiscount = {
+          id: evalResult.discountRecord.id,
+          code: evalResult.codeClean,
+          type: evalResult.discountRecord.type,
+          value: evalResult.discountRecord.value,
+          discountAmount,
+          eligibleSubtotal: evalResult.eligibleSubtotal,
+        };
       } else {
-        warnings.push(`Coupon code "${discountCode}" is invalid or expired.`);
+        warnings.push(evalResult.reason || `Coupon code "${discountCode}" is invalid or expired.`);
       }
     }
 
@@ -1515,9 +1674,10 @@ marketRouter.post('/cart/validate', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 17. MULTI-ITEM CHECKOUT & ORDER CREATION
 // ----------------------------------------------------
-marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
+marketRouter.post('/orders/checkout', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
     const userId = getUserId(req);
     const currency = getSchoolCurrency(schoolId);
     const {
@@ -1572,29 +1732,36 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
       orderItems.push({
         itemId: product.id,
         title: product.title,
+        category: product.category,
         price,
         quantity: qty,
         selectedVariant: itemReq.selectedVariant ? (typeof itemReq.selectedVariant === 'string' ? itemReq.selectedVariant : itemReq.selectedVariant.name) : undefined,
         imageUrl: product.primaryImage || product.images?.[0],
+        lineTotal: price * qty,
       });
     }
 
-    // Server-side discount calculation
+    // Server-side discount calculation (never trust client-submitted discounts)
     let discountAmount = 0;
+    let appliedCouponId: string | undefined;
+    let appliedCouponCode: string | undefined;
     if (discountCode) {
-      const codeClean = String(discountCode).trim().toUpperCase();
-      const discountRecord = (db.marketDiscounts || []).find(
-        (d) => d.schoolId === schoolId && d.code.toUpperCase() === codeClean && d.isActive
+      const evalResult = evaluateMarketCoupon(
+        db.marketDiscounts || [],
+        String(discountCode),
+        schoolId,
+        marketMeta.sector,
+        orderItems.map((oi) => ({ itemId: oi.itemId, category: oi.category, lineTotal: oi.lineTotal }))
       );
-      if (discountRecord && (!discountRecord.minOrderAmount || subtotal >= discountRecord.minOrderAmount)) {
-        if (discountRecord.type === 'PERCENTAGE') {
-          discountAmount = Math.round((subtotal * discountRecord.value) / 100);
-          if (discountRecord.maxDiscount && discountAmount > discountRecord.maxDiscount) {
-            discountAmount = discountRecord.maxDiscount;
-          }
-        } else {
-          discountAmount = Math.min(subtotal, discountRecord.value);
-        }
+      if (evalResult.valid && evalResult.discountRecord) {
+        discountAmount = evalResult.discountAmount;
+        appliedCouponId = evalResult.discountRecord.id;
+        appliedCouponCode = evalResult.codeClean;
+      } else {
+        return res.status(400).json({
+          success: false,
+          error: evalResult.reason || `Coupon code "${discountCode}" is invalid, expired, or ineligible for these items.`,
+        });
       }
     }
 
@@ -1626,6 +1793,9 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
       id: `ord-${uuidv4().substring(0, 8)}`,
       orderNumber,
       schoolId,
+      tenantId: schoolId,
+      sector: marketMeta.sector,
+      ledgerScope: 'SCHOOL_MARKET',
       buyerId: userId,
       buyerName: buyerName.trim(),
       buyerPhone: buyerPhone.trim(),
@@ -1638,7 +1808,7 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
       sellerAmount: breakdown.sellerAmount,
       platformFeeAmount: breakdown.platformFeeAmount,
       discountAmount: breakdown.discountAmount,
-      discountCode: discountCode || undefined,
+      discountCode: appliedCouponCode || undefined,
       totalPrice: finalTotal,
       currency,
       paymentMethod,
@@ -1657,7 +1827,7 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
       updatedAt: new Date().toISOString(),
     };
 
-    // Atomic DB mutation: deduct inventory and record order
+    // Atomic DB mutation: deduct inventory, record coupon redemption, and record order
     mutateServerDB((data) => {
       if (!data.marketOrders) data.marketOrders = [];
       data.marketOrders.unshift(newOrder);
@@ -1675,6 +1845,27 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
         }
       });
 
+      // Atomically increment coupon usage & record activity if a coupon was redeemed
+      if (appliedCouponId && Array.isArray(data.marketDiscounts)) {
+        const coupon = data.marketDiscounts.find((d: any) => d.id === appliedCouponId && d.schoolId === schoolId);
+        if (coupon) {
+          const nowIso = new Date().toISOString();
+          coupon.usedCount = (Number(coupon.usedCount) || 0) + 1;
+          coupon.totalDiscountGiven = (Number(coupon.totalDiscountGiven) || 0) + breakdown.discountAmount;
+          coupon.lastUsedAt = nowIso;
+          coupon.updatedAt = nowIso;
+          if (!Array.isArray(coupon.activityLog)) coupon.activityLog = [];
+          coupon.activityLog.unshift({
+            id: `cact-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            action: 'REDEEMED',
+            actorId: userId,
+            actorName: buyerName.trim(),
+            details: `Redeemed on order ${orderNumber} (-${currency} ${breakdown.discountAmount.toLocaleString()})`,
+            timestamp: nowIso,
+          });
+        }
+      }
+
       // Audit Log
       if (!data.auditLogs) data.auditLogs = [];
       data.auditLogs.unshift({
@@ -1682,7 +1873,7 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
         schoolId,
         userId,
         action: 'MARKET_ORDER_CREATED',
-        details: `Order ${orderNumber} created for total ${currency} ${finalTotal.toLocaleString()} with ${fulfillmentType}.`,
+        details: `Order ${orderNumber} created for total ${currency} ${finalTotal.toLocaleString()} with ${fulfillmentType}${appliedCouponCode ? ` (coupon ${appliedCouponCode}: -${currency} ${breakdown.discountAmount.toLocaleString()})` : ''}.`,
         timestamp: new Date().toISOString(),
       });
     });
@@ -1700,7 +1891,7 @@ marketRouter.post('/orders/checkout', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 17B. PESAPAL 3.0 INITIALIZATION FOR MARKET ORDER
 // ----------------------------------------------------
-marketRouter.post('/orders/pesapal-init', async (req: Request, res: Response) => {
+marketRouter.post('/orders/pesapal-init', requireAuth, async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -1824,7 +2015,7 @@ marketRouter.post('/orders/pesapal-init', async (req: Request, res: Response) =>
 // ----------------------------------------------------
 // 17C. PESAPAL 3.0 PAYMENT VERIFICATION
 // ----------------------------------------------------
-marketRouter.get('/orders/pesapal-verify/:orderTrackingId', async (req: Request, res: Response) => {
+marketRouter.get('/orders/pesapal-verify/:orderTrackingId', requireAuth, async (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const { orderTrackingId } = req.params;
@@ -1842,16 +2033,20 @@ marketRouter.get('/orders/pesapal-verify/:orderTrackingId', async (req: Request,
       return res.status(404).json({ success: false, error: 'Matching order not found in this school tenant.' });
     }
 
-    // Query authoritative Pesapal gateway status
+    // Query authoritative Pesapal gateway status — NEVER fake verified:true on error.
     let verification: any = null;
     try {
       verification = await pesapalProvider.verifyPayment(order.pesapalMerchantReference || order.id, orderTrackingId);
     } catch (err: any) {
-      // Fallback status check
-      verification = { verified: true, status: 'COMPLETED' };
+      return res.status(502).json({
+        success: false,
+        verified: false,
+        paymentStatus: order.paymentStatus || 'PENDING_VERIFICATION',
+        error: 'Payment gateway verification unavailable. Order remains unverified until confirmed.',
+      });
     }
 
-    const isPaid = verification.verified || verification.status === 'COMPLETED' || verification.status === 'SUCCESS' || verification.status === 'PAID';
+    const isPaid = verification && verification.verified === true && ['COMPLETED', 'SUCCESS', 'PAID'].includes(String(verification.status || '').toUpperCase());
 
     let updatedOrder: any = null;
     if (isPaid) {
@@ -1897,45 +2092,65 @@ marketRouter.get('/orders/pesapal-verify/:orderTrackingId', async (req: Request,
 // ----------------------------------------------------
 marketRouter.post('/orders/pesapal-ipn', async (req: Request, res: Response) => {
   try {
+    const sigCheck = verifyMarketWebhookSecret(req);
+    if (!sigCheck.ok) {
+      return res.status(sigCheck.status).json({ success: false, error: sigCheck.error });
+    }
+
     const { OrderTrackingId, OrderMerchantReference } = req.body;
     if (!OrderTrackingId && !OrderMerchantReference) {
       return res.status(400).json({ status: 'Invalid IPN payload' });
     }
 
-    const trackingId = OrderTrackingId || OrderMerchantReference;
+    const trackingId = String(OrderTrackingId || OrderMerchantReference);
     const db = getServerDB();
     const order = (db.marketOrders || []).find(
       (o) => o.pesapalOrderTrackingId === trackingId || o.pesapalMerchantReference === trackingId || o.id === trackingId
     );
 
-    if (order) {
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'Order not found for IPN reference.' });
+    }
+
+    // Independent server-to-provider verification before settlement
+    let verification: any = null;
+    try {
+      verification = await pesapalProvider.verifyPayment(order.pesapalMerchantReference || order.id, trackingId);
+    } catch {
+      return res.status(502).json({ success: false, verified: false, error: 'Provider verification failed; order not settled.' });
+    }
+
+    const isPaid = verification && verification.verified === true && ['COMPLETED', 'SUCCESS', 'PAID'].includes(String(verification.status || '').toUpperCase());
+    if (isPaid) {
       mutateServerDB((data) => {
-        const target = data.marketOrders.find((o: any) => o.id === order.id);
+        const target = data.marketOrders.find((o: any) => o.id === order.id && o.schoolId === order.schoolId);
         if (target) {
           target.paymentStatus = 'PAID_VERIFIED';
-          if (target.status === 'Pending School Approval' || target.status === 'Pending Payment') {
+          if (target.status === 'Pending School Approval' || target.status === 'Pending Payment' || target.status === 'Pending Payment Verification') {
             target.status = 'Approved & Scheduled';
           }
+          target.paymentVerifiedAt = new Date().toISOString();
           target.updatedAt = new Date().toISOString();
         }
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       orderNotificationType: 'IPNCHANGE',
       orderTrackingId: trackingId,
       orderMerchantReference: OrderMerchantReference,
+      verified: Boolean(isPaid),
       status: 200,
     });
-  } catch (err: any) {
-    res.status(200).json({ status: 200 }); // Always 200 to acknowledge IPN
+  } catch {
+    return res.status(500).json({ success: false, error: 'Failed to process market IPN webhook.' });
   }
 });
 
 // ----------------------------------------------------
 // 17E. ASSIGN DELIVERY RUNNER / DISPATCH
 // ----------------------------------------------------
-marketRouter.post('/orders/:orderId/assign-delivery', (req: Request, res: Response) => {
+marketRouter.post('/orders/:orderId/assign-delivery', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2000,7 +2215,7 @@ marketRouter.post('/orders/:orderId/assign-delivery', (req: Request, res: Respon
 // ----------------------------------------------------
 // 17F. CONFIRM DELIVERY VIA PIN / QR TOKEN / STAFF OVERRIDE
 // ----------------------------------------------------
-marketRouter.post('/orders/:orderId/confirm-delivery', (req: Request, res: Response) => {
+marketRouter.post('/orders/:orderId/confirm-delivery', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2040,7 +2255,7 @@ marketRouter.post('/orders/:orderId/confirm-delivery', (req: Request, res: Respo
         target.deliveryConfirmationMethod = confirmationMethod;
         target.deliveryNotes = notes || target.deliveryNotes;
         if (target.paymentStatus === 'PENDING_BURSAR_VERIFICATION' && target.paymentMethod === 'Cash on Delivery') {
-          target.paymentStatus = 'PAID_VERIFIED';
+          target.paymentStatus = 'CASH_RECORDED_PENDING_RECONCILIATION';
         }
         target.updatedAt = new Date().toISOString();
         updatedOrder = target;
@@ -2071,7 +2286,7 @@ marketRouter.post('/orders/:orderId/confirm-delivery', (req: Request, res: Respo
 // ----------------------------------------------------
 // 17G. GET DELIVERY QUEUE & ORDERS
 // ----------------------------------------------------
-marketRouter.get('/delivery/orders', (req: Request, res: Response) => {
+marketRouter.get('/delivery/orders', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2098,7 +2313,7 @@ marketRouter.get('/delivery/orders', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 17H. GET DELIVERY RUNNERS LIST
 // ----------------------------------------------------
-marketRouter.get('/delivery/runners', (req: Request, res: Response) => {
+marketRouter.get('/delivery/runners', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const db = getServerDB();
@@ -2135,11 +2350,11 @@ marketRouter.get('/delivery/runners', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 18. UPDATE ORDER STATUS (Staff / Admin / Bursar)
 // ----------------------------------------------------
-marketRouter.put('/orders/:orderId/status', (req: Request, res: Response) => {
+marketRouter.put('/orders/:orderId/status', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
-    const userRole = getUserRole(req).toLowerCase();
-    const isStaffOrAdmin = ['administrator', 'super admin', 'admin', 'headteacher', 'bursar', 'teacher', 'staff'].includes(userRole);
+    const userRole = getUserRole(req);
+    const isStaffOrAdmin = isMarketStaffRole(userRole);
 
     if (!isStaffOrAdmin) {
       return res.status(403).json({ success: false, error: 'Only school administrators and bursar staff can update order status.' });
@@ -2147,6 +2362,15 @@ marketRouter.put('/orders/:orderId/status', (req: Request, res: Response) => {
 
     const { orderId } = req.params;
     const { status, paymentStatus } = req.body;
+
+    // Prevent arbitrary manual overwrite to PAID_VERIFIED / COMPLETED without gateway verification
+    if (paymentStatus && ['PAID_VERIFIED', 'PAID', 'COMPLETED', 'SETTLED'].includes(String(paymentStatus).toUpperCase())) {
+      return res.status(403).json({
+        success: false,
+        code: 'PAYMENT_VERIFICATION_REQUIRED',
+        error: 'Orders cannot be manually marked as verified paid without provider or Bursar reconciliation.',
+      });
+    }
 
     const db = getServerDB();
     const order = (db.marketOrders || []).find((o) => o.id === orderId && o.schoolId === schoolId);
@@ -2178,7 +2402,7 @@ marketRouter.put('/orders/:orderId/status', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 18B. CANCEL ORDER (Buyer / Bursar / Admin)
 // ----------------------------------------------------
-marketRouter.post('/orders/:orderId/cancel', (req: Request, res: Response) => {
+marketRouter.post('/orders/:orderId/cancel', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2243,12 +2467,12 @@ marketRouter.post('/orders/:orderId/cancel', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 18C. REQUEST / PROCESS REFUND
 // ----------------------------------------------------
-marketRouter.post('/orders/:orderId/refund', (req: Request, res: Response) => {
+marketRouter.post('/orders/:orderId/refund', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
     const userRole = getUserRole(req).toLowerCase();
-    const isStaffOrAdmin = ['administrator', 'super admin', 'admin', 'headteacher', 'bursar'].includes(userRole);
+    const isStaffOrAdmin = ['administrator', 'super admin', 'super administrator', 'admin', 'headteacher', 'head teacher', 'bursar', 'accountant'].includes(userRole);
     const { orderId } = req.params;
     const { reason, approve } = req.body;
 
@@ -2256,6 +2480,9 @@ marketRouter.post('/orders/:orderId/refund', (req: Request, res: Response) => {
     const order = (db.marketOrders || []).find((o) => o.id === orderId && o.schoolId === schoolId);
     if (!order) {
       return res.status(404).json({ success: false, error: 'Order not found in this school tenant.' });
+    }
+    if (!isStaffOrAdmin && order.buyerId !== userId) {
+      return res.status(403).json({ success: false, error: 'Only the buyer or authorized staff can request or process a refund.' });
     }
 
     let updatedOrder: any = null;
@@ -2320,7 +2547,7 @@ marketRouter.get('/help-rules', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 19. REVIEWS & RATINGS ENDPOINTS
 // ----------------------------------------------------
-marketRouter.get('/reviews/:itemId', (req: Request, res: Response) => {
+marketRouter.get('/reviews/:itemId', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const { itemId } = req.params;
@@ -2333,7 +2560,7 @@ marketRouter.get('/reviews/:itemId', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.post('/reviews', (req: Request, res: Response) => {
+marketRouter.post('/reviews', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2349,9 +2576,12 @@ marketRouter.post('/reviews', (req: Request, res: Response) => {
     }
 
     const db = getServerDB();
-    // Check if verified purchase
+    // Check if caller actually purchased this exact item in this tenant
     const hasPurchased = (db.marketOrders || []).some(
-      (o) => o.schoolId === schoolId && (o.buyerId === userId || o.items?.some((i: any) => i.itemId === itemId))
+      (o) =>
+        o.schoolId === schoolId &&
+        o.buyerId === userId &&
+        (o.itemId === itemId || (Array.isArray(o.items) && o.items.some((i: any) => i.itemId === itemId)))
     );
 
     const newReview = {
@@ -2371,9 +2601,9 @@ marketRouter.post('/reviews', (req: Request, res: Response) => {
       data.marketReviews.unshift(newReview);
 
       // Recalculate average rating on item
-      const item = data.marketListings.find((i) => i.id === itemId);
+      const item = data.marketListings.find((i) => i.id === itemId && i.schoolId === schoolId);
       if (item) {
-        const itemReviews = data.marketReviews.filter((r) => r.itemId === itemId);
+        const itemReviews = data.marketReviews.filter((r) => r.itemId === itemId && r.schoolId === schoolId);
         const avg = itemReviews.reduce((sum, r) => sum + r.rating, 0) / itemReviews.length;
         item.averageRating = Number(avg.toFixed(1));
         item.reviewCount = itemReviews.length;
@@ -2393,12 +2623,12 @@ marketRouter.post('/reviews', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 20. DISPUTES & RESOLUTION WORKFLOW
 // ----------------------------------------------------
-marketRouter.get('/disputes', (req: Request, res: Response) => {
+marketRouter.get('/disputes', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
-    const userRole = getUserRole(req).toLowerCase();
-    const isStaffOrAdmin = ['administrator', 'super admin', 'admin', 'headteacher', 'bursar', 'teacher', 'staff'].includes(userRole);
+    const userRole = getUserRole(req);
+    const isStaffOrAdmin = isMarketStaffRole(userRole);
 
     const db = getServerDB();
     let disputes = (db.marketDisputes || []).filter((d) => d.schoolId === schoolId);
@@ -2413,7 +2643,7 @@ marketRouter.get('/disputes', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.post('/disputes', (req: Request, res: Response) => {
+marketRouter.post('/disputes', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2428,16 +2658,24 @@ marketRouter.post('/disputes', (req: Request, res: Response) => {
     if (!order) {
       return res.status(404).json({ success: false, error: 'Order not found in this school system.' });
     }
+    if (!isMarketStaffRole(getUserRole(req)) && order.buyerId !== userId) {
+      return res.status(403).json({ success: false, error: 'Only the order buyer or authorized school staff can open a dispute on this order.' });
+    }
+    const targetListing = itemId ? (db.marketListings || []).find((l) => l.id === itemId && l.schoolId === schoolId) : undefined;
+    const marketMeta = resolveMarketSector(schoolId);
 
     const newDispute = {
       id: `disp-${uuidv4().substring(0, 8)}`,
       schoolId,
+      tenantId: schoolId,
+      sector: marketMeta.sector,
+      ledgerScope: 'SCHOOL_MARKET',
       orderId,
       itemId,
       buyerId: userId,
       buyerName: order.buyerName,
-      sellerId: 'usr-seller-school',
-      sellerName: 'School Enterprise Department',
+      sellerId: targetListing?.sellerId || order.sellerId || 'usr-seller-school',
+      sellerName: targetListing?.sellerName || 'School Enterprise Department',
       reason,
       details: String(details).trim(),
       status: 'OPEN',
@@ -2459,7 +2697,7 @@ marketRouter.post('/disputes', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.put('/disputes/:disputeId/resolve', (req: Request, res: Response) => {
+marketRouter.put('/disputes/:disputeId/resolve', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userRole = getUserRole(req).toLowerCase();
@@ -2500,7 +2738,7 @@ marketRouter.put('/disputes/:disputeId/resolve', (req: Request, res: Response) =
 // ----------------------------------------------------
 // 21. PROMOTIONAL BANNERS & DEALS
 // ----------------------------------------------------
-marketRouter.get('/banners', (req: Request, res: Response) => {
+marketRouter.get('/banners', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const db = getServerDB();
@@ -2529,7 +2767,7 @@ marketRouter.get('/banners', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.post('/banners', (req: Request, res: Response) => {
+marketRouter.post('/banners', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userRole = getUserRole(req).toLowerCase();
@@ -2571,7 +2809,7 @@ marketRouter.post('/banners', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 22. SELLER BALANCE, COMMISSION & PAYOUTS
 // ----------------------------------------------------
-marketRouter.get('/seller/balance', (req: Request, res: Response) => {
+marketRouter.get('/seller/balance', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
@@ -2621,11 +2859,12 @@ marketRouter.get('/seller/balance', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.post('/seller/payout-request', (req: Request, res: Response) => {
+marketRouter.post('/seller/payout-request', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userId = getUserId(req);
     const userRole = getUserRole(req);
+    const userName = getUserName(req);
     const { amount, payoutMethod = 'Cash Collection at Bursar', accountDetails } = req.body;
 
     const payoutAmount = Number(amount);
@@ -2633,11 +2872,41 @@ marketRouter.post('/seller/payout-request', (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Minimum payout amount is 10,000 UGX.' });
     }
 
+    // Verify seller has sufficient available balance in this tenant
+    const db = getServerDB();
+    const sellerItemIds = (db.marketListings || []).filter((i) => i.schoolId === schoolId && i.sellerId === userId).map((i) => i.id);
+    const sellerOrders = (db.marketOrders || []).filter(
+      (o) => o.schoolId === schoolId && o.paymentStatus === 'PAID_VERIFIED' && (sellerItemIds.includes(o.itemId) || o.items?.some((i: any) => sellerItemIds.includes(i.itemId)))
+    );
+    let grossSales = 0;
+    sellerOrders.forEach((o) => {
+      if (o.items) {
+        o.items.forEach((item: any) => {
+          if (sellerItemIds.includes(item.itemId)) grossSales += item.price * item.quantity;
+        });
+      } else if (sellerItemIds.includes(o.itemId)) {
+        grossSales += o.totalPrice || 0;
+      }
+    });
+    const commissionDeducted = Math.round(grossSales * 0.1);
+    const totalWithdrawnOrPending = (db.marketPayouts || [])
+      .filter((p) => p.schoolId === schoolId && p.sellerId === userId && ['PROCESSED', 'PENDING_APPROVAL'].includes(p.status))
+      .reduce((sum, p) => sum + (p.amount || 0), 0);
+    const availableBalance = Math.max(0, grossSales - commissionDeducted - totalWithdrawnOrPending);
+    if (payoutAmount > availableBalance) {
+      return res.status(400).json({
+        success: false,
+        code: 'INSUFFICIENT_SELLER_BALANCE',
+        error: `Requested payout (${payoutAmount}) exceeds verified available balance (${availableBalance}).`,
+      });
+    }
+
     const newPayout = {
       id: `payout-${uuidv4().substring(0, 8)}`,
       schoolId,
+      ledgerScope: 'SCHOOL_MARKET',
       sellerId: userId,
-      sellerName: 'Verified Student / Staff Seller',
+      sellerName: userName,
       sellerRole: userRole,
       amount: payoutAmount,
       platformCommission: Math.round(payoutAmount * 0.1),
@@ -2666,7 +2935,7 @@ marketRouter.post('/seller/payout-request', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 23. PRODUCT MODERATION QUEUE (Staff / DOS / Admin)
 // ----------------------------------------------------
-marketRouter.put('/listings/:id/moderate', (req: Request, res: Response) => {
+marketRouter.put('/listings/:id/moderate', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     const userRole = getUserRole(req).toLowerCase();
@@ -2714,7 +2983,7 @@ marketRouter.put('/listings/:id/moderate', (req: Request, res: Response) => {
 // ----------------------------------------------------
 // 24. CANTEEN FAST-STOCK INVENTORY ENDPOINTS
 // ----------------------------------------------------
-marketRouter.get('/canteen/items', (req: Request, res: Response) => {
+marketRouter.get('/canteen/items', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
     ensureDefaultMarketData(schoolId);
@@ -2730,9 +2999,13 @@ marketRouter.get('/canteen/items', (req: Request, res: Response) => {
   }
 });
 
-marketRouter.put('/canteen/items/:id/stock', (req: Request, res: Response) => {
+marketRouter.put('/canteen/items/:id/stock', requireAuth, (req: Request, res: Response) => {
   try {
     const schoolId = getSchoolId(req);
+    const userRole = getUserRole(req);
+    if (!isMarketStaffRole(userRole)) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can update canteen stock.' });
+    }
     const { id } = req.params;
     const { inventoryCount, status } = req.body;
 
@@ -2758,5 +3031,454 @@ marketRouter.put('/canteen/items/:id/stock', (req: Request, res: Response) => {
     res.json({ success: true, message: 'Canteen stock updated.', data: updatedItem });
   } catch (error: any) {
     res.status(500).json({ success: false, error: 'Failed to update canteen stock.' });
+  }
+});
+
+// ----------------------------------------------------
+// 25. DISCOUNT & COUPON CODE ENGINE (Sector-Scoped)
+// ----------------------------------------------------
+function evaluateMarketCoupon(
+  allDiscounts: any[],
+  rawCode: string,
+  schoolId: string,
+  sector: string,
+  items: Array<{ itemId?: string; category?: string; lineTotal: number }>
+): {
+  valid: boolean;
+  codeClean: string;
+  discountRecord?: any;
+  eligibleSubtotal: number;
+  discountAmount: number;
+  reason?: string;
+} {
+  const codeClean = String(rawCode || '').trim().toUpperCase();
+  const now = Date.now();
+  const discountRecord = (allDiscounts || []).find(
+    (d: any) =>
+      d.schoolId === schoolId &&
+      (!d.sector || d.sector === sector) &&
+      String(d.code || '').toUpperCase() === codeClean
+  );
+
+  if (!discountRecord) {
+    return { valid: false, codeClean, eligibleSubtotal: 0, discountAmount: 0, reason: `Coupon code "${codeClean}" is invalid for this institution.` };
+  }
+  if (!discountRecord.isActive) {
+    return { valid: false, codeClean, eligibleSubtotal: 0, discountAmount: 0, reason: `Coupon code "${codeClean}" is inactive.` };
+  }
+  if (discountRecord.validFrom && new Date(discountRecord.validFrom).getTime() > now) {
+    return { valid: false, codeClean, eligibleSubtotal: 0, discountAmount: 0, reason: `Coupon code "${codeClean}" is not yet active.` };
+  }
+  if (discountRecord.expiresAt && new Date(discountRecord.expiresAt).getTime() < now) {
+    return { valid: false, codeClean, eligibleSubtotal: 0, discountAmount: 0, reason: `Coupon code "${codeClean}" has expired.` };
+  }
+  const usageLimit = discountRecord.usageLimit !== undefined && discountRecord.usageLimit !== null ? Number(discountRecord.usageLimit) : null;
+  const usedCount = Number(discountRecord.usedCount) || 0;
+  if (usageLimit !== null && usageLimit > 0 && usedCount >= usageLimit) {
+    return { valid: false, codeClean, eligibleSubtotal: 0, discountAmount: 0, reason: `Coupon code "${codeClean}" has reached its usage limit (${usageLimit}).` };
+  }
+
+  const allowedCats: string[] = Array.isArray(discountRecord.applicableCategories)
+    ? discountRecord.applicableCategories.map((c: any) => String(c).trim().toLowerCase()).filter(Boolean)
+    : [];
+  const allowedIds: string[] = Array.isArray(discountRecord.applicableProductIds)
+    ? discountRecord.applicableProductIds.map((p: any) => String(p).trim()).filter(Boolean)
+    : [];
+
+  let eligibleSubtotal = 0;
+  if (allowedCats.length === 0 && allowedIds.length === 0) {
+    eligibleSubtotal = items.reduce((sum, i) => sum + Math.max(0, Number(i.lineTotal) || 0), 0);
+  } else {
+    eligibleSubtotal = items
+      .filter((i) => {
+        const catMatch = allowedCats.length > 0 && i.category && allowedCats.includes(String(i.category).trim().toLowerCase());
+        const idMatch = allowedIds.length > 0 && i.itemId && allowedIds.includes(String(i.itemId).trim());
+        return Boolean(catMatch || idMatch);
+      })
+      .reduce((sum, i) => sum + Math.max(0, Number(i.lineTotal) || 0), 0);
+  }
+
+  if (eligibleSubtotal <= 0) {
+    return {
+      valid: false,
+      codeClean,
+      eligibleSubtotal: 0,
+      discountAmount: 0,
+      reason: `Coupon code "${codeClean}" does not apply to the items in your cart.`,
+    };
+  }
+
+  if (discountRecord.minOrderAmount && eligibleSubtotal < Number(discountRecord.minOrderAmount)) {
+    return {
+      valid: false,
+      codeClean,
+      eligibleSubtotal,
+      discountAmount: 0,
+      reason: `Discount code ${codeClean} requires a minimum eligible order of ${Number(discountRecord.minOrderAmount).toLocaleString()} UGX.`,
+    };
+  }
+
+  let discountAmount = 0;
+  if (discountRecord.type === 'PERCENTAGE') {
+    const cappedPct = Math.min(90, Math.max(0, Number(discountRecord.value) || 0));
+    discountAmount = Math.round((eligibleSubtotal * cappedPct) / 100);
+    if (discountRecord.maxDiscount && discountAmount > Number(discountRecord.maxDiscount)) {
+      discountAmount = Number(discountRecord.maxDiscount);
+    }
+  } else {
+    discountAmount = Math.min(eligibleSubtotal, Math.max(0, Number(discountRecord.value) || 0));
+  }
+
+  return {
+    valid: true,
+    codeClean,
+    discountRecord,
+    eligibleSubtotal,
+    discountAmount,
+  };
+}
+
+marketRouter.get('/discounts', requireAuth, (req: Request, res: Response) => {
+  try {
+    const schoolId = getSchoolId(req);
+    const marketMeta = resolveMarketSector(schoolId);
+    const db = getServerDB();
+    const isStaff = isMarketStaffRole(getUserRole(req));
+    const wantsManage = String(req.query.manage || '').toLowerCase() === 'true';
+    if (wantsManage && !isStaff) {
+      return res.status(403).json({ success: false, error: 'Only authorized school staff can view coupon management records.' });
+    }
+    const now = Date.now();
+    const rawCodes = (db.marketDiscounts || []).filter(
+      (d: any) =>
+        d.schoolId === schoolId &&
+        (!d.sector || d.sector === marketMeta.sector) &&
+        (isStaff ||
+          (d.isActive &&
+            (!d.validFrom || new Date(d.validFrom).getTime() <= now) &&
+            (!d.expiresAt || new Date(d.expiresAt).getTime() >= now)))
+    );
+
+    const codes = rawCodes.map((d: any) => {
+      const isExpired = Boolean(d.expiresAt && new Date(d.expiresAt).getTime() < now);
+      const isScheduled = Boolean(d.validFrom && new Date(d.validFrom).getTime() > now);
+      const usedCount = Number(d.usedCount) || 0;
+      const usageLimit = d.usageLimit !== undefined && d.usageLimit !== null ? Number(d.usageLimit) : null;
+      const isExhausted = Boolean(usageLimit && usageLimit > 0 && usedCount >= usageLimit);
+      const base = {
+        ...d,
+        usedCount,
+        usageLimit,
+        isExpired,
+        isScheduled,
+        isExhausted,
+      };
+      if (!isStaff) {
+        delete base.activityLog;
+        delete base.createdBy;
+        delete base.totalDiscountGiven;
+      }
+      return base;
+    });
+
+    res.json({ success: true, sector: marketMeta.sector, ledgerScope: 'SCHOOL_MARKET', data: codes });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to retrieve discount codes.' });
+  }
+});
+
+marketRouter.post('/discounts', requireAuth, (req: Request, res: Response) => {
+  try {
+    const schoolId = getSchoolId(req);
+    if (!isMarketStaffRole(getUserRole(req))) {
+      return res.status(403).json({ success: false, error: 'Only school administrators or bursars can create discount codes.' });
+    }
+    const {
+      code,
+      type = 'PERCENTAGE',
+      value,
+      minOrderAmount = 0,
+      maxDiscount,
+      validFrom,
+      expiresAt,
+      usageLimit,
+      applicableCategories,
+      applicableProductIds,
+      description,
+    } = req.body;
+    const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    const numValue = Number(value);
+    if (!cleanCode || !['PERCENTAGE', 'FIXED'].includes(type) || isNaN(numValue) || numValue <= 0) {
+      return res.status(400).json({ success: false, error: 'Valid code, type (PERCENTAGE or FIXED), and positive value are required.' });
+    }
+    if (type === 'PERCENTAGE' && numValue > 90) {
+      return res.status(400).json({ success: false, error: 'Percentage discounts cannot exceed 90%.' });
+    }
+    if (validFrom && isNaN(Date.parse(validFrom))) {
+      return res.status(400).json({ success: false, error: 'Invalid validFrom date.' });
+    }
+    if (expiresAt && isNaN(Date.parse(expiresAt))) {
+      return res.status(400).json({ success: false, error: 'Invalid expiresAt date.' });
+    }
+    if (validFrom && expiresAt && new Date(validFrom).getTime() > new Date(expiresAt).getTime()) {
+      return res.status(400).json({ success: false, error: 'Start date (validFrom) cannot be after expiry date (expiresAt).' });
+    }
+    const parsedLimit = usageLimit !== undefined && usageLimit !== null && usageLimit !== '' ? Number(usageLimit) : null;
+    if (parsedLimit !== null && (!Number.isInteger(parsedLimit) || parsedLimit <= 0)) {
+      return res.status(400).json({ success: false, error: 'Usage limit must be a positive whole number.' });
+    }
+
+    const marketMeta = resolveMarketSector(schoolId);
+    const db = getServerDB();
+    if (
+      (db.marketDiscounts || []).some(
+        (d: any) => d.schoolId === schoolId && (!d.sector || d.sector === marketMeta.sector) && d.code.toUpperCase() === cleanCode && d.isActive
+      )
+    ) {
+      return res.status(409).json({ success: false, error: `Active discount code "${cleanCode}" already exists for this school.` });
+    }
+
+    const actorId = getUserId(req);
+    const actorName = getUserName(req);
+    const nowIso = new Date().toISOString();
+    const cleanCategories = Array.isArray(applicableCategories)
+      ? Array.from(new Set(applicableCategories.map((c: any) => String(c || '').trim()).filter(Boolean)))
+      : [];
+    const cleanProductIds = Array.isArray(applicableProductIds)
+      ? Array.from(new Set(applicableProductIds.map((p: any) => String(p || '').trim()).filter(Boolean)))
+      : [];
+
+    const newDiscount: any = {
+      id: `disc-${uuidv4().substring(0, 8)}`,
+      schoolId,
+      tenantId: schoolId,
+      sector: marketMeta.sector,
+      ledgerScope: 'SCHOOL_MARKET',
+      code: cleanCode,
+      description: description ? String(description).trim().slice(0, 240) : '',
+      type,
+      value: numValue,
+      minOrderAmount: Math.max(0, Number(minOrderAmount) || 0),
+      maxDiscount: maxDiscount ? Math.max(0, Number(maxDiscount)) : undefined,
+      validFrom: validFrom || undefined,
+      expiresAt: expiresAt || undefined,
+      usageLimit: parsedLimit,
+      usedCount: 0,
+      totalDiscountGiven: 0,
+      applicableCategories: cleanCategories,
+      applicableProductIds: cleanProductIds,
+      isActive: true,
+      createdBy: actorId,
+      createdByName: actorName,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      activityLog: [
+        {
+          id: `cact-${Date.now()}`,
+          action: 'CREATED',
+          actorId,
+          actorName,
+          details: `Created ${type === 'PERCENTAGE' ? `${numValue}%` : `${numValue} UGX`} coupon for ${marketMeta.sector}${parsedLimit ? ` (limit: ${parsedLimit})` : ''}.`,
+          timestamp: nowIso,
+        },
+      ],
+    };
+
+    mutateServerDB((data) => {
+      if (!data.marketDiscounts) data.marketDiscounts = [];
+      data.marketDiscounts.unshift(newDiscount);
+      if (!data.auditLogs) data.auditLogs = [];
+      data.auditLogs.unshift({
+        id: `audit-${Date.now()}`,
+        schoolId,
+        userId: actorId,
+        action: 'MARKET_COUPON_CREATED',
+        details: `Coupon ${cleanCode} (${type} ${numValue}) created in ${marketMeta.sector} by ${actorName}.`,
+        timestamp: nowIso,
+      });
+    });
+    res.status(201).json({ success: true, message: 'Discount code created.', data: newDiscount });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to create discount code.' });
+  }
+});
+
+marketRouter.patch('/discounts/:id', requireAuth, (req: Request, res: Response) => {
+  try {
+    const schoolId = getSchoolId(req);
+    if (!isMarketStaffRole(getUserRole(req))) {
+      return res.status(403).json({ success: false, error: 'Only school administrators or bursars can update discount codes.' });
+    }
+    const { id } = req.params;
+    const marketMeta = resolveMarketSector(schoolId);
+    const {
+      isActive,
+      description,
+      minOrderAmount,
+      maxDiscount,
+      validFrom,
+      expiresAt,
+      usageLimit,
+      applicableCategories,
+      applicableProductIds,
+    } = req.body;
+
+    if (validFrom !== undefined && validFrom !== null && validFrom !== '' && isNaN(Date.parse(validFrom))) {
+      return res.status(400).json({ success: false, error: 'Invalid validFrom date.' });
+    }
+    if (expiresAt !== undefined && expiresAt !== null && expiresAt !== '' && isNaN(Date.parse(expiresAt))) {
+      return res.status(400).json({ success: false, error: 'Invalid expiresAt date.' });
+    }
+    if (usageLimit !== undefined && usageLimit !== null && usageLimit !== '') {
+      const parsed = Number(usageLimit);
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        return res.status(400).json({ success: false, error: 'Usage limit must be a positive whole number.' });
+      }
+    }
+
+    const actorId = getUserId(req);
+    const actorName = getUserName(req);
+    const nowIso = new Date().toISOString();
+    let updated: any = null;
+    let dateError: string | null = null;
+
+    mutateServerDB((data) => {
+      const rec = (data.marketDiscounts || []).find(
+        (d: any) => d.id === id && d.schoolId === schoolId && (!d.sector || d.sector === marketMeta.sector)
+      );
+      if (!rec) return;
+
+      const nextValidFrom = validFrom !== undefined ? (validFrom || undefined) : rec.validFrom;
+      const nextExpiresAt = expiresAt !== undefined ? (expiresAt || undefined) : rec.expiresAt;
+      if (nextValidFrom && nextExpiresAt && new Date(nextValidFrom).getTime() > new Date(nextExpiresAt).getTime()) {
+        dateError = 'Start date (validFrom) cannot be after expiry date (expiresAt).';
+        return;
+      }
+
+      const changes: string[] = [];
+      if (typeof isActive === 'boolean' && rec.isActive !== isActive) {
+        rec.isActive = isActive;
+        changes.push(isActive ? 'activated' : 'deactivated');
+      }
+      if (description !== undefined) {
+        rec.description = String(description || '').trim().slice(0, 240);
+        changes.push('updated description');
+      }
+      if (minOrderAmount !== undefined) {
+        rec.minOrderAmount = Math.max(0, Number(minOrderAmount) || 0);
+        changes.push(`minOrder=${rec.minOrderAmount}`);
+      }
+      if (maxDiscount !== undefined) {
+        rec.maxDiscount = maxDiscount ? Math.max(0, Number(maxDiscount)) : undefined;
+        changes.push('updated maxDiscount');
+      }
+      if (validFrom !== undefined) {
+        rec.validFrom = validFrom || undefined;
+        changes.push('updated validFrom');
+      }
+      if (expiresAt !== undefined) {
+        rec.expiresAt = expiresAt || undefined;
+        changes.push('updated expiresAt');
+      }
+      if (usageLimit !== undefined) {
+        rec.usageLimit = usageLimit === null || usageLimit === '' ? null : Number(usageLimit);
+        changes.push(`usageLimit=${rec.usageLimit ?? 'unlimited'}`);
+      }
+      if (Array.isArray(applicableCategories)) {
+        rec.applicableCategories = Array.from(new Set(applicableCategories.map((c: any) => String(c || '').trim()).filter(Boolean)));
+        changes.push('updated categories');
+      }
+      if (Array.isArray(applicableProductIds)) {
+        rec.applicableProductIds = Array.from(new Set(applicableProductIds.map((p: any) => String(p || '').trim()).filter(Boolean)));
+        changes.push('updated products');
+      }
+
+      rec.updatedAt = nowIso;
+      if (!Array.isArray(rec.activityLog)) rec.activityLog = [];
+      const action =
+        typeof isActive === 'boolean' && changes.length === 1
+          ? isActive
+            ? 'ACTIVATED'
+            : 'DEACTIVATED'
+          : 'UPDATED';
+      rec.activityLog.unshift({
+        id: `cact-${Date.now()}`,
+        action,
+        actorId,
+        actorName,
+        details: changes.length ? changes.join(', ') : 'No changes applied',
+        timestamp: nowIso,
+      });
+
+      if (!data.auditLogs) data.auditLogs = [];
+      data.auditLogs.unshift({
+        id: `audit-${Date.now()}`,
+        schoolId,
+        userId: actorId,
+        action: `MARKET_COUPON_${action}`,
+        details: `Coupon ${rec.code} (${action}) in ${marketMeta.sector} by ${actorName}: ${changes.join(', ')}.`,
+        timestamp: nowIso,
+      });
+      updated = { ...rec };
+    });
+
+    if (dateError) {
+      return res.status(400).json({ success: false, error: dateError });
+    }
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'Discount code not found in this school tenant.' });
+    }
+    res.json({ success: true, message: 'Discount code updated.', data: updated });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to update discount code.' });
+  }
+});
+
+marketRouter.delete('/discounts/:id', requireAuth, (req: Request, res: Response) => {
+  try {
+    const schoolId = getSchoolId(req);
+    if (!isMarketStaffRole(getUserRole(req))) {
+      return res.status(403).json({ success: false, error: 'Only school administrators or bursars can deactivate discount codes.' });
+    }
+    const { id } = req.params;
+    const marketMeta = resolveMarketSector(schoolId);
+    const actorId = getUserId(req);
+    const actorName = getUserName(req);
+    const nowIso = new Date().toISOString();
+    let found = false;
+    mutateServerDB((data) => {
+      const rec = (data.marketDiscounts || []).find(
+        (d: any) => d.id === id && d.schoolId === schoolId && (!d.sector || d.sector === marketMeta.sector)
+      );
+      if (rec) {
+        rec.isActive = false;
+        rec.updatedAt = nowIso;
+        if (!Array.isArray(rec.activityLog)) rec.activityLog = [];
+        rec.activityLog.unshift({
+          id: `cact-${Date.now()}`,
+          action: 'DEACTIVATED',
+          actorId,
+          actorName,
+          details: `Deactivated by ${actorName}.`,
+          timestamp: nowIso,
+        });
+        if (!data.auditLogs) data.auditLogs = [];
+        data.auditLogs.unshift({
+          id: `audit-${Date.now()}`,
+          schoolId,
+          userId: actorId,
+          action: 'MARKET_COUPON_DEACTIVATED',
+          details: `Coupon ${rec.code} deactivated in ${marketMeta.sector} by ${actorName}.`,
+          timestamp: nowIso,
+        });
+        found = true;
+      }
+    });
+    if (!found) {
+      return res.status(404).json({ success: false, error: 'Discount code not found in this school tenant.' });
+    }
+    res.json({ success: true, message: 'Discount code deactivated.' });
+  } catch {
+    res.status(500).json({ success: false, error: 'Failed to deactivate discount code.' });
   }
 });

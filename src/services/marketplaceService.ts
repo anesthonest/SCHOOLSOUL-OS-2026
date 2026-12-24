@@ -1,7 +1,17 @@
-import { db } from '../db/indexedDB';
 import { logAuditEvent } from './api';
 import { processRealPayment, PaymentInitiationRequest } from './paymentAdapterService';
+import {
+  MarketCacheScope,
+  MarketCacheSector,
+  readMarketCache,
+  writeMarketCache,
+  resolveMarketCacheScope,
+} from './marketplaceCache';
 import type { MarketplaceItem, MarketplaceOrder, User, Student } from '../types';
+
+export type ScopedMarketplaceItem = MarketplaceItem & {
+  sector?: MarketCacheSector;
+};
 
 export interface VerifiedProjectOrder extends MarketplaceOrder {
   orderNumber: string;
@@ -16,10 +26,9 @@ export interface VerifiedProjectOrder extends MarketplaceOrder {
   studentEarnedAmount: number;
   createdAt: string;
   qrCollectionToken: string;
+  schoolId?: string;
+  sector?: MarketCacheSector;
 }
-
-const MARKETPLACE_ITEMS_KEY = 'schoolsoul_marketplace_items';
-const MARKETPLACE_ORDERS_KEY = 'schoolsoul_marketplace_orders';
 
 export const DEFAULT_MARKETPLACE_ITEMS: MarketplaceItem[] = [
   {
@@ -66,32 +75,80 @@ export const DEFAULT_MARKETPLACE_ITEMS: MarketplaceItem[] = [
   },
 ];
 
-/**
- * Get all marketplace items
- */
-export function getMarketplaceItems(): MarketplaceItem[] {
-  try {
-    const raw = localStorage.getItem(MARKETPLACE_ITEMS_KEY);
-    return raw ? JSON.parse(raw) : DEFAULT_MARKETPLACE_ITEMS;
-  } catch {
-    return DEFAULT_MARKETPLACE_ITEMS;
-  }
+function cloneDefaultItemsForScope(scope: MarketCacheScope): ScopedMarketplaceItem[] {
+  return DEFAULT_MARKETPLACE_ITEMS.map((item) => ({
+    ...item,
+    schoolId: scope.schoolId,
+    sector: scope.sector,
+    orders: Array.isArray(item.orders) ? item.orders.map((o) => ({ ...o })) : [],
+  }));
+}
+
+function getEffectiveScope(
+  scope?: Partial<MarketCacheScope> | null,
+  fallbackUser?: {
+    id?: string | null;
+    schoolId?: string | null;
+    sector?: string | null;
+    educationSector?: string | null;
+  } | null
+): MarketCacheScope {
+  return resolveMarketCacheScope({
+    schoolId: scope?.schoolId,
+    sector: scope?.sector,
+    userId: scope?.userId,
+    user: fallbackUser,
+  });
+}
+
+function anonymizeStudentName(student: Student): string {
+  const first = String(student.firstName || '').trim() || 'Student';
+  const lastInitial = String(student.lastName || '').trim().charAt(0);
+  return lastInitial ? `${first} ${lastInitial}.` : first;
 }
 
 /**
- * Get all verified marketplace orders
+ * Get all marketplace items strictly scoped to institution & sector.
+ * Returns fresh cloned seed items when no scoped cache exists (never mutating globals).
  */
-export function getMarketplaceOrders(): VerifiedProjectOrder[] {
-  try {
-    const raw = localStorage.getItem(MARKETPLACE_ORDERS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
+export function getMarketplaceItems(
+  scope?: Partial<MarketCacheScope> | null,
+  options?: { storage?: Storage | null; includeSeedDefaults?: boolean }
+): ScopedMarketplaceItem[] {
+  const resolved = getEffectiveScope(scope);
+  const cached = readMarketCache<ScopedMarketplaceItem[]>('items', resolved, { storage: options?.storage });
+  if (Array.isArray(cached)) {
+    return cached.filter(
+      (item) =>
+        (!item.schoolId || item.schoolId === resolved.schoolId) &&
+        (!item.sector || item.sector === resolved.sector)
+    );
+  }
+  if (options?.includeSeedDefaults === false) {
     return [];
   }
+  return cloneDefaultItemsForScope(resolved);
 }
 
 /**
- * Student creates/proposes a new project or product
+ * Get all verified marketplace orders strictly scoped to institution & sector.
+ */
+export function getMarketplaceOrders(
+  scope?: Partial<MarketCacheScope> | null,
+  options?: { storage?: Storage | null }
+): VerifiedProjectOrder[] {
+  const resolved = getEffectiveScope(scope);
+  const cached = readMarketCache<VerifiedProjectOrder[]>('orders', resolved, { storage: options?.storage });
+  if (!Array.isArray(cached)) return [];
+  return cached.filter(
+    (order) =>
+      (!order.schoolId || order.schoolId === resolved.schoolId) &&
+      (!order.sector || order.sector === resolved.sector)
+  );
+}
+
+/**
+ * Student creates/proposes a new project or product (scoped to institution & sector)
  */
 export async function submitStudentProjectForApproval(
   student: Student,
@@ -101,17 +158,29 @@ export async function submitStudentProjectForApproval(
     price: number;
     inventoryCount: number;
     description: string;
-  }
+  },
+  scope?: Partial<MarketCacheScope> | null,
+  options?: { storage?: Storage | null }
 ): Promise<MarketplaceItem> {
-  const items = getMarketplaceItems();
+  const resolved = getEffectiveScope(scope, {
+    schoolId: (student as any).schoolId,
+    sector: (student as any).sector,
+  });
+  const items = getMarketplaceItems(resolved, { storage: options?.storage });
   const id = 'mkt-item-' + Date.now();
   const qrCode = `SCH-MKT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
-  // Safeguarding: Display only safe student identifier
-  const safeCreatorName = `${student.firstName} ${student.lastName.charAt(0)}.`;
+  // Safeguarding: Display only safe student identifier for minors
+  const safeCreatorName =
+    resolved.sector === 'HIGHER_EDUCATION'
+      ? `${student.firstName} ${student.lastName}`.trim()
+      : anonymizeStudentName(student);
 
-  const newItem: MarketplaceItem = {
+  const nowIso = new Date().toISOString();
+  const newItem: ScopedMarketplaceItem = {
     id,
+    schoolId: resolved.schoolId,
+    sector: resolved.sector,
     title: projectData.title,
     category: projectData.category,
     price: projectData.price,
@@ -121,12 +190,15 @@ export async function submitStudentProjectForApproval(
     grade: `${student.classGrade} ${student.stream}`,
     description: projectData.description,
     status: 'Pending Moderation',
+    isPublished: false,
     qrCode,
     orders: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
-  items.unshift(newItem);
-  localStorage.setItem(MARKETPLACE_ITEMS_KEY, JSON.stringify(items));
+  const nextItems = [newItem, ...items];
+  writeMarketCache('items', resolved, nextItems, { storage: options?.storage, timestamp: nowIso, force: true });
 
   return newItem;
 }
@@ -137,50 +209,61 @@ export async function submitStudentProjectForApproval(
 export async function moderateMarketplaceItem(
   itemId: string,
   decision: 'Approve' | 'Reject' | 'Unlist',
-  reviewer: User
+  reviewer: User,
+  scope?: Partial<MarketCacheScope> | null,
+  options?: { storage?: Storage | null }
 ): Promise<{ success: boolean; message: string }> {
-  const items = getMarketplaceItems();
-  const item = items.find((i) => i.id === itemId);
-  if (!item) return { success: false, message: 'Item not found' };
+  const resolved = getEffectiveScope(scope, reviewer);
+  const items = getMarketplaceItems(resolved, { storage: options?.storage });
+  const idx = items.findIndex((i) => i.id === itemId);
+  if (idx === -1) return { success: false, message: 'Item not found in this institution and sector' };
 
-  if (decision === 'Approve') {
-    item.status = 'Active';
-  } else if (decision === 'Reject') {
-    item.status = 'Unlisted';
-  } else {
-    item.status = 'Unlisted';
-  }
+  const nowIso = new Date().toISOString();
+  const updated: ScopedMarketplaceItem = {
+    ...items[idx],
+    schoolId: resolved.schoolId,
+    sector: resolved.sector,
+    status: decision === 'Approve' ? 'Active' : 'Unlisted',
+    isPublished: decision === 'Approve',
+    updatedAt: nowIso,
+  };
+  const nextItems = [...items];
+  nextItems[idx] = updated;
 
-  localStorage.setItem(MARKETPLACE_ITEMS_KEY, JSON.stringify(items));
+  writeMarketCache('items', resolved, nextItems, { storage: options?.storage, timestamp: nowIso, force: true });
 
   await logAuditEvent(
     reviewer.id,
     reviewer.username,
     reviewer.role,
     'SETTINGS_UPDATE',
-    `Student Marketplace Moderation: "${item.title}" marked as [${item.status}] by ${reviewer.fullName}`
+    `Student Marketplace Moderation (${resolved.schoolId}/${resolved.sector}): "${updated.title}" marked as [${updated.status}] by ${reviewer.fullName}`
   );
 
   return { success: true, message: `Product moderation complete: ${decision}d.` };
 }
 
 /**
- * Place a real marketplace order with real payment verification
+ * Place a real marketplace order scoped strictly to institution & sector
  */
 export async function placeMarketplaceOrderWithPayment(
   itemId: string,
   buyer: { name: string; phone: string; email?: string },
   quantity: number,
   paymentMethod: PaymentInitiationRequest['provider'],
-  currentUser?: User | null
+  currentUser?: User | null,
+  scope?: Partial<MarketCacheScope> | null,
+  options?: { storage?: Storage | null }
 ): Promise<{ success: boolean; order?: VerifiedProjectOrder; message: string }> {
-  const items = getMarketplaceItems();
-  const item = items.find((i) => i.id === itemId);
+  const resolved = getEffectiveScope(scope, currentUser);
+  const items = getMarketplaceItems(resolved, { storage: options?.storage });
+  const idx = items.findIndex((i) => i.id === itemId);
 
-  if (!item) {
-    return { success: false, message: 'Product not found' };
+  if (idx === -1) {
+    return { success: false, message: 'Product not found in this institution and sector' };
   }
 
+  const item = items[idx];
   if (item.inventoryCount < quantity) {
     return { success: false, message: `Insufficient inventory: only ${item.inventoryCount} units available.` };
   }
@@ -213,16 +296,23 @@ export async function placeMarketplaceOrderWithPayment(
     };
   }
 
-  // 2. Decrement inventory
-  item.inventoryCount -= quantity;
-  if (item.inventoryCount === 0) {
-    item.status = 'Sold Out';
-  }
+  // 2. Decrement inventory on a cloned record (never mutating shared seed defaults)
+  const nowIso = new Date().toISOString();
+  const remaining = item.inventoryCount - quantity;
+  const updatedItem: ScopedMarketplaceItem = {
+    ...item,
+    schoolId: resolved.schoolId,
+    sector: resolved.sector,
+    inventoryCount: remaining,
+    status: remaining === 0 ? 'Sold Out' : item.status,
+    updatedAt: nowIso,
+  };
+  const nextItems = [...items];
+  nextItems[idx] = updatedItem;
 
-  // School commission calculation (e.g. 10% school development, 90% student enterprise club fund)
+  // School commission calculation (10% school development, 90% student enterprise club fund)
   const schoolCommission = Math.round(totalPrice * 0.1);
   const studentBenefit = totalPrice - schoolCommission;
-
   const qrCollectionToken = `QR-PICKUP-${orderNumber}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 
   const verifiedOrder: VerifiedProjectOrder = {
@@ -242,15 +332,17 @@ export async function placeMarketplaceOrderWithPayment(
     schoolCommissionAmount: schoolCommission,
     studentEarnedAmount: studentBenefit,
     status: payResult.status === 'SUCCESS_VERIFIED' ? 'Approved & Scheduled' : 'Pending School Approval',
-    collectionDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0], // Ready in 2 days
-    createdAt: new Date().toISOString(),
+    collectionDate: new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0],
+    createdAt: nowIso,
     qrCollectionToken,
+    schoolId: resolved.schoolId,
+    sector: resolved.sector,
   };
 
-  const orders = getMarketplaceOrders();
-  orders.unshift(verifiedOrder);
-  localStorage.setItem(MARKETPLACE_ORDERS_KEY, JSON.stringify(orders));
-  localStorage.setItem(MARKETPLACE_ITEMS_KEY, JSON.stringify(items));
+  const orders = getMarketplaceOrders(resolved, { storage: options?.storage });
+  const nextOrders = [verifiedOrder, ...orders];
+  writeMarketCache('orders', resolved, nextOrders, { storage: options?.storage, timestamp: nowIso, force: true });
+  writeMarketCache('items', resolved, nextItems, { storage: options?.storage, timestamp: nowIso, force: true });
 
   return {
     success: true,

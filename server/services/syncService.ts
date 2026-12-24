@@ -6,6 +6,7 @@
 
 import crypto from 'crypto';
 import { readServerDB, writeServerDB, type ServerDBData } from '../db/store';
+import { belongsToTenant, normalizeServerRoleName } from '../middleware/authMiddleware';
 
 export type SyncOperationStatus =
   | 'PENDING'
@@ -204,9 +205,40 @@ export class SyncEngineService {
       };
     }
 
-    // 6. Conflict Detection on Critical Records
+    // 6. Conflict Detection on Critical Records (tenant-scoped)
     const targetCollection = this.getCollectionForEntity(db, op.entityType);
-    const existingEntity = targetCollection ? targetCollection.find((item: any) => item.id === op.entityId) : null;
+    const existingEntity = targetCollection
+      ? targetCollection.find(
+          (item: any) =>
+            item.id === op.entityId &&
+            (!effectiveSchoolId || !item.schoolId || belongsToTenant(item.schoolId, effectiveSchoolId))
+        )
+      : null;
+
+    // Cross-tenant entity ID collision guard
+    const foreignCollision = targetCollection && effectiveSchoolId
+      ? targetCollection.find(
+          (item: any) =>
+            item.id === op.entityId &&
+            item.schoolId &&
+            !belongsToTenant(item.schoolId, effectiveSchoolId)
+        )
+      : null;
+    if (foreignCollision) {
+      db.quarantinedOperations.unshift({
+        ...op,
+        schoolId: op.schoolId || effectiveSchoolId,
+        status: 'QUARANTINED' as const,
+        errorState: 'CROSS_TENANT_ENTITY_COLLISION',
+      });
+      return {
+        operationId: op.operationId,
+        status: 'QUARANTINED',
+        success: false,
+        message: 'Cross-tenant entity ID collision blocked. Quarantined safely.',
+        serverTimestamp: now,
+      };
+    }
 
     if (existingEntity && this.CRITICAL_ENTITIES.has(op.entityType)) {
       const existingChecksum = this.calculateChecksum(existingEntity);
@@ -269,12 +301,13 @@ export class SyncEngineService {
       }
     }
 
-    // 7. Apply Mutation to Authoritative Local Database
-    this.applyMutation(db, op);
+    // 7. Apply Mutation to Authoritative Local Database (tenant-scoped)
+    this.applyMutation(db, op, effectiveSchoolId);
 
     // 8. Record in Sync Queue as Synced
     const recordOp = {
       ...op,
+      schoolId: op.schoolId || effectiveSchoolId,
       status: 'SYNCED' as const,
       checksum: computedChecksum,
       processedAt: now,
@@ -296,20 +329,26 @@ export class SyncEngineService {
   }
 
   private verifyOperationPermission(entityType: string, action: string, role: string): boolean {
-    const adminRoles = ['Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Super Administrator', 'ICT Administrator'];
-    if (adminRoles.includes(role)) return true;
+    // High-stakes actions can never execute via raw offline sync
+    if (['publish_results', 'issue_credential', 'payment_settlement_claim', 'mark_invoice_paid'].includes(entityType)) {
+      return false;
+    }
+
+    const norm = normalizeServerRoleName(role || '');
+    const adminNorm = new Set(['administrator', 'school owner', 'headteacher', 'vice chancellor', 'super administrator', 'ict administrator']);
+    if (adminNorm.has(norm)) return true;
 
     if (entityType === 'studentAttendance' || entityType === 'attendance') {
-      return ['Teacher', 'Director of Studies (DOS)', 'Registrar', ...adminRoles].includes(role);
+      return new Set(['teacher', 'class teacher', 'academic administrator', 'department head', 'registrar', 'academic registrar', 'deputy headteacher', 'lecturer']).has(norm);
     }
     if (entityType === 'student') {
-      return ['Registrar', 'Director of Studies (DOS)', ...adminRoles].includes(role);
+      return new Set(['registrar', 'academic registrar', 'admissions officer', 'academic administrator', 'deputy headteacher']).has(norm);
     }
-    if (entityType === 'paymentRecord' || entityType === 'feeStructure' || entityType === 'studentFeeAccount') {
-      return ['Bursar', ...adminRoles].includes(role);
+    if (entityType === 'paymentRecord' || entityType === 'payment' || entityType === 'feeStructure' || entityType === 'studentFeeAccount') {
+      return new Set(['bursar', 'accountant', 'finance officer']).has(norm);
     }
     if (entityType === 'communityMessage' || entityType === 'liveClass') {
-      return true; // General authenticated participants
+      return Boolean(norm);
     }
     return false;
   }
@@ -331,26 +370,32 @@ export class SyncEngineService {
     }
   }
 
-  private applyMutation(db: ServerDBData, op: SyncOperation): void {
+  private applyMutation(db: ServerDBData, op: SyncOperation, effectiveSchoolId?: string): void {
     const coll = this.getCollectionForEntity(db, op.entityType);
     if (!coll) return;
 
+    const matchTenant = (item: any) =>
+      item.id === op.entityId &&
+      (!effectiveSchoolId || !item.schoolId || belongsToTenant(item.schoolId, effectiveSchoolId));
+
+    const scopedPayload = effectiveSchoolId ? { ...op.payload, schoolId: effectiveSchoolId } : op.payload;
+
     if (op.action === 'CREATE') {
-      const idx = coll.findIndex((item: any) => item.id === op.entityId);
+      const idx = coll.findIndex(matchTenant);
       if (idx === -1) {
-        coll.push(op.payload);
+        coll.push(scopedPayload);
       } else {
-        coll[idx] = { ...coll[idx], ...op.payload, _version: (coll[idx]._version || 1) + 1 };
+        coll[idx] = { ...coll[idx], ...scopedPayload, _version: (coll[idx]._version || 1) + 1 };
       }
     } else if (op.action === 'UPDATE') {
-      const idx = coll.findIndex((item: any) => item.id === op.entityId);
+      const idx = coll.findIndex(matchTenant);
       if (idx !== -1) {
-        coll[idx] = { ...coll[idx], ...op.payload, _version: (coll[idx]._version || 1) + 1, updatedAt: new Date().toISOString() };
+        coll[idx] = { ...coll[idx], ...scopedPayload, _version: (coll[idx]._version || 1) + 1, updatedAt: new Date().toISOString() };
       } else {
-        coll.push(op.payload);
+        coll.push(scopedPayload);
       }
     } else if (op.action === 'DELETE') {
-      const idx = coll.findIndex((item: any) => item.id === op.entityId);
+      const idx = coll.findIndex(matchTenant);
       if (idx !== -1) {
         coll.splice(idx, 1);
       }
@@ -364,24 +409,33 @@ export class SyncEngineService {
     conflictId: string,
     decision: 'KEEP_EXISTING' | 'ACCEPT_INCOMING' | 'MANUAL_MERGE',
     adminUser: { id: string; username: string; role: string },
-    mergedPayload?: any
+    mergedPayload?: any,
+    tenantSchoolId?: string
   ): { success: boolean; message: string } {
     const db = readServerDB();
     const conflict = (db.conflictRecords || []).find((c: any) => c.conflictId === conflictId);
     if (!conflict) {
       return { success: false, message: `Conflict ${conflictId} not found` };
     }
+    if (tenantSchoolId && conflict.schoolId && !belongsToTenant(conflict.schoolId, tenantSchoolId)) {
+      return { success: false, message: `Cross-tenant conflict mismatch for ${conflictId}` };
+    }
 
+    const effectiveSchoolId = tenantSchoolId || conflict.schoolId;
     const now = new Date().toISOString();
     const coll = this.getCollectionForEntity(db, conflict.entityType);
+    const matchTenant = (i: any) =>
+      i.id === conflict.entityId &&
+      (!effectiveSchoolId || !i.schoolId || belongsToTenant(i.schoolId, effectiveSchoolId));
 
     if (decision === 'ACCEPT_INCOMING') {
       if (coll) {
-        const idx = coll.findIndex((i: any) => i.id === conflict.entityId);
+        const idx = coll.findIndex(matchTenant);
+        const safeIncoming = effectiveSchoolId ? { ...conflict.incomingPayload, schoolId: effectiveSchoolId } : conflict.incomingPayload;
         if (idx !== -1) {
-          coll[idx] = { ...conflict.incomingPayload, _version: (conflict.incomingVersion || 1) + 1, updatedAt: now };
+          coll[idx] = { ...safeIncoming, _version: (conflict.incomingVersion || 1) + 1, updatedAt: now };
         } else {
-          coll.push(conflict.incomingPayload);
+          coll.push(safeIncoming);
         }
       }
       conflict.resolutionStatus = 'RESOLVED_INCOMING';
@@ -389,9 +443,10 @@ export class SyncEngineService {
       conflict.resolutionStatus = 'RESOLVED_EXISTING';
     } else if (decision === 'MANUAL_MERGE' && mergedPayload) {
       if (coll) {
-        const idx = coll.findIndex((i: any) => i.id === conflict.entityId);
+        const idx = coll.findIndex(matchTenant);
+        const safeMerged = effectiveSchoolId ? { ...mergedPayload, schoolId: effectiveSchoolId } : mergedPayload;
         if (idx !== -1) {
-          coll[idx] = { ...mergedPayload, _version: (conflict.existingVersion || 1) + 1, updatedAt: now };
+          coll[idx] = { ...safeMerged, _version: (conflict.existingVersion || 1) + 1, updatedAt: now };
         }
       }
       conflict.resolutionStatus = 'RESOLVED_MERGED';
@@ -412,6 +467,7 @@ export class SyncEngineService {
 
     db.auditLogs.unshift({
       id: `audit-${Date.now()}`,
+      schoolId: effectiveSchoolId,
       timestamp: now,
       userId: adminUser.id,
       username: adminUser.username,

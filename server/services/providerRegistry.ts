@@ -33,18 +33,32 @@ export function getExternalProviderStatuses(): {
   providers: ProviderStatusEntry[];
 } {
   const mtnCfg = hasAll('MTN_MOMO_API_USER', 'MTN_MOMO_API_KEY', 'MTN_MOMO_SUBSCRIPTION_KEY');
-  const airtelCfg = hasAll('AIRTEL_MONEY_CLIENT_ID', 'AIRTEL_MONEY_CLIENT_SECRET');
+  const airtelCfg =
+    hasAll('AIRTEL_MONEY_CLIENT_ID', 'AIRTEL_MONEY_CLIENT_SECRET') ||
+    hasAll('AIRTEL_CLIENT_ID', 'AIRTEL_CLIENT_SECRET');
   const pesapalCfg = hasAll('PESAPAL_CONSUMER_KEY', 'PESAPAL_CONSUMER_SECRET');
   const bankCfg = hasAll('BANK_GATEWAY_API_URL', 'BANK_GATEWAY_API_KEY');
-  const smsCfg = hasAll('SMS_PROVIDER_API_KEY', 'SMS_SENDER_ID') || hasAll('AT_API_KEY', 'AT_USERNAME');
+  const smsCfg =
+    hasAll('SMS_PROVIDER_API_KEY', 'SMS_SENDER_ID') ||
+    hasAll('AT_API_KEY', 'AT_USERNAME') ||
+    hasAll('AFRICASTALKING_API_KEY', 'AFRICASTALKING_USERNAME');
   const waCfg = hasAll('WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID');
   const ussdCfg = hasAll('USSD_GATEWAY_SECRET');
   const emailCfg = hasAll('SMTP_HOST', 'SMTP_USER', 'SMTP_PASS') || hasAll('SENDGRID_API_KEY');
-  const natCfg = hasAll('NATIONAL_EMIS_API_URL', 'NATIONAL_EMIS_API_KEY');
+  const natCfg = hasAll('NATIONAL_EMIS_API_URL', 'NATIONAL_EMIS_API_KEY') || hasAll('UNEB_API_KEY');
 
-  const classify = (cfg: boolean, sandboxEnv?: string): ProviderVerificationState => {
+  const isSandbox = (...envKeys: string[]): boolean => {
+    for (const k of envKeys) {
+      const v = String(process.env[k] || '').trim().toLowerCase();
+      if (v === 'production') return false;
+      if (v === 'sandbox') return true;
+    }
+    return true;
+  };
+
+  const classify = (cfg: boolean, ...sandboxEnvs: string[]): ProviderVerificationState => {
     if (!cfg) return 'NOT_CONFIGURED';
-    if (sandboxEnv && String(process.env[sandboxEnv] || '').toLowerCase() === 'sandbox') {
+    if (sandboxEnvs.length > 0 && isSandbox(...sandboxEnvs)) {
       return 'CONFIGURED_NOT_VERIFIED';
     }
     return 'CONFIGURED_NOT_VERIFIED';
@@ -58,9 +72,9 @@ export function getExternalProviderStatuses(): {
         id: 'MTN_MOMO',
         name: 'MTN Mobile Money (Uganda / East Africa)',
         category: 'PAYMENT',
-        state: classify(mtnCfg, 'MTN_MOMO_ENV'),
+        state: classify(mtnCfg, 'MTN_MOMO_ENVIRONMENT', 'MTN_MOMO_ENV'),
         configuredEnvKeysPresent: mtnCfg,
-        sandboxFlag: String(process.env.MTN_MOMO_ENV || '').toLowerCase() !== 'production',
+        sandboxFlag: isSandbox('MTN_MOMO_ENVIRONMENT', 'MTN_MOMO_ENV'),
         liveConfirmationPresent: false,
         notes: mtnCfg ? 'Credentials present; real gateway verification required before SANDBOX_VERIFIED/LIVE_VERIFIED.' : 'Configure MTN_MOMO_API_USER, MTN_MOMO_API_KEY, MTN_MOMO_SUBSCRIPTION_KEY.',
       },
@@ -68,9 +82,9 @@ export function getExternalProviderStatuses(): {
         id: 'AIRTEL_MONEY',
         name: 'Airtel Money',
         category: 'PAYMENT',
-        state: classify(airtelCfg, 'AIRTEL_MONEY_ENV'),
+        state: classify(airtelCfg, 'AIRTEL_MONEY_ENVIRONMENT', 'AIRTEL_MONEY_ENV'),
         configuredEnvKeysPresent: airtelCfg,
-        sandboxFlag: String(process.env.AIRTEL_MONEY_ENV || '').toLowerCase() !== 'production',
+        sandboxFlag: isSandbox('AIRTEL_MONEY_ENVIRONMENT', 'AIRTEL_MONEY_ENV'),
         liveConfirmationPresent: false,
         notes: airtelCfg ? 'Credentials present; real gateway verification pending.' : 'Configure AIRTEL_MONEY_CLIENT_ID and AIRTEL_MONEY_CLIENT_SECRET.',
       },
@@ -78,9 +92,9 @@ export function getExternalProviderStatuses(): {
         id: 'PESAPAL',
         name: 'Pesapal (Cards & Mobile Money)',
         category: 'PAYMENT',
-        state: classify(pesapalCfg, 'PESAPAL_ENV'),
+        state: classify(pesapalCfg, 'PESAPAL_ENVIRONMENT', 'PESAPAL_ENV'),
         configuredEnvKeysPresent: pesapalCfg,
-        sandboxFlag: String(process.env.PESAPAL_ENV || '').toLowerCase() !== 'production',
+        sandboxFlag: isSandbox('PESAPAL_ENVIRONMENT', 'PESAPAL_ENV'),
         liveConfirmationPresent: false,
         notes: pesapalCfg ? 'Credentials present; IPN webhook confirmation pending.' : 'Configure PESAPAL_CONSUMER_KEY and PESAPAL_CONSUMER_SECRET.',
       },
@@ -102,7 +116,7 @@ export function getExternalProviderStatuses(): {
         configuredEnvKeysPresent: smsCfg,
         sandboxFlag: true,
         liveConfirmationPresent: false,
-        notes: smsCfg ? 'SMS keys present; live delivery not yet confirmed.' : 'Not active. Configure SMS_PROVIDER_API_KEY & SMS_SENDER_ID (or AT_API_KEY & AT_USERNAME).',
+        notes: smsCfg ? 'SMS keys present; live delivery not yet confirmed.' : 'Not active. Configure SMS_PROVIDER_API_KEY & SMS_SENDER_ID (or AFRICASTALKING_API_KEY & AFRICASTALKING_USERNAME).',
       },
       {
         id: 'WHATSAPP_BUSINESS',

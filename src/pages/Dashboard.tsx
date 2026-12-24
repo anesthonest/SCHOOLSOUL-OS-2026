@@ -40,6 +40,7 @@ import { PendingTasksPanel } from '../components/dashboard/PendingTasksPanel';
 import { RoleFocusedPanels } from '../components/dashboard/RoleFocusedPanels';
 import { SchoolQRInviteCard } from '../components/dashboard/SchoolQRInviteCard';
 import { SectorWorkspaceOverview } from '../components/dashboard/SectorWorkspaceOverview';
+import { UnifiedOperationsStrip } from '../components/common/UnifiedOperationsStrip';
 
 interface DashboardProps {
   onNavigate: (view: string) => void;
@@ -541,6 +542,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </section>
         );
       })()}
+
+      <UnifiedOperationsStrip onNavigate={onNavigate} />
 
       <SectorWorkspaceOverview
         workspace={workspace}

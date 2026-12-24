@@ -1,25 +1,37 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { getServerDB, mutateServerDB } from '../db/store';
+import { getRoomTokenSecret } from '../services/liveLearningSocket';
 
 const uuidv4 = () => crypto.randomUUID();
 
 export const liveLearningRouter = Router();
 
 function getSchoolId(req: Request): string {
+  const user = (req as any).user;
+  if (user?.schoolId) return String(user.schoolId);
   return (req.headers['x-school-id'] as string) || (req.query.schoolId as string) || 'school-001';
 }
 
 function getAuthUser(req: Request): { id: string; name: string; role: string; email?: string } {
-  const userId = (req.headers['x-user-id'] as string) || 'usr-teacher-1';
-  const userName = (req.headers['x-user-name'] as string) || 'Tr. Sarah Akello';
-  const userRole = (req.headers['x-user-role'] as string) || 'Teacher';
+  const user = (req as any).user;
+  if (user?.id) {
+    return {
+      id: String(user.id),
+      name: String(user.fullName || user.username || 'User'),
+      role: String(user.role || 'Staff'),
+      email: user.email,
+    };
+  }
+  const userId = (req.headers['x-user-id'] as string) || 'usr-anonymous';
+  const userName = (req.headers['x-user-name'] as string) || 'Guest';
+  const userRole = (req.headers['x-user-role'] as string) || 'Student';
   return { id: userId, name: userName, role: userRole };
 }
 
 // Generate room authorization token
 function generateRoomToken(payload: any): string {
-  const secret = process.env.ROOM_TOKEN_SECRET || 'schoolsoul_secure_live_key_2026';
+  const secret = getRoomTokenSecret();
   const data = JSON.stringify(payload);
   const hmac = crypto.createHmac('sha256', secret).update(data).digest('hex');
   return Buffer.from(JSON.stringify({ ...payload, sig: hmac })).toString('base64');

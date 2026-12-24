@@ -28,14 +28,106 @@ function checkRateLimit(key: string, maxRequests = 120, windowMs = 60000): { all
   return { allowed: true, remaining: maxRequests - record.count };
 }
 
-const QR_SIGNING_SECRET = process.env.QR_SIGNING_SECRET || 'schoolsoul-os-2026-qr-signing-key-production';
+const RUNTIME_QR_SECRET = crypto.randomBytes(32).toString('hex');
+function getQrSigningSecret(): string {
+  return process.env.QR_SIGNING_SECRET || RUNTIME_QR_SECRET;
+}
+
+export type CanonicalQrSector = 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
+
+export function normalizeQrSector(raw?: string | null): CanonicalQrSector {
+  const val = String(raw || '').trim().toUpperCase();
+  if (val === 'PRIMARY' || val === 'NURSERY' || val === 'NURSERY_PRIMARY') return 'PRIMARY';
+  if (
+    val === 'HIGHER_EDUCATION' ||
+    val === 'HIGHER_EDUCATION_TVET' ||
+    val === 'HIGHER_ED' ||
+    val === 'HIGHER_ED_TVET' ||
+    val === 'TVET' ||
+    val === 'UNIVERSITY' ||
+    val === 'COLLEGE'
+  ) {
+    return 'HIGHER_EDUCATION';
+  }
+  return 'SECONDARY';
+}
+
+export interface SectorQrCommunityConfig {
+  sector: CanonicalQrSector;
+  communityLabel: string;
+  memberCategories: string[];
+  defaultAllowedRoles: string[];
+  guardianOversightRequiredForMinors: boolean;
+}
+
+export function getSectorQrCommunityConfig(sector: CanonicalQrSector): SectorQrCommunityConfig {
+  switch (sector) {
+    case 'PRIMARY':
+      return {
+        sector: 'PRIMARY',
+        communityLabel: 'Primary & Nursery QR Community',
+        memberCategories: ['Student', 'Parent', 'Teacher', 'Staff', 'Community Member'],
+        defaultAllowedRoles: ['Student', 'Parent', 'Guardian', 'Teacher', 'Class Teacher', 'Staff', 'Other Staff', 'Community Member'],
+        guardianOversightRequiredForMinors: true,
+      };
+    case 'HIGHER_EDUCATION':
+      return {
+        sector: 'HIGHER_EDUCATION',
+        communityLabel: 'Higher Education & TVET QR Community',
+        memberCategories: ['Student', 'Applicant', 'Lecturer', 'Staff', 'Alumni', 'Community Member'],
+        defaultAllowedRoles: ['Student', 'Applicant', 'Lecturer', 'Staff', 'Other Staff', 'Alumni', 'Community Member'],
+        guardianOversightRequiredForMinors: false,
+      };
+    default:
+      return {
+        sector: 'SECONDARY',
+        communityLabel: 'Secondary QR Community',
+        memberCategories: ['Student', 'Parent', 'Teacher', 'Staff', 'Community Member'],
+        defaultAllowedRoles: ['Student', 'Parent', 'Guardian', 'Teacher', 'Class Teacher', 'Staff', 'Other Staff', 'Community Member'],
+        guardianOversightRequiredForMinors: false,
+      };
+  }
+}
+
+const BLOCKED_SELF_REQUEST_ROLES = new Set([
+  'platform administrator',
+  'super admin',
+  'super administrator',
+  'system root',
+  'root',
+]);
+
+function resolveInstitutionForQr(db: any, requestedSchoolId?: string | null) {
+  const institutions = Array.isArray(db.v17Institutions) ? db.v17Institutions : [];
+  const fallbackSchool = db.schoolProfile || {
+    id: 'school-ug-001',
+    schoolName: 'Victoria Horizon International School',
+    countryCode: 'UG',
+    country: 'Uganda',
+    educationSector: 'SECONDARY',
+    curriculumId: 'Ugandan CBC',
+  };
+  const targetId = requestedSchoolId || fallbackSchool.id || 'school-ug-001';
+  const inst = institutions.find((i: any) => i?.id === targetId || i?.schoolId === targetId);
+  const sector = normalizeQrSector(inst?.educationSector || inst?.sector || (targetId === fallbackSchool.id ? (fallbackSchool.educationSector || fallbackSchool.sector) : 'SECONDARY'));
+  return {
+    id: targetId,
+    schoolName: inst?.name || inst?.schoolName || (targetId === fallbackSchool.id ? (fallbackSchool.schoolName || fallbackSchool.name) : targetId),
+    countryCode: inst?.countryCode || (targetId === fallbackSchool.id ? fallbackSchool.countryCode : 'UG') || 'UG',
+    country: inst?.country || (targetId === fallbackSchool.id ? fallbackSchool.country : 'Uganda') || 'Uganda',
+    curriculum: inst?.curriculumId || inst?.curriculum || (targetId === fallbackSchool.id ? fallbackSchool.curriculumId : 'National Curriculum') || 'National Curriculum',
+    sector,
+    sectorLocked: inst?.sectorLocked ?? fallbackSchool.sectorLocked ?? true,
+    communityConfig: getSectorQrCommunityConfig(sector),
+  };
+}
 
 /**
  * Generate cryptographic signature for school-specific QR payload
  */
 function signSchoolPayload(schoolId: string, timestamp: string): string {
   return crypto
-    .createHmac('sha256', QR_SIGNING_SECRET)
+    .createHmac('sha256', getQrSigningSecret())
     .update(`${schoolId}:${timestamp}`)
     .digest('hex')
     .substring(0, 16)
@@ -46,17 +138,12 @@ function signSchoolPayload(schoolId: string, timestamp: string): string {
  * GET /api/qr/school-identity
  * Retrieves the current school's unique QR identity and rendered QR visual assets.
  */
-qrRouter.get('/school-identity', async (req, res) => {
+qrRouter.get('/school-identity', async (req: any, res) => {
   try {
     const db = readServerDB();
-    const school = db.schoolProfile || {
-      id: 'school-ug-001',
-      schoolName: 'Victoria Horizon International School',
-      countryCode: 'UG',
-      country: 'Uganda',
-    };
-
-    const schoolId = school.id || 'school-ug-001';
+    const requestingUser = req.user;
+    const school = resolveInstitutionForQr(db, requestingUser?.schoolId);
+    const schoolId = school.id;
 
     let schoolQr = (db.schoolQRCodes || []).find((q: any) => q.schoolId === schoolId);
 
@@ -69,13 +156,15 @@ qrRouter.get('/school-identity', async (req, res) => {
         id: `qr-${schoolId}`,
         schoolId,
         schoolName: school.schoolName,
+        sector: school.sector,
+        communityLabel: school.communityConfig.communityLabel,
         code,
         accessIdentifier: `ACC-${signature}`,
         endpointUrl: `https://schoolsoul.org/verify/school?id=${encodeURIComponent(schoolId)}&sig=${signature}`,
         signature,
-        version: '2026.1.0',
+        version: '2026.29.0',
         status: 'ACTIVE',
-        scope: 'UNIVERSAL_DISCOVERY',
+        scope: 'SECTOR_COMMUNITY_DISCOVERY',
         description: `Official Universal Digital Verification Identity for ${school.schoolName}`,
         scansCount: 0,
         createdAt,
@@ -93,6 +182,7 @@ qrRouter.get('/school-identity', async (req, res) => {
       type: 'SCHOOL_IDENTITY',
       schoolId: schoolQr.schoolId,
       schoolName: schoolQr.schoolName,
+      sector: school.sector,
       code: schoolQr.code,
       sig: schoolQr.signature,
       v: schoolQr.version,
@@ -133,12 +223,16 @@ qrRouter.get('/school-identity', async (req, res) => {
  * POST /api/qr/rotate-school-qr
  * Rotates the cryptographic token of the school's QR identity.
  */
-qrRouter.post('/rotate-school-qr', requireAuth, async (req, res) => {
+qrRouter.post(
+  '/rotate-school-qr',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar', 'Platform Administrator'),
+  async (req: any, res) => {
   try {
     const db = readServerDB();
-    const requestingUser = (req as any).user;
-    const school = db.schoolProfile || { id: 'school-ug-001', schoolName: 'Victoria Horizon International School' };
-    const schoolId = school.id || 'school-ug-001';
+    const requestingUser = req.user;
+    const school = resolveInstitutionForQr(db, requestingUser?.schoolId);
+    const schoolId = school.id;
 
     // Verify requesting user belongs to active school or is platform admin
     if (requestingUser && requestingUser.schoolId && requestingUser.schoolId !== schoolId && requestingUser.role !== 'Platform Administrator') {
@@ -155,13 +249,15 @@ qrRouter.post('/rotate-school-qr', requireAuth, async (req, res) => {
       id: `qr-${schoolId}`,
       schoolId,
       schoolName: school.schoolName,
+      sector: school.sector,
+      communityLabel: school.communityConfig.communityLabel,
       code: `SCH-ID-${school.countryCode || 'UG'}-${schoolId.replace(/[^a-zA-Z0-9]/g, '')}`,
       accessIdentifier: `ACC-${signature}`,
       endpointUrl: `https://schoolsoul.org/verify/school?id=${encodeURIComponent(schoolId)}&sig=${signature}`,
       signature,
-      version: '2026.1.0',
+      version: '2026.29.0',
       status: 'ACTIVE',
-      scope: 'UNIVERSAL_DISCOVERY',
+      scope: 'SECTOR_COMMUNITY_DISCOVERY',
       description: `Official Universal Digital Verification Identity for ${school.schoolName}`,
       scansCount: index >= 0 ? (db.schoolQRCodes[index].scansCount || 0) : 0,
       createdAt: index >= 0 ? db.schoolQRCodes[index].createdAt : rotatedAt,
@@ -224,12 +320,17 @@ qrRouter.post('/rotate-school-qr', requireAuth, async (req, res) => {
  * Universal Multi-Workflow QR Scanner Verification Engine.
  * Implements strict tenant isolation, RBAC checks, payload validation, and audit logging.
  */
-qrRouter.post('/verify', async (req, res) => {
+qrRouter.post('/verify', async (req: any, res) => {
   try {
     const { scannedPayload, scanWorkflow, deviceContext } = req.body;
     const db = readServerDB();
-    const activeSchoolId = db.schoolProfile?.id || 'school-ug-001';
-    const activeSchoolName = db.schoolProfile?.schoolName || 'Victoria Horizon International School';
+    const reqUser = req.user;
+    const activeInst = resolveInstitutionForQr(db, reqUser?.schoolId);
+    const activeSchoolId = activeInst.id;
+    const activeSchoolName = activeInst.schoolName;
+    const isAuthenticatedStaff = Boolean(
+      reqUser && !['student', 'parent', 'guardian', 'applicant', 'alumni', 'community member'].includes(String(reqUser.role || '').toLowerCase())
+    );
 
     if (!scannedPayload || typeof scannedPayload !== 'string' || !scannedPayload.trim()) {
       return res.status(400).json({
@@ -338,6 +439,9 @@ qrRouter.post('/verify', async (req, res) => {
         });
       }
 
+      const invInst = resolveInstitutionForQr(db, invitation.schoolId);
+      const invSector = normalizeQrSector(invitation.sector || invInst.sector);
+      const invCommunity = getSectorQrCommunityConfig(invSector);
       return res.json({
         success: true,
         verified: true,
@@ -345,11 +449,15 @@ qrRouter.post('/verify', async (req, res) => {
         invitation: {
           token: invitation.token,
           schoolId: invitation.schoolId,
-          schoolName: invitation.schoolName,
+          schoolName: invitation.schoolName || invInst.schoolName,
+          sector: invSector,
+          communityLabel: invCommunity.communityLabel,
+          memberCategories: invCommunity.memberCategories,
+          guardianOversightRequiredForMinors: invCommunity.guardianOversightRequiredForMinors,
           expiresAt: invitation.expiresAt,
-          allowedRoles: invitation.allowedRoles || ['Teacher', 'Student', 'Parent', 'Staff'],
+          allowedRoles: invitation.allowedRoles || invCommunity.defaultAllowedRoles,
         },
-        message: `Verified Institutional Invitation for "${invitation.schoolName}". Submit your details for administrative approval.`,
+        message: `Verified ${invCommunity.communityLabel} Invitation for "${invitation.schoolName || invInst.schoolName}". Submit your details for administrative approval.`,
       });
     }
 
@@ -380,6 +488,15 @@ qrRouter.post('/verify', async (req, res) => {
         });
       }
 
+      if (order.schoolId && order.schoolId !== activeSchoolId) {
+        return res.status(403).json({
+          success: false,
+          verified: false,
+          crossSchoolBreach: true,
+          error: 'Cross-School Protection: This School Market order belongs to another institution.',
+        });
+      }
+
       return res.json({
         success: true,
         verified: true,
@@ -387,17 +504,19 @@ qrRouter.post('/verify', async (req, res) => {
         order: {
           id: order.id,
           orderNumber: order.orderNumber,
-          buyerName: order.buyerName,
+          schoolId: order.schoolId,
+          sector: order.sector || activeInst.sector,
+          buyerName: isAuthenticatedStaff ? order.buyerName : 'Verified Buyer',
           buyerRole: order.buyerRole,
-          buyerPhone: order.buyerPhone,
+          ...(isAuthenticatedStaff ? { buyerPhone: order.buyerPhone } : {}),
           items: order.items,
-          totalAmount: order.totalAmount,
+          totalAmount: order.totalAmount ?? order.totalPrice,
           currency: order.currency || 'UGX',
           paymentStatus: order.paymentStatus,
-          fulfillmentStatus: order.fulfillmentStatus,
-          fulfillmentMethod: order.fulfillmentMethod,
+          fulfillmentStatus: order.fulfillmentStatus || order.status,
+          fulfillmentMethod: order.fulfillmentMethod || order.fulfillmentType,
           pickupLocation: order.pickupLocation,
-          deliveryPin: order.deliveryPin,
+          ...(isAuthenticatedStaff ? { deliveryPin: order.deliveryPin } : {}),
           qrCollectionToken: order.qrCollectionToken,
         },
         message: `Market Order #${order.orderNumber} Verified. Ready for fulfillment handoff.`,
@@ -473,8 +592,8 @@ qrRouter.post('/verify', async (req, res) => {
           residenceType: student.residenceType || 'Day',
           photoUrl: student.photoUrl,
           status: student.status,
-          guardianName: primaryGuardian?.fullName || 'N/A',
-          guardianPhone: primaryGuardian?.phoneNumber || 'N/A',
+          guardianName: isAuthenticatedStaff ? (primaryGuardian?.fullName || 'N/A') : 'Protected',
+          ...(isAuthenticatedStaff ? { guardianPhone: primaryGuardian?.phoneNumber || 'N/A' } : {}),
           qrVerificationHash: student.qrVerificationHash,
         },
         digitalId: digitalId || null,
@@ -497,6 +616,17 @@ qrRouter.post('/verify', async (req, res) => {
       (c: any) => String(c.verificationCode || '').toUpperCase() === upperCode || c.id === extractedCode
     );
     if (matchedV16Cred) {
+      const credSchoolId = matchedV16Cred.schoolId || activeSchoolId;
+      const isPublicIssued = matchedV16Cred.status === 'Issued' || matchedV16Cred.status === 'Verified' || matchedV16Cred.status === 'Revoked';
+      if (!isPublicIssued && credSchoolId !== activeSchoolId) {
+        return res.status(403).json({
+          success: false,
+          verified: false,
+          crossSchoolBreach: true,
+          error: 'Cross-School Protection: Unpublished credential belongs to another institution.',
+        });
+      }
+      const issuingInst = resolveInstitutionForQr(db, credSchoolId);
       const signatureValid = signCredentialPayload(matchedV16Cred) === matchedV16Cred.hmacSignature;
       const isValid = (matchedV16Cred.status === 'Issued' || matchedV16Cred.status === 'Verified') && signatureValid;
       return res.json({
@@ -505,7 +635,8 @@ qrRouter.post('/verify', async (req, res) => {
         type: 'CREDENTIAL_AUTHENTICATION',
         credential: {
           verificationCode: matchedV16Cred.verificationCode,
-          institutionName: activeSchoolName,
+          institutionName: matchedV16Cred.institutionName || issuingInst.schoolName,
+          sector: matchedV16Cred.sector || issuingInst.sector,
           credentialType: matchedV16Cred.credentialType,
           title: matchedV16Cred.title,
           holderDisplayName: matchedV16Cred.holderDisplayName,
@@ -526,6 +657,16 @@ qrRouter.post('/verify', async (req, res) => {
       (c: any) => String(c.certificateCode || c.verificationCode || '').toUpperCase() === upperCode || c.id === extractedCode
     );
     if (matchedCert) {
+      const certSchoolId = matchedCert.schoolId || activeSchoolId;
+      if (matchedCert.status === 'Draft' && certSchoolId !== activeSchoolId) {
+        return res.status(403).json({
+          success: false,
+          verified: false,
+          crossSchoolBreach: true,
+          error: 'Cross-School Protection: Draft certificate belongs to another institution.',
+        });
+      }
+      const issuingInst = resolveInstitutionForQr(db, certSchoolId);
       const isRevoked = matchedCert.status === 'Revoked' || matchedCert.status === 'Suspended';
       return res.json({
         success: true,
@@ -533,7 +674,8 @@ qrRouter.post('/verify', async (req, res) => {
         type: 'CREDENTIAL_AUTHENTICATION',
         credential: {
           verificationCode: matchedCert.certificateCode || matchedCert.verificationCode || extractedCode,
-          institutionName: activeSchoolName,
+          institutionName: matchedCert.institutionName || issuingInst.schoolName,
+          sector: matchedCert.sector || issuingInst.sector,
           credentialType: matchedCert.category || 'Certificate',
           title: matchedCert.title,
           holderDisplayName: matchedCert.studentName,
@@ -573,8 +715,10 @@ qrRouter.get('/active-invitation', requireAuth, async (req: any, res) => {
   try {
     const db = readServerDB();
     const user = req.user;
-    const activeSchoolId = user?.schoolId || db.schoolProfile?.id || 'school-ug-001';
-    const activeSchoolName = db.schoolProfile?.schoolName || 'Victoria Horizon International School';
+    const inst = resolveInstitutionForQr(db, user?.schoolId);
+    const activeSchoolId = inst.id;
+    const activeSchoolName = inst.schoolName;
+    const sectorConfig = inst.communityConfig;
 
     if (!db.schoolInvitations) db.schoolInvitations = [];
 
@@ -588,7 +732,7 @@ qrRouter.get('/active-invitation', requireAuth, async (req: any, res) => {
     );
 
     // If none exists, auto-provision initial 15-minute token for administrator convenience
-    if (!activeInvitation && (user?.role === 'Administrator' || user?.role === 'Headteacher' || user?.role === 'School Owner' || user?.role === 'Platform Administrator')) {
+    if (!activeInvitation && (user?.role === 'Administrator' || user?.role === 'Headteacher' || user?.role === 'Head Teacher' || user?.role === 'School Owner' || user?.role === 'Vice Chancellor' || user?.role === 'Academic Registrar' || user?.role === 'Platform Administrator')) {
       const token = `INV-${crypto.randomBytes(3).toString('hex').toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       const expiresAt = new Date(now + 15 * 60 * 1000).toISOString();
       const createdAt = new Date().toISOString();
@@ -597,10 +741,14 @@ qrRouter.get('/active-invitation', requireAuth, async (req: any, res) => {
         id: `inv-${Date.now()}`,
         schoolId: activeSchoolId,
         schoolName: activeSchoolName,
+        sector: inst.sector,
+        communityLabel: sectorConfig.communityLabel,
         token,
         status: 'ACTIVE',
         createdBy: user?.fullName || user?.username || 'School Administrator',
-        allowedRoles: ['Teacher', 'Student', 'Parent', 'Staff'],
+        allowedRoles: sectorConfig.defaultAllowedRoles,
+        memberCategories: sectorConfig.memberCategories,
+        guardianOversightRequiredForMinors: sectorConfig.guardianOversightRequiredForMinors,
         expiresInMinutes: 15,
         expiresAt,
         createdAt,
@@ -661,16 +809,20 @@ qrRouter.get('/active-invitation', requireAuth, async (req: any, res) => {
 qrRouter.post(
   '/generate-invitation',
   requireAuth,
-  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Platform Administrator'),
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Academic Registrar', 'Platform Administrator'),
   async (req: any, res) => {
     try {
       const user = req.user;
       const db = readServerDB();
-      const activeSchoolId = user?.schoolId || db.schoolProfile?.id || 'school-ug-001';
-      const activeSchoolName = db.schoolProfile?.schoolName || 'Victoria Horizon International School';
+      const inst = resolveInstitutionForQr(db, user?.schoolId);
+      const activeSchoolId = inst.id;
+      const activeSchoolName = inst.schoolName;
+      const sectorConfig = inst.communityConfig;
 
-      const expiresInMinutes = Number(req.body.expiresInMinutes) || 15;
-      const allowedRoles = req.body.allowedRoles || ['Teacher', 'Student', 'Parent', 'Staff'];
+      const expiresInMinutes = Math.min(24 * 60, Math.max(1, Number(req.body.expiresInMinutes) || 15));
+      const allowedRoles = Array.isArray(req.body.allowedRoles) && req.body.allowedRoles.length > 0
+        ? req.body.allowedRoles.filter((r: any) => !BLOCKED_SELF_REQUEST_ROLES.has(String(r).toLowerCase()))
+        : sectorConfig.defaultAllowedRoles;
 
       if (!db.schoolInvitations) db.schoolInvitations = [];
 
@@ -691,10 +843,14 @@ qrRouter.post(
         id: `inv-${Date.now()}`,
         schoolId: activeSchoolId,
         schoolName: activeSchoolName,
+        sector: inst.sector,
+        communityLabel: sectorConfig.communityLabel,
         token,
         status: 'ACTIVE',
         createdBy: user?.fullName || user?.username || 'School Administrator',
         allowedRoles,
+        memberCategories: sectorConfig.memberCategories,
+        guardianOversightRequiredForMinors: sectorConfig.guardianOversightRequiredForMinors,
         expiresInMinutes,
         expiresAt,
         createdAt,
@@ -832,16 +988,24 @@ qrRouter.post('/validate-invitation', async (req, res) => {
       return res.status(400).json({ success: false, error: 'This invitation code has expired.' });
     }
 
+    const invInst = resolveInstitutionForQr(db, inv.schoolId);
+    const invSector = normalizeQrSector(inv.sector || invInst.sector);
+    const invCommunity = getSectorQrCommunityConfig(invSector);
+
     res.json({
       success: true,
       valid: true,
       school: {
         id: inv.schoolId,
-        schoolName: inv.schoolName,
-        country: db.schoolProfile?.country || 'Uganda',
-        curriculum: db.schoolProfile?.curriculumId || 'Ugandan CBC',
+        schoolName: inv.schoolName || invInst.schoolName,
+        sector: invSector,
+        communityLabel: invCommunity.communityLabel,
+        country: invInst.country,
+        curriculum: invInst.curriculum,
       },
-      allowedRoles: inv.allowedRoles || ['Teacher', 'Student', 'Parent', 'Staff'],
+      memberCategories: invCommunity.memberCategories,
+      guardianOversightRequiredForMinors: invCommunity.guardianOversightRequiredForMinors,
+      allowedRoles: inv.allowedRoles || invCommunity.defaultAllowedRoles,
       expiresAt: inv.expiresAt,
     });
   } catch (error: any) {
@@ -911,6 +1075,58 @@ qrRouter.post('/submit-join-request', async (req, res) => {
     const requestId = `req-qr-${Date.now()}`;
     const targetCategory = String(memberCategory || requestedRole).trim();
     const targetRole = String(requestedRole || memberCategory).trim();
+    const invInst = resolveInstitutionForQr(db, inv.schoolId);
+    const invSector = normalizeQrSector(inv.sector || invInst.sector);
+    const sectorCommunity = getSectorQrCommunityConfig(invSector);
+
+    // Block self-requesting platform/root roles
+    if (BLOCKED_SELF_REQUEST_ROLES.has(targetRole.toLowerCase()) || BLOCKED_SELF_REQUEST_ROLES.has(targetCategory.toLowerCase())) {
+      return res.status(403).json({
+        success: false,
+        error: 'Platform-level administrative roles cannot be requested via QR community invitations.',
+      });
+    }
+
+    // Enforce invitation allowedRoles
+    const allowedList = (inv.allowedRoles || sectorCommunity.defaultAllowedRoles).map((r: string) => String(r).toLowerCase());
+    if (!allowedList.includes(targetRole.toLowerCase()) && !allowedList.includes(targetCategory.toLowerCase())) {
+      return res.status(403).json({
+        success: false,
+        error: `Role "${targetRole}" is not permitted for this ${sectorCommunity.communityLabel} invitation.`,
+      });
+    }
+
+    // Enforce explicit consent capture for privacy / safeguarding
+    const consentAccepted = req.body.consentAccepted === true;
+    if (!consentAccepted) {
+      return res.status(400).json({
+        success: false,
+        error: 'Explicit consent acknowledgement is required to submit a membership request.',
+      });
+    }
+
+    // Prevent duplicate pending registration for same school + email / username / admissionNumber
+    const normEmail = email ? String(email).trim().toLowerCase() : '';
+    const normUsername = username ? String(username).trim().toLowerCase() : '';
+    const normAdm = String(admissionNumber || employeeOrStudentNumber || '').trim().toLowerCase();
+    const isDuplicate = (db.accountRequests || []).some((r: any) =>
+      r.schoolId === inv.schoolId &&
+      r.status === 'PENDING_APPROVAL' &&
+      (
+        (normEmail && String(r.email || '').toLowerCase() === normEmail) ||
+        (normUsername && String(r.username || '').toLowerCase() === normUsername) ||
+        (normAdm && String(r.admissionNumber || '').toLowerCase() === normAdm)
+      )
+    );
+    if (isDuplicate) {
+      return res.status(409).json({
+        success: false,
+        code: 'DUPLICATE_JOIN_REQUEST',
+        error: 'A pending membership request with these details already exists for this institution.',
+      });
+    }
+
+    const guardianOversightRequired = invSector === 'PRIMARY' && targetCategory.toLowerCase() === 'student';
 
     // Determine clean username
     const baseUsername = username
@@ -983,6 +1199,9 @@ qrRouter.post('/submit-join-request', async (req, res) => {
       id: requestId,
       schoolId: inv.schoolId,
       schoolName: inv.schoolName,
+      sector: invSector,
+      guardianOversightRequired,
+      consentAcceptedAt: now,
       userId,
       fullName: String(fullName).trim(),
       username: finalUsername,
@@ -996,7 +1215,7 @@ qrRouter.post('/submit-join-request', async (req, res) => {
       requestOrigin: 'QR_INVITATION',
       invitationToken: inv.token,
       employeeNumber: targetCategory === 'Student' ? normalizedAdmissionNum : normalizedStaffEmpNum,
-      notes: notes || `Registered via Official School QR Door for ${inv.schoolName}`,
+      notes: notes || `Registered via Official ${sectorCommunity.communityLabel} QR Door for ${inv.schoolName}`,
       // Student specific
       dateOfBirth: dateOfBirth || '',
       classGrade: classGrade || '',

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import type { FinancialForecastRecord } from '../types';
+import { V27FinanceAnomalyPanel } from '../components/V27Panels';
 
 export const FinancialIntelligencePage: React.FC = () => {
   const [forecasts, setForecasts] = useState<FinancialForecastRecord[]>([]);
@@ -214,6 +215,7 @@ export const FinancialIntelligencePage: React.FC = () => {
           </div>
         </div>
       </div>
+      <V27FinanceAnomalyPanel />
     </div>
   );
 };

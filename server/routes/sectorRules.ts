@@ -8,7 +8,10 @@ import {
   belongsToTenant,
   enforceSeparationOfDuties,
   resolveAuthoritativeInstitution,
+  isSectorFailure,
   resolveAuthoritativeSector,
+  resolveAuthoritativeSectorStrict,
+  resolveInstitutionSectorRecord,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 import {
@@ -160,7 +163,15 @@ sectorRouter.put(
       if (exec) {
         const schoolId = req.user?.schoolId && req.user.schoolId !== 'default' ? req.user.schoolId : 'school-ug-001';
         const inst = await v24Repo.getInstitutionProfile(exec, schoolId);
-        const currentLockedSector = normalizeEducationSector(inst?.operatingSector || 'SECONDARY');
+        const resolvedPg = resolveInstitutionSectorRecord(inst);
+        if (isSectorFailure(resolvedPg)) {
+          return res.status(resolvedPg.httpStatus).json({
+            success: false,
+            code: resolvedPg.code,
+            error: resolvedPg.message,
+          });
+        }
+        const currentLockedSector = resolvedPg.sector;
         const incomingSector = req.body?.educationSector ? normalizeEducationSector(String(req.body.educationSector)) : undefined;
         if (Boolean(inst?.sectorLocked ?? true) && incomingSector && incomingSector !== currentLockedSector) {
           return res.status(403).json({
@@ -230,9 +241,19 @@ sectorRouter.put(
       const isLocked = Boolean(
         existingV17?.sectorLocked || (isMainSchool && db.schoolProfile?.sectorLocked)
       );
-      const currentLockedSector = existingV17
-        ? normalizeEducationSector(existingV17.operatingSector || existingV17.educationSector)
-        : resolveAuthoritativeSector(db, schoolId);
+      const sectorRes = existingV17
+        ? resolveInstitutionSectorRecord(existingV17)
+        : resolveAuthoritativeSectorStrict(db, schoolId);
+      if (isSectorFailure(sectorRes)) {
+        return res.status(sectorRes.httpStatus).json({
+          success: false,
+          code: sectorRes.code,
+          error: sectorRes.message,
+          conflictingFields: sectorRes.conflictingFields,
+          invalidFields: sectorRes.invalidFields,
+        });
+      }
+      const currentLockedSector: EducationSector = sectorRes.sector;
 
       // Authoritative Server Lock: refuse instant cross-sector switch once locked
       if (isLocked && normalizedIncoming && normalizedIncoming !== currentLockedSector) {

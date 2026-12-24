@@ -132578,6 +132578,44 @@
   "v26ChartOfAccounts": [],
   "v26FinancialPeriods": [],
   "v26BankReconciliations": [],
+  "v27SchemaVersion": "2026.27.0",
+  "v27MigrationHistory": [
+    {
+      "version": "2026.27.0",
+      "appliedAt": "2026-12-22T20:16:42.194Z",
+      "status": "APPLIED",
+      "addedKeys": [],
+      "description": "V27.0 additive intelligence, early-warning alerts, learner interventions, forecast snapshots, AI audit logs, human-confirmed action proposals, and automation queue structures."
+    }
+  ],
+  "v27EarlyWarningRules": [],
+  "v27IntelligenceAlerts": [],
+  "v27LearnerInterventions": [],
+  "v27ForecastSnapshots": [],
+  "v27AiAuditLogs": [],
+  "v27AiActionProposals": [],
+  "v27AutomationRules": [],
+  "v27AutomationJobs": [],
+  "v28SchemaVersion": "2026.28.0",
+  "v28MigrationHistory": [
+    {
+      "version": "2026.28.0",
+      "appliedAt": "2026-12-24T07:00:31.491Z",
+      "status": "APPLIED",
+      "addedKeys": [],
+      "description": "V28.0 Release Candidate 1 marker: lossless V1-V28 backup integrity, tenant-isolated ESM sync engine, hardened billing verification, and production readiness gates."
+    }
+  ],
+  "v29SchemaVersion": "2026.29.0",
+  "v29MigrationHistory": [
+    {
+      "version": "2026.29.0",
+      "appliedAt": "2026-12-24T07:26:29.359Z",
+      "status": "APPLIED",
+      "addedKeys": [],
+      "description": "V29.0 Unified Completion Release Candidate marker: hardened sector-owned QR Community & School Market across all three sectors, eliminated spoofable market headers and hardcoded runtime secret fallbacks, verified lossless backup/restore and honest provider gates."
+    }
+  ],
   "backups": [
     {
       "backupId": "bkp-1796468426519",

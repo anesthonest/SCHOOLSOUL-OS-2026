@@ -7,9 +7,9 @@ import {
   rateLimiter,
   resolveTenantSchoolId,
   belongsToTenant,
+  resolveAuthoritativeSector,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
-import { normalizeEducationSector } from '../../src/services/sectorConfig';
 import type { EducationSector } from '../../src/types';
 import type {
   V21SetupProgressRecord,
@@ -44,16 +44,7 @@ interface SetupStepStatus {
 }
 
 function getTenantSector(db: any, tenantSchoolId: string): EducationSector {
-  const inst = (db.v17Institutions || []).find(
-    (i: any) => i.schoolId === tenantSchoolId || i.id === tenantSchoolId
-  );
-  if (inst?.operatingSector) {
-    return normalizeEducationSector(inst.operatingSector);
-  }
-  if (db.schoolProfile && belongsToTenant(db.schoolProfile.id, tenantSchoolId) && db.schoolProfile.operatingSector) {
-    return normalizeEducationSector(db.schoolProfile.operatingSector);
-  }
-  return 'SECONDARY';
+  return resolveAuthoritativeSector(db, tenantSchoolId);
 }
 
 function countTenant(list: any[] | undefined, tenantSchoolId: string): number {

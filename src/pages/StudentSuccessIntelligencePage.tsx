@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import type { StudentSuccessPrediction, RiskDetectionAlert } from '../types';
+import { V27EarlyWarningPanel } from '../components/V27Panels';
 
 export const StudentSuccessIntelligencePage: React.FC = () => {
   const [predictions, setPredictions] = useState<StudentSuccessPrediction[]>([]);
@@ -359,6 +360,7 @@ export const StudentSuccessIntelligencePage: React.FC = () => {
           )}
         </div>
       </div>
+      <V27EarlyWarningPanel />
     </div>
   );
 };

@@ -253,6 +253,7 @@ export interface QRJoinPayload {
   phone?: string;
   memberCategory?: 'Student' | 'Parent' | 'Teacher' | 'Staff' | 'Administrator' | string;
   requestedRole: string;
+  consentAccepted?: boolean;
   employeeOrStudentNumber?: string;
   notes?: string;
   // Student fields

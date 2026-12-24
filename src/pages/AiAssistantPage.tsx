@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
 import type { AiQueryMessage } from '../types';
+import { V27AssistantGovernancePanel } from '../components/V27Panels';
 
 export const AiAssistantPage: React.FC = () => {
   const [messages, setMessages] = useState<AiQueryMessage[]>([
@@ -357,6 +358,7 @@ export const AiAssistantPage: React.FC = () => {
               AI outputs assist school decision-making and must be reviewed and verified by authorized school leadership before formal publication or policy changes.
             </p>
           </div>
+          <V27AssistantGovernancePanel />
         </div>
       </div>
     </div>

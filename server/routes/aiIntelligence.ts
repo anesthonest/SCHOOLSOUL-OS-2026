@@ -7,6 +7,7 @@ import {
   resolveTenantSchoolId,
   belongsToTenant,
   resolveAuthorizedStudentIdsForUser,
+  resolveAuthoritativeSector,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 
@@ -26,7 +27,7 @@ router.post('/query', async (req: AuthenticatedRequest, res) => {
     const schoolId = resolveTenantSchoolId(req, db);
     const normalizedRole = normalizeServerRoleName(req.user?.role || '');
     const isRestrictedSelfScope = normalizedRole === 'student' || normalizedRole === 'parent';
-    const activeSector = db.schoolProfile?.educationSector || 'SECONDARY';
+    const activeSector = resolveAuthoritativeSector(db, schoolId);
     const institutionName = db.schoolProfile?.schoolName || db.schoolProfile?.name || 'SchoolSoul Institution';
 
     const students = (db.students || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId));

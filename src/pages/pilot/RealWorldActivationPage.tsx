@@ -194,11 +194,17 @@ export const RealWorldActivationPage: React.FC = () => {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const getMarketScope = () => ({
+    schoolId: schoolProfile?.id || user?.schoolId || 'default',
+    sector: (schoolProfile as any)?.sector || (schoolProfile as any)?.educationSector || (user as any)?.sector,
+    userId: user?.id,
+  });
+
   const loadAllStatus = async () => {
     const status = await getEnvironmentStatus();
     setEnvStatus(status);
     setPaymentProviders(getPaymentProviders());
-    setMarketplaceItems(getMarketplaceItems());
+    setMarketplaceItems(getMarketplaceItems(getMarketScope()));
     setDomainEvents(getDomainEventLog());
     const allStudents = await db.students.toArray();
     setStudents(allStudents);
@@ -233,20 +239,23 @@ export const RealWorldActivationPage: React.FC = () => {
     setIsProcessing(true);
 
     const targetItem = marketplaceItems[0];
+    const marketScope = getMarketScope();
     const res = await placeMarketplaceOrderWithPayment(
       targetItem.id,
       { name: testBuyerName, phone: testBuyerPhone },
       1,
       testSelectedProvider,
-      user
+      user,
+      marketScope
     );
 
     if (res.success && res.order) {
+      const isVerified = res.order.paymentStatus === 'PAID_VERIFIED';
       setTestPaymentResult({
         transactionId: res.order.id,
         referenceNumber: res.order.paymentReference,
         provider: testSelectedProvider,
-        status: 'SUCCESS_VERIFIED',
+        status: isVerified ? 'SUCCESS_VERIFIED' : 'REQUIRES_BURSAR_VERIFICATION',
         amount: res.order.totalPrice,
         currency: targetItem.currency || 'UGX',
         timestamp: new Date().toISOString(),
@@ -260,14 +269,18 @@ export const RealWorldActivationPage: React.FC = () => {
           type: 'ORDER_CREATED',
           entityId: res.order.id,
           entityName: res.order.itemTitle,
-          title: `Project Order Verified: ${res.order.itemTitle}`,
-          summary: `Order #${res.order.orderNumber} purchased by ${testBuyerName} for UGX ${res.order.totalPrice.toLocaleString()}`,
+          title: isVerified ? `Project Order Verified: ${res.order.itemTitle}` : `Project Order Pending Verification: ${res.order.itemTitle}`,
+          summary: `Order #${res.order.orderNumber} purchased by ${testBuyerName} for UGX ${res.order.totalPrice.toLocaleString()} (${res.order.paymentStatus})`,
         },
         user
       );
 
       await loadAllStatus();
-      showToast(`Order placed and verified via ${testSelectedProvider}!`);
+      showToast(
+        isVerified
+          ? `Order placed and verified via ${testSelectedProvider}!`
+          : `Order placed via ${testSelectedProvider} (pending verification).`
+      );
     } else {
       showToast(res.message);
     }

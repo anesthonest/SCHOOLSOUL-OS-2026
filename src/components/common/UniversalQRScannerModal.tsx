@@ -65,6 +65,7 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
   const [joinPassword, setJoinPassword] = useState('');
   const [joinConfirmPassword, setJoinConfirmPassword] = useState('');
   const [joinNotes, setJoinNotes] = useState('');
+  const [joinConsentAccepted, setJoinConsentAccepted] = useState(false);
 
   // Role-Specific State
   // Student
@@ -176,6 +177,7 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
         password: joinPassword.trim(),
         memberCategory,
         requestedRole: finalRequestedRole,
+        consentAccepted: joinConsentAccepted,
         notes: joinNotes || `Self-registered via Universal School QR door for ${scanResult.invitation.schoolName}`,
       };
 
@@ -1388,6 +1390,19 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
                         </div>
                       )}
 
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={joinConsentAccepted}
+                          onChange={(e) => setJoinConsentAccepted(e.target.checked)}
+                          required
+                          className="mt-0.5 h-4 w-4 accent-purple-600 rounded"
+                        />
+                        <span>
+                          I confirm these details are accurate and consent to institutional review by the school administrator under its data protection and safeguarding policy.
+                        </span>
+                      </label>
+
                       <div className="pt-2 flex flex-col sm:flex-row gap-2">
                         <button
                           type="button"
@@ -1398,7 +1413,7 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
                         </button>
                         <button
                           type="submit"
-                          disabled={isSubmittingJoin}
+                          disabled={isSubmittingJoin || !joinConsentAccepted}
                           className="flex-1 min-h-[48px] py-2.5 px-4 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 shadow-md shadow-purple-600/20 cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4" />
@@ -1431,7 +1446,7 @@ export const UniversalQRScannerModal: React.FC<UniversalQRScannerModalProps> = (
             <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             School Tenant Protection Active
           </span>
-          <span className="font-mono text-[10px]">PESAPAL 3.0 LOCKED</span>
+          <span className="font-mono text-[10px]">SECTOR-OWNED QR COMMUNITY</span>
         </div>
       </div>
     </div>

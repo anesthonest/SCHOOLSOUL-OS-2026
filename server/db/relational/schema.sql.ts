@@ -119,6 +119,24 @@ export const ALL_V26_TENANT_SCOPED_TABLES = [
   ...V26_TENANT_SCOPED_TABLES,
 ] as const;
 
+export const V27_RELATIONAL_VERSION = '2026.27.0';
+
+export const V27_TENANT_SCOPED_TABLES = [
+  'ss_early_warning_rules',
+  'ss_intelligence_alerts',
+  'ss_learner_interventions',
+  'ss_forecast_snapshots',
+  'ss_ai_audit_logs',
+  'ss_ai_action_proposals',
+  'ss_automation_rules',
+  'ss_automation_jobs',
+] as const;
+
+export const ALL_V27_TENANT_SCOPED_TABLES = [
+  ...ALL_V26_TENANT_SCOPED_TABLES,
+  ...V27_TENANT_SCOPED_TABLES,
+] as const;
+
 export const V22_CORE_DDL_SQL = `
 CREATE TABLE IF NOT EXISTS ss_schema_migrations (
   version VARCHAR(64) PRIMARY KEY,
@@ -1310,6 +1328,158 @@ CREATE TABLE IF NOT EXISTS ss_bank_reconciliations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_ss_bank_rec_school ON ss_bank_reconciliations (school_id, statement_date DESC);
+`;
+
+export const V27_ADDITIVE_DDL_SQL = `
+CREATE TABLE IF NOT EXISTS ss_early_warning_rules (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  attendance_min_pct NUMERIC(5,2) NOT NULL DEFAULT 80.00 CHECK (attendance_min_pct >= 40 AND attendance_min_pct <= 99),
+  consecutive_absences_threshold INT NOT NULL DEFAULT 3 CHECK (consecutive_absences_threshold >= 2 AND consecutive_absences_threshold <= 30),
+  repeated_lateness_threshold INT NOT NULL DEFAULT 4 CHECK (repeated_lateness_threshold >= 2 AND repeated_lateness_threshold <= 30),
+  failing_mark_threshold_pct NUMERIC(5,2) NOT NULL DEFAULT 50.00 CHECK (failing_mark_threshold_pct >= 20 AND failing_mark_threshold_pct <= 80),
+  grade_decline_delta_pct NUMERIC(5,2) NOT NULL DEFAULT 12.00 CHECK (grade_decline_delta_pct >= 5 AND grade_decline_delta_pct <= 40),
+  updated_by_user_id VARCHAR(160),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (school_id)
+);
+
+CREATE TABLE IF NOT EXISTS ss_intelligence_alerts (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  student_id VARCHAR(160) REFERENCES ss_students(id) ON DELETE CASCADE,
+  sector VARCHAR(32) NOT NULL CHECK (sector IN ('PRIMARY', 'SECONDARY', 'HIGHER_EDUCATION')),
+  alert_category VARCHAR(48) NOT NULL
+    CHECK (alert_category IN ('ATTENDANCE', 'ACADEMIC', 'COMBINED', 'FINANCE_ANOMALY', 'TIMETABLE_WORKLOAD', 'PROGRESSION')),
+  severity VARCHAR(24) NOT NULL CHECK (severity IN ('LOW', 'MODERATE', 'HIGH', 'CRITICAL')),
+  title VARCHAR(240) NOT NULL,
+  evidence_summary TEXT NOT NULL,
+  indicators JSONB NOT NULL DEFAULT '[]'::jsonb,
+  non_punitive_support_only BOOLEAN NOT NULL DEFAULT TRUE,
+  safeguarding_excluded BOOLEAN NOT NULL DEFAULT TRUE,
+  review_status VARCHAR(32) NOT NULL DEFAULT 'OPEN'
+    CHECK (review_status IN ('OPEN', 'UNDER_REVIEW', 'INTERVENTION_ACTIVE', 'RESOLVED', 'DISMISSED')),
+  reviewed_by_user_id VARCHAR(160),
+  reviewed_at TIMESTAMPTZ,
+  review_notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_intel_alerts_school_status ON ss_intelligence_alerts (school_id, review_status, severity);
+CREATE INDEX IF NOT EXISTS idx_ss_intel_alerts_student ON ss_intelligence_alerts (school_id, student_id);
+
+CREATE TABLE IF NOT EXISTS ss_learner_interventions (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  alert_id VARCHAR(160) REFERENCES ss_intelligence_alerts(id) ON DELETE SET NULL,
+  student_id VARCHAR(160) NOT NULL REFERENCES ss_students(id) ON DELETE CASCADE,
+  intervention_type VARCHAR(64) NOT NULL,
+  action_plan TEXT NOT NULL,
+  assigned_staff_user_id VARCHAR(160),
+  follow_up_date DATE,
+  status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE'
+    CHECK (status IN ('ACTIVE', 'COMPLETED', 'CANCELLED', 'FOLLOW_UP_DUE')),
+  outcome_notes TEXT,
+  created_by_user_id VARCHAR(160) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_interv_school_stu ON ss_learner_interventions (school_id, student_id, status);
+
+CREATE TABLE IF NOT EXISTS ss_forecast_snapshots (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  forecast_type VARCHAR(64) NOT NULL,
+  horizon_label VARCHAR(80) NOT NULL,
+  baseline_value NUMERIC(16,2),
+  projected_value NUMERIC(16,2),
+  unit VARCHAR(32) NOT NULL DEFAULT 'UGX',
+  coverage_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
+  confidence_level VARCHAR(24) NOT NULL CHECK (confidence_level IN ('LOW', 'MEDIUM', 'HIGH')),
+  assumptions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  limitations JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_forecast BOOLEAN NOT NULL DEFAULT TRUE,
+  generated_by_user_id VARCHAR(160),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_fc_school_type ON ss_forecast_snapshots (school_id, forecast_type, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ss_ai_audit_logs (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  user_id VARCHAR(160) NOT NULL,
+  user_role VARCHAR(80) NOT NULL,
+  sector VARCHAR(32) NOT NULL,
+  feature_key VARCHAR(80) NOT NULL,
+  provider VARCHAR(48) NOT NULL,
+  model_name VARCHAR(80) NOT NULL,
+  prompt_sha256 VARCHAR(64) NOT NULL,
+  latency_ms INT NOT NULL DEFAULT 0,
+  token_estimate INT NOT NULL DEFAULT 0,
+  estimated_cost_usd NUMERIC(10,6) NOT NULL DEFAULT 0,
+  fallback_used BOOLEAN NOT NULL DEFAULT FALSE,
+  ai_generated BOOLEAN NOT NULL DEFAULT FALSE,
+  requires_human_review BOOLEAN NOT NULL DEFAULT TRUE,
+  pii_minimized BOOLEAN NOT NULL DEFAULT TRUE,
+  outcome_status VARCHAR(32) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_ai_audit_school_time ON ss_ai_audit_logs (school_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ss_ai_action_proposals (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  proposed_by_user_id VARCHAR(160) NOT NULL,
+  proposed_by_role VARCHAR(80) NOT NULL,
+  action_type VARCHAR(80) NOT NULL,
+  summary TEXT NOT NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status VARCHAR(24) NOT NULL DEFAULT 'DRAFT'
+    CHECK (status IN ('DRAFT', 'CONFIRMED', 'REJECTED', 'BLOCKED')),
+  blocked_reason TEXT,
+  confirmed_by_user_id VARCHAR(160),
+  confirmed_at TIMESTAMPTZ,
+  execution_result JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_ai_prop_school_status ON ss_ai_action_proposals (school_id, status);
+
+CREATE TABLE IF NOT EXISTS ss_automation_rules (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  rule_name VARCHAR(160) NOT NULL,
+  trigger_event VARCHAR(64) NOT NULL,
+  channel VARCHAR(32) NOT NULL CHECK (channel IN ('IN_APP', 'SMS', 'WHATSAPP', 'EMAIL')),
+  requires_consent BOOLEAN NOT NULL DEFAULT TRUE,
+  frequency_cap_per_week INT NOT NULL DEFAULT 3 CHECK (frequency_cap_per_week >= 1 AND frequency_cap_per_week <= 20),
+  cooldown_hours INT NOT NULL DEFAULT 24 CHECK (cooldown_hours >= 1 AND cooldown_hours <= 720),
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by_user_id VARCHAR(160),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ss_auto_rule_school ON ss_automation_rules (school_id, trigger_event);
+
+CREATE TABLE IF NOT EXISTS ss_automation_jobs (
+  id VARCHAR(160) PRIMARY KEY,
+  school_id VARCHAR(160) NOT NULL REFERENCES ss_institutions(id) ON DELETE RESTRICT,
+  rule_id VARCHAR(160) REFERENCES ss_automation_rules(id) ON DELETE SET NULL,
+  dedupe_key VARCHAR(200) NOT NULL,
+  trigger_event VARCHAR(64) NOT NULL,
+  channel VARCHAR(32) NOT NULL CHECK (channel IN ('IN_APP', 'SMS', 'WHATSAPP', 'EMAIL')),
+  recipient_ref VARCHAR(160) NOT NULL,
+  consent_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  delivery_status VARCHAR(40) NOT NULL DEFAULT 'QUEUED'
+    CHECK (delivery_status IN ('QUEUED', 'PROVIDER_NOT_CONFIGURED', 'SKIPPED_NO_CONSENT', 'SKIPPED_DUPLICATE', 'DELIVERED_IN_APP', 'FAILED_RETRYABLE', 'FAILED_PERMANENT')),
+  provider_status VARCHAR(40) NOT NULL DEFAULT 'NOT_CONFIGURED',
+  retry_count INT NOT NULL DEFAULT 0,
+  max_retries INT NOT NULL DEFAULT 3,
+  scheduled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_attempt_at TIMESTAMPTZ,
+  message_summary TEXT,
+  error_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (school_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS idx_ss_auto_job_school_status ON ss_automation_jobs (school_id, delivery_status);
 `;
 
 

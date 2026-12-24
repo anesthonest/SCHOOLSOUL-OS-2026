@@ -326,6 +326,20 @@ export interface ServerDBData {
   v26ChartOfAccounts?: any[];
   v26FinancialPeriods?: any[];
   v26BankReconciliations?: any[];
+  v27SchemaVersion?: string;
+  v27MigrationHistory?: any[];
+  v27EarlyWarningRules?: any[];
+  v27IntelligenceAlerts?: any[];
+  v27LearnerInterventions?: any[];
+  v27ForecastSnapshots?: any[];
+  v27AiAuditLogs?: any[];
+  v27AiActionProposals?: any[];
+  v27AutomationRules?: any[];
+  v27AutomationJobs?: any[];
+  v28SchemaVersion?: string;
+  v28MigrationHistory?: any[];
+  v29SchemaVersion?: string;
+  v29MigrationHistory?: any[];
 }
 
 const initialData: ServerDBData = {
@@ -635,6 +649,20 @@ const initialData: ServerDBData = {
   v26ChartOfAccounts: [],
   v26FinancialPeriods: [],
   v26BankReconciliations: [],
+  v27SchemaVersion: undefined,
+  v27MigrationHistory: [],
+  v27EarlyWarningRules: [],
+  v27IntelligenceAlerts: [],
+  v27LearnerInterventions: [],
+  v27ForecastSnapshots: [],
+  v27AiAuditLogs: [],
+  v27AiActionProposals: [],
+  v27AutomationRules: [],
+  v27AutomationJobs: [],
+  v28SchemaVersion: undefined,
+  v28MigrationHistory: [],
+  v29SchemaVersion: undefined,
+  v29MigrationHistory: [],
 };
 
 // In-Memory Fast Cache for high-performance route resolution
@@ -983,6 +1011,20 @@ export function readServerDB(): ServerDBData {
       v26ChartOfAccounts: parsed.v26ChartOfAccounts || [],
       v26FinancialPeriods: parsed.v26FinancialPeriods || [],
       v26BankReconciliations: parsed.v26BankReconciliations || [],
+      v27SchemaVersion: parsed.v27SchemaVersion,
+      v27MigrationHistory: parsed.v27MigrationHistory || [],
+      v27EarlyWarningRules: parsed.v27EarlyWarningRules || [],
+      v27IntelligenceAlerts: parsed.v27IntelligenceAlerts || [],
+      v27LearnerInterventions: parsed.v27LearnerInterventions || [],
+      v27ForecastSnapshots: parsed.v27ForecastSnapshots || [],
+      v27AiAuditLogs: parsed.v27AiAuditLogs || [],
+      v27AiActionProposals: parsed.v27AiActionProposals || [],
+      v27AutomationRules: parsed.v27AutomationRules || [],
+      v27AutomationJobs: parsed.v27AutomationJobs || [],
+      v28SchemaVersion: parsed.v28SchemaVersion,
+      v28MigrationHistory: parsed.v28MigrationHistory || [],
+      v29SchemaVersion: parsed.v29SchemaVersion,
+      v29MigrationHistory: parsed.v29MigrationHistory || [],
     };
     const { migrated } = runServerMigrations(inMemoryCache);
     if (migrated) {

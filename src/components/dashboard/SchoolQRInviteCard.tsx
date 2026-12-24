@@ -18,10 +18,18 @@ import {
   type SchoolInvitationInfo,
 } from '../../services/qrApi';
 import { useAuth } from '../../context/AuthContext';
+import { resolveInstitutionSector } from '../../services/sectorConfig';
 import { SchoolJoinRequestsModal } from '../modals/SchoolJoinRequestsModal';
 
 export const SchoolQRInviteCard: React.FC = () => {
   const { schoolProfile, activeRole, user, isDevUnrestrictedAccess } = useAuth();
+  const { sector } = resolveInstitutionSector(schoolProfile);
+  const sectorCommunityLabel =
+    sector === 'PRIMARY'
+      ? 'Primary & Nursery QR Community'
+      : sector === 'HIGHER_EDUCATION'
+      ? 'Higher Education & TVET QR Community'
+      : 'Secondary QR Community';
 
   const [activeTab, setActiveTab] = useState<'invite' | 'identity'>('invite');
   const [identityData, setIdentityData] = useState<SchoolQRIdentityResponse | null>(null);
@@ -147,10 +155,10 @@ export const SchoolQRInviteCard: React.FC = () => {
             <QrCode className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                School Join &amp; Identity QR
+                {sectorCommunityLabel} QR
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Scan to join or verify school authenticity
+                Scan to join or verify authenticity{sector === 'PRIMARY' ? ' · Guardian oversight active' : ''}
               </p>
             </div>
           </div>

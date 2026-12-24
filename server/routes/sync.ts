@@ -9,6 +9,7 @@ import {
   resolveAuthorizedStudentIdsForUser,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { syncEngine } from '../services/syncService';
 
 const router = Router();
 
@@ -159,24 +160,28 @@ router.post('/push', rateLimiter(120, 60000), requireAuth, (req: AuthenticatedRe
           continue;
         }
         if (action === 'CREATE') {
-          if (db.roles.some((r) => r.id === scopedPayload.id)) {
+          if (db.roles.some((r) => r.id === scopedPayload.id && (!r.schoolId || belongsToTenant(r.schoolId, tenantSchoolId)))) {
             skippedDuplicates++;
           } else {
-            db.roles.push(scopedPayload);
+            db.roles.push({ ...scopedPayload, schoolId: tenantSchoolId });
             processedCount++;
           }
         } else if (action === 'UPDATE') {
           const idx = db.roles.findIndex((r) => r.id === scopedPayload.id && (!r.schoolId || belongsToTenant(r.schoolId, tenantSchoolId)));
           if (idx !== -1) {
-            db.roles[idx] = { ...db.roles[idx], ...scopedPayload };
+            db.roles[idx] = { ...db.roles[idx], ...scopedPayload, schoolId: db.roles[idx].schoolId || tenantSchoolId };
             processedCount++;
           }
         }
       } else if (entity === 'audit') {
-        if (db.auditLogs.some((a) => a.id === scopedPayload.id)) {
+        if (!OPERATIONS_SYNC_ROLES.has(normRole)) {
+          rejectedUnauthorized++;
+          continue;
+        }
+        if (db.auditLogs.some((a) => a.id === scopedPayload.id && (!a.schoolId || belongsToTenant(a.schoolId, tenantSchoolId)))) {
           skippedDuplicates++;
         } else {
-          db.auditLogs.unshift(scopedPayload);
+          db.auditLogs.unshift({ ...scopedPayload, schoolId: tenantSchoolId });
           processedCount++;
         }
       } else if (entity === 'payment') {
@@ -401,7 +406,6 @@ router.post('/operations', rateLimiter(120, 60000), requireAuth, (req: Authentic
     const currentUserRole = user?.role || 'Administrator';
     const activeSchoolId = resolveTenantSchoolId(req, db);
 
-    const { syncEngine } = require('../services/syncService');
     const batchResult = syncEngine.processOperationBatch(
       operations,
       currentUserId,
@@ -454,21 +458,24 @@ router.post('/conflicts/:conflictId/resolve', requireAuth, (req: AuthenticatedRe
     return res.status(400).json({ error: 'Valid decision required: KEEP_EXISTING | ACCEPT_INCOMING | MANUAL_MERGE' });
   }
 
-  const { syncEngine } = require('../services/syncService');
+  const db = readServerDB();
+  const tenantSchoolId = resolveTenantSchoolId(req, db);
   const result = syncEngine.resolveConflict(
     conflictId,
     decision,
     { id: user!.id, username: user!.username, role: user!.role },
-    mergedPayload
+    mergedPayload,
+    tenantSchoolId
   );
 
   if (!result.success) {
-    return res.status(404).json(result);
+    const statusCode = /cross-tenant|mismatch/i.test(result.message) ? 403 : 404;
+    return res.status(statusCode).json(result);
   }
   res.json(result);
 });
 
-// POST resolve all quarantined conflicts (Bulk resolution)
+// POST resolve all quarantined conflicts (Bulk resolution, tenant-scoped)
 router.post('/conflicts/resolve-all', requireAuth, (req: AuthenticatedRequest, res) => {
   const user = req.user;
   const isStaffOrAdmin = ['Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Super Administrator', 'ICT Administrator'].includes(user?.role || '');
@@ -478,17 +485,21 @@ router.post('/conflicts/resolve-all', requireAuth, (req: AuthenticatedRequest, r
 
   const { decision = 'KEEP_EXISTING' } = req.body;
   const db = readServerDB();
+  const tenantSchoolId = resolveTenantSchoolId(req, db);
   if (!db.conflictRecords) db.conflictRecords = [];
 
-  const openConflicts = db.conflictRecords.filter((c: any) => c.resolutionStatus === 'QUARANTINED');
-  const { syncEngine } = require('../services/syncService');
+  const openConflicts = db.conflictRecords.filter(
+    (c: any) => c.resolutionStatus === 'QUARANTINED' && (!c.schoolId || belongsToTenant(c.schoolId, tenantSchoolId))
+  );
   let resolvedCount = 0;
 
   for (const c of openConflicts) {
     const result = syncEngine.resolveConflict(
       c.conflictId,
       decision,
-      { id: user!.id, username: user!.username, role: user!.role }
+      { id: user!.id, username: user!.username, role: user!.role },
+      undefined,
+      tenantSchoolId
     );
     if (result.success) resolvedCount++;
   }
@@ -527,11 +538,17 @@ router.post('/quarantined/:operationId/resolve', requireAuth, (req: Authenticate
 
   const { operationId } = req.params;
   const db = readServerDB();
+  const tenantSchoolId = resolveTenantSchoolId(req, db);
   if (!db.quarantinedOperations) db.quarantinedOperations = [];
 
-  const target = db.quarantinedOperations.find((q: any) => q.operationId === operationId || q.id === operationId);
+  const target = db.quarantinedOperations.find(
+    (q: any) => (q.operationId === operationId || q.id === operationId)
+  );
   if (!target) {
     return res.status(404).json({ error: 'Quarantined operation not found' });
+  }
+  if (target.schoolId && !belongsToTenant(target.schoolId, tenantSchoolId)) {
+    return res.status(403).json({ error: 'Cross-tenant quarantine resolution blocked.', code: 'TENANT_MISMATCH' });
   }
 
   target.status = 'AUDITED_RESOLVED';
@@ -542,7 +559,7 @@ router.post('/quarantined/:operationId/resolve', requireAuth, (req: Authenticate
   res.json({ success: true, operation: target });
 });
 
-// POST resolve / clear all quarantined operations
+// POST resolve / clear all quarantined operations (tenant-scoped)
 router.post('/quarantined/resolve-all', requireAuth, (req: AuthenticatedRequest, res) => {
   const user = req.user;
   const isStaffOrAdmin = ['Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Vice Chancellor', 'Super Administrator', 'ICT Administrator'].includes(user?.role || '');
@@ -551,12 +568,16 @@ router.post('/quarantined/resolve-all', requireAuth, (req: AuthenticatedRequest,
   }
 
   const db = readServerDB();
+  const tenantSchoolId = resolveTenantSchoolId(req, db);
   if (!db.quarantinedOperations) db.quarantinedOperations = [];
 
   const now = new Date().toISOString();
   let count = 0;
   db.quarantinedOperations.forEach((q: any) => {
-    if (q.status === 'QUARANTINED' || q.status === 'CONFLICT') {
+    if (
+      (q.status === 'QUARANTINED' || q.status === 'CONFLICT') &&
+      (!q.schoolId || belongsToTenant(q.schoolId, tenantSchoolId))
+    ) {
       q.status = 'AUDITED_RESOLVED';
       q.resolvedBy = user?.username || 'Administrator';
       q.resolvedAt = now;

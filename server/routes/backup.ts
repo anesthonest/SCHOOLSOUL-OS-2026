@@ -8,213 +8,119 @@ import { cloudBackupProvider } from '../services/cloudStorageService';
 
 const router = Router();
 
-// GET export full database backup JSON with SHA-256 verification (Admin Protected)
+const EXCLUDED_BACKUP_METADATA_KEYS = new Set([
+  'backupId',
+  'version',
+  'schemaVersion',
+  'exportedAt',
+  'sha256Checksum',
+  'checksum',
+  'verified',
+]);
+
+export function computeBackupSha256(payloadWithoutChecksum: Record<string, any>): string {
+  return crypto.createHash('sha256').update(JSON.stringify(payloadWithoutChecksum)).digest('hex');
+}
+
+export function buildLosslessBackupPayload(db: Record<string, any>, backupId = `BACKUP-${Date.now()}`) {
+  const exportedAt = new Date().toISOString();
+  const payloadWithoutChecksum: Record<string, any> = {
+    backupId,
+    version: '28.0.0',
+    schemaVersion: '2026.28.0',
+    exportedAt,
+  };
+
+  const keys = Object.keys(db).sort();
+  for (const key of keys) {
+    if (EXCLUDED_BACKUP_METADATA_KEYS.has(key)) continue;
+    const val = db[key];
+    payloadWithoutChecksum[key] = val === undefined ? null : val;
+  }
+
+  const sha256Checksum = computeBackupSha256(payloadWithoutChecksum);
+  const fullBackupData: Record<string, any> = {
+    ...payloadWithoutChecksum,
+    sha256Checksum,
+    checksum: `SS-V28-${sha256Checksum.slice(0, 16)}`,
+    verified: true,
+  };
+
+  return { backupId, exportedAt, sha256Checksum, fullBackupData, keyCount: keys.length };
+}
+
+export function verifyBackupPayloadIntegrity(backupPayload: any): {
+  validFormat: boolean;
+  hasChecksum: boolean;
+  checksumValid: boolean;
+  recomputedSha256: string;
+  keyCount: number;
+  missingProtectedTenants: string[];
+  counts: Record<string, number>;
+} {
+  if (!backupPayload || typeof backupPayload !== 'object' || !backupPayload.version || !backupPayload.schoolProfile) {
+    return {
+      validFormat: false,
+      hasChecksum: false,
+      checksumValid: false,
+      recomputedSha256: '',
+      keyCount: 0,
+      missingProtectedTenants: [],
+      counts: {},
+    };
+  }
+
+  const { sha256Checksum, checksum: _legacy, verified: _v, ...dataPayload } = backupPayload;
+  const recomputedSha256 = computeBackupSha256(dataPayload);
+  const hasChecksum = typeof sha256Checksum === 'string' && sha256Checksum.length === 64;
+  const checksumValid = hasChecksum && recomputedSha256 === sha256Checksum;
+
+  const institutions = Array.isArray(backupPayload.v17Institutions) ? backupPayload.v17Institutions : [];
+  const protectedIds = ['school-acceptance-1796468424301', 'demo-tenant-v20'];
+  const missingProtectedTenants = institutions.length > 0
+    ? protectedIds.filter((id) => !institutions.some((i: any) => i?.id === id || i?.schoolId === id))
+    : [];
+
+  const counts: Record<string, number> = {
+    users: Array.isArray(backupPayload.users) ? backupPayload.users.length : 0,
+    students: Array.isArray(backupPayload.students) ? backupPayload.students.length : 0,
+    guardians: Array.isArray(backupPayload.guardians) ? backupPayload.guardians.length : 0,
+    studentAttendance: Array.isArray(backupPayload.studentAttendance) ? backupPayload.studentAttendance.length : 0,
+    studentMarks: Array.isArray(backupPayload.studentMarks) ? backupPayload.studentMarks.length : 0,
+    reportCards: Array.isArray(backupPayload.reportCards) ? backupPayload.reportCards.length : 0,
+    paymentRecords: Array.isArray(backupPayload.paymentRecords) ? backupPayload.paymentRecords.length : 0,
+    feeReceipts: Array.isArray(backupPayload.feeReceipts) ? backupPayload.feeReceipts.length : 0,
+    timetableSlots: Array.isArray(backupPayload.timetableSlots) ? backupPayload.timetableSlots.length : 0,
+    v15Assets: Array.isArray(backupPayload.v15Assets) ? backupPayload.v15Assets.length : 0,
+    v16Credentials: Array.isArray(backupPayload.v16Credentials) ? backupPayload.v16Credentials.length : 0,
+    v17Institutions: institutions.length,
+    v18EducationGroups: Array.isArray(backupPayload.v18EducationGroups) ? backupPayload.v18EducationGroups.length : 0,
+    v19CountryPacks: Array.isArray(backupPayload.v19CountryPacks) ? backupPayload.v19CountryPacks.length : 0,
+    v24UserSessions: Array.isArray(backupPayload.v24UserSessions) ? backupPayload.v24UserSessions.length : 0,
+    v26Transcripts: Array.isArray(backupPayload.v26Transcripts) ? backupPayload.v26Transcripts.length : 0,
+    v26ChartOfAccounts: Array.isArray(backupPayload.v26ChartOfAccounts) ? backupPayload.v26ChartOfAccounts.length : 0,
+    v27IntelligenceAlerts: Array.isArray(backupPayload.v27IntelligenceAlerts) ? backupPayload.v27IntelligenceAlerts.length : 0,
+    v27AiAuditLogs: Array.isArray(backupPayload.v27AiAuditLogs) ? backupPayload.v27AiAuditLogs.length : 0,
+    v27AutomationJobs: Array.isArray(backupPayload.v27AutomationJobs) ? backupPayload.v27AutomationJobs.length : 0,
+    auditLogs: Array.isArray(backupPayload.auditLogs) ? backupPayload.auditLogs.length : 0,
+  };
+
+  return {
+    validFormat: Array.isArray(backupPayload.users) && Array.isArray(backupPayload.students),
+    hasChecksum,
+    checksumValid,
+    recomputedSha256,
+    keyCount: Object.keys(dataPayload).length,
+    missingProtectedTenants,
+    counts,
+  };
+}
+
+// GET export full lossless V1-V28 database backup JSON with SHA-256 verification (Admin Protected)
 router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), async (req, res) => {
   try {
     const db = readServerDB();
-    const backupId = `BACKUP-${Date.now()}`;
-    const exportedAt = new Date().toISOString();
-
-    const payloadWithoutChecksum: any = {
-      backupId,
-      version: '5.0.0',
-      exportedAt,
-      schoolProfile: db.schoolProfile,
-      users: db.users,
-      roles: db.roles,
-      settings: db.settings,
-      auditLogs: db.auditLogs,
-      students: db.students || [],
-      guardians: db.guardians || [],
-      admissions: db.admissions || [],
-      studentDocuments: db.studentDocuments || [],
-      studentTimeline: db.studentTimeline || [],
-      studentNotes: db.studentNotes || [],
-      classAssignmentLogs: db.classAssignmentLogs || [],
-      digitalIdCards: db.digitalIdCards || [],
-      studentAttendance: db.studentAttendance || [],
-      staffAttendance: db.staffAttendance || [],
-      visitors: db.visitors || [],
-      staffLeave: db.staffLeave || [],
-      calendarEvents: db.calendarEvents || [],
-      attendanceAlerts: db.attendanceAlerts || [],
-      parentNotifications: db.parentNotifications || [],
-      feeStructures: db.feeStructures || [],
-      studentFeeAccounts: db.studentFeeAccounts || [],
-      paymentRecords: db.paymentRecords || [],
-      scholarships: db.scholarships || [],
-      budgets: db.budgets || [],
-      financialTransactions: db.financialTransactions || [],
-      academicYears: db.academicYears || [],
-      academicTerms: db.academicTerms || [],
-      schoolClasses: db.schoolClasses || [],
-      subjects: db.subjects || [],
-      schoolQRCodes: db.schoolQRCodes || [],
-      trustedDevices: db.trustedDevices || [],
-      marketListings: db.marketListings || [],
-      marketOrders: db.marketOrders || [],
-      marketDisputes: db.marketDisputes || [],
-      skillDefinitions: db.skillDefinitions || [],
-      studentSkills: db.studentSkills || [],
-      skillEvidence: db.skillEvidence || [],
-      studentPortfolios: db.studentPortfolios || [],
-      schoolMissions: db.schoolMissions || [],
-      missionTeams: db.missionTeams || [],
-      missionSubmissions: db.missionSubmissions || [],
-      innovationChallenges: db.innovationChallenges || [],
-      opportunityItems: db.opportunityItems || [],
-      talentDiscoveryInsights: db.talentDiscoveryInsights || [],
-      achievementItems: db.achievementItems || [],
-      digitalCertificates: db.digitalCertificates || [],
-      schoolShowcaseItems: db.schoolShowcaseItems || [],
-      schoolClubs: db.schoolClubs || [],
-      clubMemberships: db.clubMemberships || [],
-      mentorshipEngagements: db.mentorshipEngagements || [],
-      schoolImpactMetrics: db.schoolImpactMetrics || [],
-      systemHealthLogs: db.systemHealthLogs || [],
-      accountRequests: db.accountRequests || [],
-      accountRecoveryRequests: db.accountRecoveryRequests || [],
-      headteacherSuccessionRequests: db.headteacherSuccessionRequests || [],
-      headteacherHistory: db.headteacherHistory || [],
-      // V7-V13 Collections
-      academicDepartments: db.academicDepartments || [],
-      academicStreams: db.academicStreams || [],
-      aLevelCombinations: db.aLevelCombinations || [],
-      assessments: db.assessments || [],
-      markSheets: db.markSheets || [],
-      studentMarks: db.studentMarks || [],
-      reportCards: db.reportCards || [],
-      schoolRegulations: db.schoolRegulations || [],
-      campuses: db.campuses || [],
-      faculties: db.faculties || [],
-      academicProgrammes: db.academicProgrammes || [],
-      tvetWorkshops: db.tvetWorkshops || [],
-      tvetWorkshopAssets: db.tvetWorkshopAssets || [],
-      // V15 Enterprise Collections
-      v15Assets: db.v15Assets || [],
-      v15AssetEvents: db.v15AssetEvents || [],
-      v15InventoryItems: db.v15InventoryItems || [],
-      v15StockMovements: db.v15StockMovements || [],
-      v15Suppliers: db.v15Suppliers || [],
-      v15ProcurementRequests: db.v15ProcurementRequests || [],
-      v15PurchaseOrders: db.v15PurchaseOrders || [],
-      v15GoodsReceipts: db.v15GoodsReceipts || [],
-      v15StaffAttendanceLogs: db.v15StaffAttendanceLogs || [],
-      v15StaffLeaveRequests: db.v15StaffLeaveRequests || [],
-      v15StaffReviews: db.v15StaffReviews || [],
-      v15Facilities: db.v15Facilities || [],
-      v15MaintenanceRequests: db.v15MaintenanceRequests || [],
-      v15MaintenancePlans: db.v15MaintenancePlans || [],
-      v15UtilityReadings: db.v15UtilityReadings || [],
-      v15ServiceTickets: db.v15ServiceTickets || [],
-      v15ServiceRoutingRules: db.v15ServiceRoutingRules || [],
-      v15KnowledgeDocuments: db.v15KnowledgeDocuments || [],
-      v15DocumentVersions: db.v15DocumentVersions || [],
-      v15Committees: db.v15Committees || [],
-      v15Meetings: db.v15Meetings || [],
-      v15StrategicPlans: db.v15StrategicPlans || [],
-      v15GovernanceDecisions: db.v15GovernanceDecisions || [],
-      v15SafeguardingCases: db.v15SafeguardingCases || [],
-      v15RiskRegister: db.v15RiskRegister || [],
-      v15IncidentReports: db.v15IncidentReports || [],
-      v15Partnerships: db.v15Partnerships || [],
-      v15EmployerPlacements: db.v15EmployerPlacements || [],
-      v15SponsorCommitments: db.v15SponsorCommitments || [],
-      v15Integrations: db.v15Integrations || [],
-      v15Webhooks: db.v15Webhooks || [],
-      v15ImportJobs: db.v15ImportJobs || [],
-      v15SchemaVersion: db.v15SchemaVersion,
-      // V16 Learning Intelligence, Digital Delivery, Assessment & Credentials Collections
-      v16CurriculumFrameworks: db.v16CurriculumFrameworks || [],
-      v16CurriculumTopics: db.v16CurriculumTopics || [],
-      v16WeeklyPlans: db.v16WeeklyPlans || [],
-      v16LessonDeliveryLogs: db.v16LessonDeliveryLogs || [],
-      v16DigitalClassrooms: db.v16DigitalClassrooms || [],
-      v16ClassroomResources: db.v16ClassroomResources || [],
-      v16Assignments: db.v16Assignments || [],
-      v16AssignmentSubmissions: db.v16AssignmentSubmissions || [],
-      v16ClassDiscussions: db.v16ClassDiscussions || [],
-      v16LearningProgress: db.v16LearningProgress || [],
-      v16QuestionBank: db.v16QuestionBank || [],
-      v16GeneratedPapers: db.v16GeneratedPapers || [],
-      v16ExamSessions: db.v16ExamSessions || [],
-      v16Rubrics: db.v16Rubrics || [],
-      v16ResultModerations: db.v16ResultModerations || [],
-      v16OriginalityDeclarations: db.v16OriginalityDeclarations || [],
-      v16IntegrityCases: db.v16IntegrityCases || [],
-      v16EarlyWarningRules: db.v16EarlyWarningRules || [],
-      v16EarlyWarningAlerts: db.v16EarlyWarningAlerts || [],
-      v16AiStudyPacks: db.v16AiStudyPacks || [],
-      v16ProgressionEvaluations: db.v16ProgressionEvaluations || [],
-      v16RemedialPlans: db.v16RemedialPlans || [],
-      v16AcademicProjects: db.v16AcademicProjects || [],
-      v16Credentials: db.v16Credentials || [],
-      v16CredentialAuditLogs: db.v16CredentialAuditLogs || [],
-      v16ClearanceRules: db.v16ClearanceRules || [],
-      v16GraduationClearances: db.v16GraduationClearances || [],
-      v16AlumniProfiles: db.v16AlumniProfiles || [],
-      v16DestinationSurveys: db.v16DestinationSurveys || [],
-      v16AlumniEvents: db.v16AlumniEvents || [],
-      v16SchemaVersion: db.v16SchemaVersion,
-      // V17 Three-Sector Onboarding, Tenant Sector Registry & Governance Collections
-      v17Institutions: db.v17Institutions || [],
-      v17OnboardingDrafts: db.v17OnboardingDrafts || [],
-      v17Registrations: db.v17Registrations || [],
-      v17SectorChangeRequests: db.v17SectorChangeRequests || [],
-      v17AmbiguousSectorFlags: db.v17AmbiguousSectorFlags || [],
-      v17SectorMigrationLogs: db.v17SectorMigrationLogs || [],
-      v17SchemaVersion: db.v17SchemaVersion,
-      // V18 Global Education Network, Institutional Group Management & Interoperability Collections
-      v18NetworkProfiles: db.v18NetworkProfiles || [],
-      v18PartnerProfiles: db.v18PartnerProfiles || [],
-      v18PartnershipInvitations: db.v18PartnershipInvitations || [],
-      v18CollaborationSpaces: db.v18CollaborationSpaces || [],
-      v18CollaborationActivities: db.v18CollaborationActivities || [],
-      v18NetworkMessages: db.v18NetworkMessages || [],
-      v18NetworkAuditLogs: db.v18NetworkAuditLogs || [],
-      v18EducationGroups: db.v18EducationGroups || [],
-      v18GroupMemberships: db.v18GroupMemberships || [],
-      v18GroupRoleAssignments: db.v18GroupRoleAssignments || [],
-      v18OversightDisputes: db.v18OversightDisputes || [],
-      v18OversightAccessLogs: db.v18OversightAccessLogs || [],
-      v18OpportunityPrograms: db.v18OpportunityPrograms || [],
-      v18OpportunityApplications: db.v18OpportunityApplications || [],
-      v18OpportunityDisbursements: db.v18OpportunityDisbursements || [],
-      v18EconomicSkillSignals: db.v18EconomicSkillSignals || [],
-      v18TransferPackages: db.v18TransferPackages || [],
-      v18AuthorityProfiles: db.v18AuthorityProfiles || [],
-      v18AuthoritySubmissions: db.v18AuthoritySubmissions || [],
-      v18InteropSchemas: db.v18InteropSchemas || [],
-      v18InteropImportJobs: db.v18InteropImportJobs || [],
-      v18BenchmarkSnapshots: db.v18BenchmarkSnapshots || [],
-      v18SchemaVersion: db.v18SchemaVersion,
-      // V19 Continental & Global Education Framework Collections
-      v19CountryPacks: db.v19CountryPacks || [],
-      v19SchoolCountryConfigs: db.v19SchoolCountryConfigs || [],
-      v19LanguagePacks: db.v19LanguagePacks || [],
-      v19UserLanguagePreferences: db.v19UserLanguagePreferences || [],
-      v19QualificationFrameworks: db.v19QualificationFrameworks || [],
-      v19QualificationMappings: db.v19QualificationMappings || [],
-      v19InternationalMobilityCases: db.v19InternationalMobilityCases || [],
-      v19InstitutionVerifications: db.v19InstitutionVerifications || [],
-      v19ExchangeRates: db.v19ExchangeRates || [],
-      v19MultiCurrencyInvoices: db.v19MultiCurrencyInvoices || [],
-      v19AuthorityAdapters: db.v19AuthorityAdapters || [],
-      v19AuthoritySubmissions: db.v19AuthoritySubmissions || [],
-      v19GlobalAuditLogs: db.v19GlobalAuditLogs || [],
-      v19SchemaVersion: db.v19SchemaVersion,
-    };
-
-    // Compute cryptographically secure SHA-256 checksum over standardized string
-    const stringified = JSON.stringify(payloadWithoutChecksum);
-    const sha256Checksum = crypto.createHash('sha256').update(stringified).digest('hex');
-
-    const fullBackupData = {
-      ...payloadWithoutChecksum,
-      sha256Checksum,
-      checksum: `SS-V5-${sha256Checksum.slice(0, 16)}`,
-      verified: true,
-    };
+    const { backupId, exportedAt, sha256Checksum, fullBackupData, keyCount } = buildLosslessBackupPayload(db);
     const serializedBackup = JSON.stringify(fullBackupData);
 
     // Mirror to cloud backup provider if available
@@ -224,9 +130,12 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
     if (!db.backupHistory) db.backupHistory = [];
     db.backupHistory.unshift({
       backupId,
+      version: '28.0.0',
+      schemaVersion: '2026.28.0',
       createdAt: exportedAt,
       sha256Checksum,
       verified: true,
+      keyCount,
       recordsCount: (db.students?.length || 0) + (db.users?.length || 0) + (db.paymentRecords?.length || 0),
     });
 
@@ -238,12 +147,12 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
       username: (req as any).user?.username || 'SystemAdmin',
       userRole: (req as any).user?.role || 'Administrator',
       action: 'BACKUP_CREATED',
-      details: `Full system verified backup exported [${backupId}] (${db.users.length} users, ${db.students.length} students, SHA-256: ${sha256Checksum.slice(0, 12)}...)`,
+      details: `Lossless V28 backup exported [${backupId}] (${keyCount} collections/keys, ${db.users.length} users, ${db.students.length} students, SHA-256: ${sha256Checksum.slice(0, 12)}...)`,
     });
     writeServerDB(db);
 
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Content-Disposition', `attachment; filename=SchoolSoul_Backup_${new Date().toISOString().split('T')[0]}.json`);
+    res.setHeader('Content-Disposition', `attachment; filename=SchoolSoul_V28_Backup_${new Date().toISOString().split('T')[0]}.json`);
     res.send(serializedBackup);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -254,37 +163,29 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
 router.post('/verify', rateLimiter(30, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
   try {
     const { backupPayload } = req.body;
-    if (!backupPayload || !backupPayload.version || !backupPayload.schoolProfile) {
+    const verification = verifyBackupPayloadIntegrity(backupPayload);
+    if (!verification.validFormat && !backupPayload?.schoolProfile) {
       return res.status(400).json({ valid: false, error: 'Malformed backup payload or missing school profile.' });
-    }
-
-    const { sha256Checksum, ...rest } = backupPayload;
-    let integrityMatches = true;
-
-    if (sha256Checksum) {
-      // Re-verify hash of data content
-      const { checksum: _legacy, verified: _v, ...dataPayload } = rest;
-      const recomputed = crypto.createHash('sha256').update(JSON.stringify(dataPayload)).digest('hex');
-      integrityMatches = (recomputed === sha256Checksum);
     }
 
     const currentDb = readServerDB();
     const isSameSchool = !currentDb.schoolProfile?.id || currentDb.schoolProfile.id === backupPayload.schoolProfile?.id;
+    const integrityMatches = verification.hasChecksum ? verification.checksumValid : false;
 
     res.json({
-      valid: integrityMatches,
+      valid: verification.validFormat && integrityMatches,
       isSameSchool,
       schoolName: backupPayload.schoolProfile?.name || 'Unknown School',
       exportedAt: backupPayload.exportedAt,
       version: backupPayload.version,
-      stats: {
-        users: backupPayload.users?.length || 0,
-        students: backupPayload.students?.length || 0,
-        payments: backupPayload.paymentRecords?.length || 0,
-        auditLogs: backupPayload.auditLogs?.length || 0,
-      },
-      sha256Checksum: sha256Checksum || 'Legacy Checksum',
+      schemaVersion: backupPayload.schemaVersion || null,
+      keyCount: verification.keyCount,
+      stats: verification.counts,
+      hasChecksum: verification.hasChecksum,
+      sha256Checksum: verification.hasChecksum ? backupPayload.sha256Checksum : 'MISSING_CHECKSUM',
+      recomputedSha256: verification.recomputedSha256,
       integrityVerified: integrityMatches,
+      missingProtectedTenants: verification.missingProtectedTenants,
     });
   } catch (err: any) {
     res.status(500).json({ valid: false, error: err.message });
@@ -302,7 +203,20 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
 
     const currentDb = readServerDB();
 
-    // 1. Tenant Isolation Check
+    // 1. Mandatory Integrity Check (SHA-256)
+    const verification = verifyBackupPayloadIntegrity(backupPayload);
+    if (!verification.hasChecksum || !verification.checksumValid) {
+      return res.status(422).json({
+        error: verification.hasChecksum
+          ? 'Backup integrity check failed: SHA-256 checksum mismatch. Restore rejected to prevent corrupted or tampered data.'
+          : 'Backup integrity check failed: missing SHA-256 checksum. Restore rejected.',
+        code: verification.hasChecksum ? 'CHECKSUM_MISMATCH' : 'MISSING_CHECKSUM',
+        expectedSha256: backupPayload.sha256Checksum || null,
+        recomputedSha256: verification.recomputedSha256,
+      });
+    }
+
+    // 2. Tenant Isolation Check
     if (
       currentDb.schoolProfile?.id &&
       backupPayload.schoolProfile?.id &&
@@ -315,7 +229,7 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
       });
     }
 
-    // 2. Pre-Restore Safety Snapshot (Write safety snapshot before altering active database)
+    // 3. Pre-Restore Safety Snapshot (Write safety snapshot before altering active database)
     const dataDir = path.join(process.cwd(), 'data');
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
@@ -327,224 +241,21 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
       console.warn('Could not write pre-restore disk snapshot:', snapErr);
     }
 
-    // 3. Assemble Restored Database
-    const newDb: any = {
-      schoolProfile: backupPayload.schoolProfile,
-      users: backupPayload.users || [],
-      roles: backupPayload.roles || [],
-      settings: backupPayload.settings || null,
-      auditLogs: backupPayload.auditLogs || [],
-      syncQueue: [],
-      conflictRecords: [],
-      quarantinedOperations: [],
-      resilienceEvents: currentDb.resilienceEvents || [],
-      backupHistory: currentDb.backupHistory || [],
-      cloudStorageMetadata: [],
-      notifications: [],
-      devices: [],
-      students: backupPayload.students || [],
-      guardians: backupPayload.guardians || [],
-      admissions: backupPayload.admissions || [],
-      studentDocuments: backupPayload.studentDocuments || [],
-      studentTimeline: backupPayload.studentTimeline || [],
-      studentNotes: backupPayload.studentNotes || [],
-      classAssignmentLogs: backupPayload.classAssignmentLogs || [],
-      digitalIdCards: backupPayload.digitalIdCards || [],
-      studentAttendance: backupPayload.studentAttendance || [],
-      staffAttendance: backupPayload.staffAttendance || [],
-      visitors: backupPayload.visitors || [],
-      staffLeave: backupPayload.staffLeave || [],
-      calendarEvents: backupPayload.calendarEvents || [],
-      attendanceAlerts: backupPayload.attendanceAlerts || [],
-      parentNotifications: backupPayload.parentNotifications || [],
-      feeStructures: backupPayload.feeStructures || [],
-      studentFeeAccounts: backupPayload.studentFeeAccounts || [],
-      paymentRecords: backupPayload.paymentRecords || [],
-      scholarships: backupPayload.scholarships || [],
-      budgets: backupPayload.budgets || [],
-      financialTransactions: backupPayload.financialTransactions || [],
-      academicYears: backupPayload.academicYears || [],
-      academicTerms: backupPayload.academicTerms || [],
-      schoolClasses: backupPayload.schoolClasses || [],
-      subjects: backupPayload.subjects || [],
-      communityGroups: backupPayload.communityGroups || [],
-      groupMemberships: backupPayload.groupMemberships || [],
-      groupMembershipRequests: backupPayload.groupMembershipRequests || [],
-      groupInvitations: backupPayload.groupInvitations || [],
-      groupNotifications: backupPayload.groupNotifications || [],
-      communityMessages: backupPayload.communityMessages || [],
-      communityAnnouncements: backupPayload.communityAnnouncements || [],
-      communityProjects: backupPayload.communityProjects || [],
-      communityReports: backupPayload.communityReports || [],
-      communityModerationActions: backupPayload.communityModerationActions || [],
-      communityAttachments: backupPayload.communityAttachments || [],
-      // Live Learning collections
-      liveClasses: backupPayload.liveClasses || [],
-      liveClassAttendance: backupPayload.liveClassAttendance || [],
-      liveClassMessages: backupPayload.liveClassMessages || [],
-      liveQuestions: backupPayload.liveQuestions || [],
-      livePolls: backupPayload.livePolls || [],
-      liveQuizzes: backupPayload.liveQuizzes || [],
-      mediaItems: backupPayload.mediaItems || [],
-      mediaProcessingJobs: backupPayload.mediaProcessingJobs || [],
-      // Universal Access & Market collections
-      schoolQRCodes: backupPayload.schoolQRCodes || [],
-      trustedDevices: backupPayload.trustedDevices || [],
-      marketListings: backupPayload.marketListings || [],
-      marketOrders: backupPayload.marketOrders || [],
-      marketDisputes: backupPayload.marketDisputes || [],
-      marketReviews: backupPayload.marketReviews || [],
-      marketWishlists: backupPayload.marketWishlists || [],
-      marketBanners: backupPayload.marketBanners || [],
-      marketDiscounts: backupPayload.marketDiscounts || [],
-      marketRefunds: backupPayload.marketRefunds || [],
-      marketPayouts: backupPayload.marketPayouts || [],
-      // Opportunity, Achievement, Skills & Innovation collections
-      skillDefinitions: backupPayload.skillDefinitions || [],
-      studentSkills: backupPayload.studentSkills || [],
-      skillEvidence: backupPayload.skillEvidence || [],
-      studentPortfolios: backupPayload.studentPortfolios || [],
-      schoolMissions: backupPayload.schoolMissions || [],
-      missionTeams: backupPayload.missionTeams || [],
-      missionSubmissions: backupPayload.missionSubmissions || [],
-      innovationChallenges: backupPayload.innovationChallenges || [],
-      opportunityItems: backupPayload.opportunityItems || [],
-      talentDiscoveryInsights: backupPayload.talentDiscoveryInsights || [],
-      achievementItems: backupPayload.achievementItems || [],
-      digitalCertificates: backupPayload.digitalCertificates || [],
-      schoolShowcaseItems: backupPayload.schoolShowcaseItems || [],
-      schoolClubs: backupPayload.schoolClubs || [],
-      clubMemberships: backupPayload.clubMemberships || [],
-      mentorshipEngagements: backupPayload.mentorshipEngagements || [],
-      schoolImpactMetrics: backupPayload.schoolImpactMetrics || [],
-      systemHealthLogs: backupPayload.systemHealthLogs || [],
-      schoolGatewaySettings: backupPayload.schoolGatewaySettings || [],
-      accountRequests: backupPayload.accountRequests || [],
-      accountRecoveryRequests: backupPayload.accountRecoveryRequests || [],
-      headteacherSuccessionRequests: backupPayload.headteacherSuccessionRequests || [],
-      headteacherHistory: backupPayload.headteacherHistory || [],
-      academicDepartments: backupPayload.academicDepartments || [],
-      academicStreams: backupPayload.academicStreams || [],
-      aLevelCombinations: backupPayload.aLevelCombinations || [],
-      assessments: backupPayload.assessments || [],
-      markSheets: backupPayload.markSheets || [],
-      studentMarks: backupPayload.studentMarks || [],
-      reportCards: backupPayload.reportCards || [],
-      schoolRegulations: backupPayload.schoolRegulations || [],
-      campuses: backupPayload.campuses || [],
-      faculties: backupPayload.faculties || [],
-      academicProgrammes: backupPayload.academicProgrammes || [],
-      tvetWorkshops: backupPayload.tvetWorkshops || [],
-      tvetWorkshopAssets: backupPayload.tvetWorkshopAssets || [],
-      v15Assets: backupPayload.v15Assets || [],
-      v15AssetEvents: backupPayload.v15AssetEvents || [],
-      v15InventoryItems: backupPayload.v15InventoryItems || [],
-      v15StockMovements: backupPayload.v15StockMovements || [],
-      v15Suppliers: backupPayload.v15Suppliers || [],
-      v15ProcurementRequests: backupPayload.v15ProcurementRequests || [],
-      v15PurchaseOrders: backupPayload.v15PurchaseOrders || [],
-      v15GoodsReceipts: backupPayload.v15GoodsReceipts || [],
-      v15StaffAttendanceLogs: backupPayload.v15StaffAttendanceLogs || [],
-      v15StaffLeaveRequests: backupPayload.v15StaffLeaveRequests || [],
-      v15StaffReviews: backupPayload.v15StaffReviews || [],
-      v15Facilities: backupPayload.v15Facilities || [],
-      v15MaintenanceRequests: backupPayload.v15MaintenanceRequests || [],
-      v15MaintenancePlans: backupPayload.v15MaintenancePlans || [],
-      v15UtilityReadings: backupPayload.v15UtilityReadings || [],
-      v15ServiceTickets: backupPayload.v15ServiceTickets || [],
-      v15ServiceRoutingRules: backupPayload.v15ServiceRoutingRules || [],
-      v15KnowledgeDocuments: backupPayload.v15KnowledgeDocuments || [],
-      v15DocumentVersions: backupPayload.v15DocumentVersions || [],
-      v15Committees: backupPayload.v15Committees || [],
-      v15Meetings: backupPayload.v15Meetings || [],
-      v15StrategicPlans: backupPayload.v15StrategicPlans || [],
-      v15GovernanceDecisions: backupPayload.v15GovernanceDecisions || [],
-      v15SafeguardingCases: backupPayload.v15SafeguardingCases || [],
-      v15RiskRegister: backupPayload.v15RiskRegister || [],
-      v15IncidentReports: backupPayload.v15IncidentReports || [],
-      v15Partnerships: backupPayload.v15Partnerships || [],
-      v15EmployerPlacements: backupPayload.v15EmployerPlacements || [],
-      v15SponsorCommitments: backupPayload.v15SponsorCommitments || [],
-      v15Integrations: backupPayload.v15Integrations || [],
-      v15Webhooks: backupPayload.v15Webhooks || [],
-      v15ImportJobs: backupPayload.v15ImportJobs || [],
-      v15SchemaVersion: backupPayload.v15SchemaVersion || currentDb.v15SchemaVersion,
-      v16CurriculumFrameworks: backupPayload.v16CurriculumFrameworks || [],
-      v16CurriculumTopics: backupPayload.v16CurriculumTopics || [],
-      v16WeeklyPlans: backupPayload.v16WeeklyPlans || [],
-      v16LessonDeliveryLogs: backupPayload.v16LessonDeliveryLogs || [],
-      v16DigitalClassrooms: backupPayload.v16DigitalClassrooms || [],
-      v16ClassroomResources: backupPayload.v16ClassroomResources || [],
-      v16Assignments: backupPayload.v16Assignments || [],
-      v16AssignmentSubmissions: backupPayload.v16AssignmentSubmissions || [],
-      v16ClassDiscussions: backupPayload.v16ClassDiscussions || [],
-      v16LearningProgress: backupPayload.v16LearningProgress || [],
-      v16QuestionBank: backupPayload.v16QuestionBank || [],
-      v16GeneratedPapers: backupPayload.v16GeneratedPapers || [],
-      v16ExamSessions: backupPayload.v16ExamSessions || [],
-      v16Rubrics: backupPayload.v16Rubrics || [],
-      v16ResultModerations: backupPayload.v16ResultModerations || [],
-      v16OriginalityDeclarations: backupPayload.v16OriginalityDeclarations || [],
-      v16IntegrityCases: backupPayload.v16IntegrityCases || [],
-      v16EarlyWarningRules: backupPayload.v16EarlyWarningRules || [],
-      v16EarlyWarningAlerts: backupPayload.v16EarlyWarningAlerts || [],
-      v16AiStudyPacks: backupPayload.v16AiStudyPacks || [],
-      v16ProgressionEvaluations: backupPayload.v16ProgressionEvaluations || [],
-      v16RemedialPlans: backupPayload.v16RemedialPlans || [],
-      v16AcademicProjects: backupPayload.v16AcademicProjects || [],
-      v16Credentials: backupPayload.v16Credentials || [],
-      v16CredentialAuditLogs: backupPayload.v16CredentialAuditLogs || [],
-      v16ClearanceRules: backupPayload.v16ClearanceRules || [],
-      v16GraduationClearances: backupPayload.v16GraduationClearances || [],
-      v16AlumniProfiles: backupPayload.v16AlumniProfiles || [],
-      v16DestinationSurveys: backupPayload.v16DestinationSurveys || [],
-      v16AlumniEvents: backupPayload.v16AlumniEvents || [],
-      v16SchemaVersion: backupPayload.v16SchemaVersion || currentDb.v16SchemaVersion,
-      v17Institutions: backupPayload.v17Institutions || currentDb.v17Institutions || [],
-      v17OnboardingDrafts: backupPayload.v17OnboardingDrafts || currentDb.v17OnboardingDrafts || [],
-      v17Registrations: backupPayload.v17Registrations || currentDb.v17Registrations || [],
-      v17SectorChangeRequests: backupPayload.v17SectorChangeRequests || currentDb.v17SectorChangeRequests || [],
-      v17AmbiguousSectorFlags: backupPayload.v17AmbiguousSectorFlags || currentDb.v17AmbiguousSectorFlags || [],
-      v17SectorMigrationLogs: backupPayload.v17SectorMigrationLogs || currentDb.v17SectorMigrationLogs || [],
-      v17SchemaVersion: backupPayload.v17SchemaVersion || currentDb.v17SchemaVersion,
-      v18NetworkProfiles: backupPayload.v18NetworkProfiles || currentDb.v18NetworkProfiles || [],
-      v18PartnerProfiles: backupPayload.v18PartnerProfiles || currentDb.v18PartnerProfiles || [],
-      v18PartnershipInvitations: backupPayload.v18PartnershipInvitations || currentDb.v18PartnershipInvitations || [],
-      v18CollaborationSpaces: backupPayload.v18CollaborationSpaces || currentDb.v18CollaborationSpaces || [],
-      v18CollaborationActivities: backupPayload.v18CollaborationActivities || currentDb.v18CollaborationActivities || [],
-      v18NetworkMessages: backupPayload.v18NetworkMessages || currentDb.v18NetworkMessages || [],
-      v18NetworkAuditLogs: backupPayload.v18NetworkAuditLogs || currentDb.v18NetworkAuditLogs || [],
-      v18EducationGroups: backupPayload.v18EducationGroups || currentDb.v18EducationGroups || [],
-      v18GroupMemberships: backupPayload.v18GroupMemberships || currentDb.v18GroupMemberships || [],
-      v18GroupRoleAssignments: backupPayload.v18GroupRoleAssignments || currentDb.v18GroupRoleAssignments || [],
-      v18OversightDisputes: backupPayload.v18OversightDisputes || currentDb.v18OversightDisputes || [],
-      v18OversightAccessLogs: backupPayload.v18OversightAccessLogs || currentDb.v18OversightAccessLogs || [],
-      v18OpportunityPrograms: backupPayload.v18OpportunityPrograms || currentDb.v18OpportunityPrograms || [],
-      v18OpportunityApplications: backupPayload.v18OpportunityApplications || currentDb.v18OpportunityApplications || [],
-      v18OpportunityDisbursements: backupPayload.v18OpportunityDisbursements || currentDb.v18OpportunityDisbursements || [],
-      v18EconomicSkillSignals: backupPayload.v18EconomicSkillSignals || currentDb.v18EconomicSkillSignals || [],
-      v18TransferPackages: backupPayload.v18TransferPackages || currentDb.v18TransferPackages || [],
-      v18AuthorityProfiles: backupPayload.v18AuthorityProfiles || currentDb.v18AuthorityProfiles || [],
-      v18AuthoritySubmissions: backupPayload.v18AuthoritySubmissions || currentDb.v18AuthoritySubmissions || [],
-      v18InteropSchemas: backupPayload.v18InteropSchemas || currentDb.v18InteropSchemas || [],
-      v18InteropImportJobs: backupPayload.v18InteropImportJobs || currentDb.v18InteropImportJobs || [],
-      v18BenchmarkSnapshots: backupPayload.v18BenchmarkSnapshots || currentDb.v18BenchmarkSnapshots || [],
-      v18SchemaVersion: backupPayload.v18SchemaVersion || currentDb.v18SchemaVersion,
-      v19CountryPacks: backupPayload.v19CountryPacks || currentDb.v19CountryPacks || [],
-      v19SchoolCountryConfigs: backupPayload.v19SchoolCountryConfigs || currentDb.v19SchoolCountryConfigs || [],
-      v19LanguagePacks: backupPayload.v19LanguagePacks || currentDb.v19LanguagePacks || [],
-      v19UserLanguagePreferences: backupPayload.v19UserLanguagePreferences || currentDb.v19UserLanguagePreferences || [],
-      v19QualificationFrameworks: backupPayload.v19QualificationFrameworks || currentDb.v19QualificationFrameworks || [],
-      v19QualificationMappings: backupPayload.v19QualificationMappings || currentDb.v19QualificationMappings || [],
-      v19InternationalMobilityCases: backupPayload.v19InternationalMobilityCases || currentDb.v19InternationalMobilityCases || [],
-      v19InstitutionVerifications: backupPayload.v19InstitutionVerifications || currentDb.v19InstitutionVerifications || [],
-      v19ExchangeRates: backupPayload.v19ExchangeRates || currentDb.v19ExchangeRates || [],
-      v19MultiCurrencyInvoices: backupPayload.v19MultiCurrencyInvoices || currentDb.v19MultiCurrencyInvoices || [],
-      v19AuthorityAdapters: backupPayload.v19AuthorityAdapters || currentDb.v19AuthorityAdapters || [],
-      v19AuthoritySubmissions: backupPayload.v19AuthoritySubmissions || currentDb.v19AuthoritySubmissions || [],
-      v19GlobalAuditLogs: backupPayload.v19GlobalAuditLogs || currentDb.v19GlobalAuditLogs || [],
-      v19SchemaVersion: backupPayload.v19SchemaVersion || currentDb.v19SchemaVersion,
-    };
+    // 4. Lossless Dynamic Restoration (Preserves ALL V1-V28 collections and schema markers)
+    const newDb: any = { ...currentDb };
+    for (const [key, val] of Object.entries(backupPayload)) {
+      if (EXCLUDED_BACKUP_METADATA_KEYS.has(key)) continue;
+      if (val !== undefined) {
+        newDb[key] = val;
+      }
+    }
+    // Preserve runtime operational logs across restore
+    newDb.resilienceEvents = Array.isArray(backupPayload.resilienceEvents) ? backupPayload.resilienceEvents : (currentDb.resilienceEvents || []);
+    newDb.backupHistory = currentDb.backupHistory || backupPayload.backupHistory || [];
+    newDb.users = Array.isArray(backupPayload.users) ? backupPayload.users : [];
+    newDb.roles = Array.isArray(backupPayload.roles) ? backupPayload.roles : [];
+    newDb.students = Array.isArray(backupPayload.students) ? backupPayload.students : [];
+    newDb.auditLogs = Array.isArray(backupPayload.auditLogs) ? backupPayload.auditLogs : [];
 
     newDb.auditLogs.unshift({
       id: 'audit-' + Date.now(),
@@ -553,7 +264,7 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
       username: operatorUsername || (req as any).user?.username || 'Admin',
       userRole: (req as any).user?.role || 'Administrator',
       action: 'BACKUP_RESTORED',
-      details: `System restored from verified backup generated on ${backupPayload.exportedAt}. Pre-restore snapshot preserved.`,
+      details: `System losslessly restored (${verification.keyCount} collections/keys) from SHA-256 verified backup generated on ${backupPayload.exportedAt}. Pre-restore snapshot preserved.`,
     });
 
     // Save restored state atomically
@@ -561,8 +272,9 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
 
     res.json({
       success: true,
-      message: 'System database restored and verified successfully from backup.',
+      message: 'System database restored and verified losslessly from backup.',
       schoolProfile: newDb.schoolProfile,
+      restoredKeyCount: verification.keyCount,
       usersCount: newDb.users.length,
       studentsCount: newDb.students.length,
       verified: true,
@@ -572,13 +284,14 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
   }
 });
 
-// V15 POST /api/backup/test-restore — Non-destructive sandbox backup integrity & dry-run restoration test
+// V15/V28 POST /api/backup/test-restore — Non-destructive sandbox backup integrity & dry-run restoration test
 router.post('/test-restore', rateLimiter(20, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (req, res) => {
   try {
-    const { backupPayload } = req.body || {};
+    const { backupPayload, dryRunOnly } = req.body || {};
     const currentDb = readServerDB();
+    const verification = verifyBackupPayloadIntegrity(backupPayload);
 
-    if (!backupPayload || !backupPayload.version || !backupPayload.schoolProfile) {
+    if (!verification.validFormat && !backupPayload?.schoolProfile) {
       return res.status(400).json({
         success: false,
         passed: false,
@@ -587,32 +300,10 @@ router.post('/test-restore', rateLimiter(20, 60000), requireAuth, requireRoles('
       });
     }
 
-    const { sha256Checksum, checksum: _legacy, verified: _v, ...dataPayload } = backupPayload;
-    const recomputed = crypto.createHash('sha256').update(JSON.stringify(dataPayload)).digest('hex');
-    const checksumValid = !sha256Checksum || recomputed === sha256Checksum;
-
-    // Isolated in-memory dry-run validation (zero writes to schoolsoul_db.json records)
-    const sandboxClone = {
-      schoolProfile: backupPayload.schoolProfile,
-      studentsCount: Array.isArray(backupPayload.students) ? backupPayload.students.length : 0,
-      usersCount: Array.isArray(backupPayload.users) ? backupPayload.users.length : 0,
-      paymentsCount: Array.isArray(backupPayload.paymentRecords) ? backupPayload.paymentRecords.length : 0,
-      v15AssetsCount: Array.isArray(backupPayload.v15Assets) ? backupPayload.v15Assets.length : 0,
-      v15ProcurementCount: Array.isArray(backupPayload.v15ProcurementRequests) ? backupPayload.v15ProcurementRequests.length : 0,
-      v16CredentialsCount: Array.isArray(backupPayload.v16Credentials) ? backupPayload.v16Credentials.length : 0,
-      v16QuestionBankCount: Array.isArray(backupPayload.v16QuestionBank) ? backupPayload.v16QuestionBank.length : 0,
-      v16SchemaVersion: backupPayload.v16SchemaVersion || null,
-      v17InstitutionsCount: Array.isArray(backupPayload.v17Institutions) ? backupPayload.v17Institutions.length : 0,
-      v17SchemaVersion: backupPayload.v17SchemaVersion || null,
-      v18GroupsCount: Array.isArray(backupPayload.v18EducationGroups) ? backupPayload.v18EducationGroups.length : 0,
-      v18TransferPackagesCount: Array.isArray(backupPayload.v18TransferPackages) ? backupPayload.v18TransferPackages.length : 0,
-      v18SchemaVersion: backupPayload.v18SchemaVersion || null,
-      hasUsersArray: Array.isArray(backupPayload.users),
-      hasStudentsArray: Array.isArray(backupPayload.students),
-    };
-
-    const schemaValid = sandboxClone.hasUsersArray && sandboxClone.hasStudentsArray && Boolean(sandboxClone.schoolProfile);
-    const passed = checksumValid && schemaValid;
+    const schemaValid = verification.validFormat && Boolean(backupPayload.schoolProfile);
+    const checksumValid = verification.hasChecksum && verification.checksumValid;
+    const protectedOk = verification.missingProtectedTenants.length === 0;
+    const passed = checksumValid && schemaValid && protectedOk;
     const now = new Date().toISOString();
 
     const testResult = {
@@ -620,17 +311,29 @@ router.post('/test-restore', rateLimiter(20, 60000), requireAuth, requireRoles('
       testedAt: now,
       testedBy: (req as any).user?.fullName || (req as any).user?.username || 'Admin',
       backupId: backupPayload.backupId || 'Uploaded Payload',
+      version: backupPayload.version || null,
+      schemaVersion: backupPayload.schemaVersion || null,
+      hasChecksum: verification.hasChecksum,
       checksumValid,
       schemaValid,
+      protectedTenantsValid: protectedOk,
+      missingProtectedTenants: verification.missingProtectedTenants,
+      keyCount: verification.keyCount,
       passed,
       liveDatabaseUntouched: true,
-      recomputedSha256: recomputed,
-      verifiedStats: sandboxClone,
+      recomputedSha256: verification.recomputedSha256,
+      verifiedStats: {
+        ...verification.counts,
+        hasUsersArray: Array.isArray(backupPayload.users),
+        hasStudentsArray: Array.isArray(backupPayload.students),
+      },
     };
 
-    currentDb.v15DisasterRecoveryTests = currentDb.v15DisasterRecoveryTests || [];
-    currentDb.v15DisasterRecoveryTests.unshift(testResult);
-    writeServerDB(currentDb);
+    if (!dryRunOnly) {
+      currentDb.v15DisasterRecoveryTests = currentDb.v15DisasterRecoveryTests || [];
+      currentDb.v15DisasterRecoveryTests.unshift(testResult);
+      writeServerDB(currentDb);
+    }
 
     res.status(passed ? 200 : 422).json({
       success: passed,
