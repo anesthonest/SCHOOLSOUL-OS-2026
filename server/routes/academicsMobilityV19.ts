@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   AuthenticatedRequest,
@@ -452,6 +453,13 @@ academicsMobilityV19Router.post('/mobility-v2/cases/:id/receive-approve', requir
 
   writeServerDB(db);
   res.json({ success: true, mobilityCase: item, sourceRecordPreservedIntact: true, duplicateWarning: duplicateStudent });
+});
+
+attachV310PgDomainEndpoints(academicsMobilityV19Router, {
+  domain: 'academics-mobility-v19',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'QUALIFICATION_MAPPING',
+  basePath: '/pg/academics-mobility-v19/records',
 });
 
 export default academicsMobilityV19Router;

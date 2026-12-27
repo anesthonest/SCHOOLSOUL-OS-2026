@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import { detectTimetableConflicts, generateConflictFreeTimetable } from '../services/timetableSolver';
 import {
@@ -2395,4 +2396,10 @@ academicsRouter.put(
     }
   }
 );
+
+attachV310PgDomainEndpoints(academicsRouter, {
+  domain: 'academics',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'ACADEMIC_RECORD',
+});
 

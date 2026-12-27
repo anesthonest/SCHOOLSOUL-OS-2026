@@ -14,8 +14,12 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306GovernanceRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
 router.use(requireAuth);
+router.use(requirePgOrAllowDevJson('knowledge-docs'));
 
 export const DOC_STAGES = ['Draft', 'Review', 'Approved', 'Published', 'Archived', 'Disposed'] as const;
 
@@ -49,10 +53,20 @@ export function canUserAccessKnowledgeDoc(req: AuthenticatedRequest, db: any, do
 }
 
 // GET /api/knowledge-docs — List permission-filtered versioned documents
-router.get('/', requirePermission('Knowledge Repository', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/', requirePermission('Knowledge Repository', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306GovernanceRepo.listBySchool(pgExec, schoolId, 'KNOWLEDGE_DOC');
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      documents: rows.map((r: any) => ({ id: r.id, schoolId: r.school_id, status: r.status, ...r.payload })),
+      versions: [],
+    });
+  }
   const search = String(req.query.q || '').trim().toLowerCase();
 
   const docs = (db.v15KnowledgeDocuments || []).filter((d: any) => {
@@ -76,7 +90,7 @@ router.get('/', requirePermission('Knowledge Repository', 'View'), (req: Authent
 });
 
 // POST /api/knowledge-docs — Create versioned knowledge/policy document
-router.post('/', requirePermission('Knowledge Repository', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requirePermission('Knowledge Repository', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -122,6 +136,21 @@ router.post('/', requirePermission('Knowledge Repository', 'Create'), (req: Auth
     savedBy: doc.createdByName,
     savedAt: now,
   });
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306GovernanceRepo.upsert(pgExec, {
+      id: doc.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'KNOWLEDGE_DOC',
+      title: doc.title,
+      status: doc.status,
+      payload: doc,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', document: doc });
+  }
 
   writeServerDB(db);
   res.status(201).json({ success: true, document: doc });

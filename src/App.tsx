@@ -123,6 +123,7 @@ import { MobileLicenseIntegrationPage } from './pages/v18/MobileLicenseIntegrati
 import { DeploymentCustomerSuccessPage } from './pages/v19/DeploymentCustomerSuccessPage';
 import { VinexsahControlCenterPage } from './pages/v20/VinexsahControlCenterPage';
 import { FinalProductionReleasePage } from './pages/v21/FinalProductionReleasePage';
+import { LegacyQuarantineReconciliationPage } from './pages/admin/LegacyQuarantineReconciliationPage';
 import { UnifiedSubscriptionPage } from './pages/subscription/UnifiedSubscriptionPage';
 import { SchoolCommercialValueCenterPage } from './pages/subscription/SchoolCommercialValueCenterPage';
 import { UnifiedEducationOSPage } from './pages/v23/UnifiedEducationOSPage';
@@ -173,7 +174,7 @@ export const KNOWN_VIEWS = new Set([
   'global-framework', 'country-frameworks', 'curriculum-config', 'emis-export', 'cross-border-transfer',
   'opportunity-hub', 'skills-passport', 'school-missions', 'opportunity-board', 'digital-portfolio', 'achievements-certs', 'school-showcase', 'clubs-mentorship', 'school-impact',
   'sponsorship-bridge', 'sponsor-dashboard', 'school-sponsorship', 'scholarships-grants',
-  'v26-final-system-integrity', 'v25-learnguard', 'v24-final-pre-deployment-pilot', 'v23-unified-education-os', 'unified-subscription', 'v21-final-production-release', 'v20-vinexsah-control-center', 'v19-deployment-success', 'v18-mobile-license-integration', 'v16-market-readiness', 'pilot-release-center', 'v15-license-management', 'v14-communication-suite', 'v13-connect', 'v11-student-innovation-hub', 'v9-hub', 'v9-student-voice', 'v9-student-portfolio', 'v9-innovation-hub',
+  'v26-final-system-integrity', 'v25-learnguard', 'v24-final-pre-deployment-pilot', 'v23-unified-education-os', 'unified-subscription', 'v21-final-production-release', 'v37-quarantine-reconciliation', 'v20-vinexsah-control-center', 'v19-deployment-success', 'v18-mobile-license-integration', 'v16-market-readiness', 'pilot-release-center', 'v15-license-management', 'v14-communication-suite', 'v13-connect', 'v11-student-innovation-hub', 'v9-hub', 'v9-student-voice', 'v9-student-portfolio', 'v9-innovation-hub',
   'v9-school-clubs', 'v9-student-marketplace', 'v9-public-website', 'v9-news-media',
   'v9-school-gallery', 'v9-alumni-network', 'v9-partnerships', 'v9-community-engagement',
   'v9-donations-fundraising', 'v9-brand-management', 'v9-recognition-awards', 'v9-public-analytics',
@@ -412,6 +413,7 @@ const AppContent: React.FC = () => {
 
           {/* Vision 21: Final Production Hardening & Release Certification */}
           {currentView === 'v21-final-production-release' && <FinalProductionReleasePage />}
+          {currentView === 'v37-quarantine-reconciliation' && <LegacyQuarantineReconciliationPage />}
 
           {/* SchoolSoul Commercial Operating System & Recurring Value Center */}
           {currentView === 'commercial-value-center' && <SchoolCommercialValueCenterPage onNavigate={setCurrentView} />}

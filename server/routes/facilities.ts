@@ -11,7 +11,11 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306FacilitiesAssetsRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
+router.use(requirePgOrAllowDevJson('facilities'));
 
 export const MAINTENANCE_STAGES = [
   'Reported',
@@ -25,10 +29,23 @@ export const MAINTENANCE_STAGES = [
 ] as const;
 
 // GET /api/facilities — Facilities, maintenance requests, preventive plans, utilities, and TVET workshop safety integration
-router.get('/', requireAuth, requirePermission('Facilities Management', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/', requireAuth, requirePermission('Facilities Management', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306FacilitiesAssetsRepo.listBySchool(pgExec, schoolId);
+    return res.json({
+      storage: 'POSTGRES_RELATIONAL',
+      facilities: rows.filter((r: any) => r.record_type === 'FACILITY').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      maintenanceRequests: rows.filter((r: any) => r.record_type === 'MAINTENANCE').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      maintenancePlans: [],
+      utilityReadings: [],
+      workshopAssets: [],
+      utilityAlerts: [],
+    });
+  }
 
   const facilities = (db.v15Facilities || []).filter(
     (f: any) => belongsToTenant(f.schoolId, schoolId) && belongsToCampus(f.campusId, userCampusId)
@@ -83,7 +100,7 @@ router.get('/', requireAuth, requirePermission('Facilities Management', 'View'),
 });
 
 // POST /api/facilities — Register facility / room / laboratory / dormitory / sanitation block
-router.post('/', requireAuth, requirePermission('Facilities Management', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requireAuth, requirePermission('Facilities Management', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -108,6 +125,22 @@ router.post('/', requireAuth, requirePermission('Facilities Management', 'Create
     allocationRestricted: cond === 'Unsafe',
     updatedAt: now,
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306FacilitiesAssetsRepo.upsert(pgExec, {
+      id: facility.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'FACILITY',
+      name: facility.name,
+      refCode: facility.code,
+      status: facility.condition,
+      payload: facility,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', facility });
+  }
 
   db.v15Facilities = db.v15Facilities || [];
   db.v15Facilities.unshift(facility);

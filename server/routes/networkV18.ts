@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -611,6 +612,12 @@ router.post('/messages/dispatch', requirePermission('Education Network', 'Create
   appendNetworkAudit(db, 'NETWORK_MESSAGE_DISPATCH', msg.createdByName, schoolId, `Channel ${chosenChannel} -> ${deliveryStatus}`);
   writeServerDB(db);
   res.status(201).json({ success: true, messageRecord: msg });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'network-v18',
+  table: 'ss_v306_network_records',
+  defaultRecordType: 'NETWORK_PARTNER',
 });
 
 export default router;

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { GoogleGenAI } from '@google/genai';
 import { readServerDB } from '../db/store';
 import {
@@ -164,6 +165,12 @@ Always remind the user that human review and approval are required for any offic
       details: error?.message || 'Server error',
     });
   }
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'ai-intelligence',
+  table: 'ss_v306_integration_configs',
+  defaultRecordType: 'INTEGRATION',
 });
 
 export default router;

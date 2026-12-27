@@ -6,8 +6,21 @@ import { requireAuth, resolveAuthoritativeSector } from '../middleware/authMiddl
 
 const uuidv4 = () => crypto.randomUUID();
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v305CommunityRepo } from '../db/relational/v305Repositories';
+import { requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const communityRouter = Router();
 communityRouter.use(requireAuth);
+communityRouter.use(requirePgOrAllowDevJson('community'));
+
+communityRouter.get('/pg-groups', async (req: Request, res: Response) => {
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', groups: [] });
+  const schoolId = getSchoolId(req);
+  const groups = await v305CommunityRepo.listGroups(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', groups });
+});
 
 const COMMUNITY_STAFF_ROLES = new Set([
   'administrator', 'super admin', 'super administrator', 'admin',

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { GoogleGenAI } from '@google/genai';
 import { readServerDB } from '../db/store';
 import {
@@ -384,6 +385,12 @@ router.get('/academic-overview', requireRoles('Administrator', 'School Owner', '
       },
     ],
   });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'intelligence',
+  table: 'ss_v306_governance_records',
+  defaultRecordType: 'GOVERNANCE',
 });
 
 export default router;

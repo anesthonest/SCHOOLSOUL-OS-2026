@@ -2,7 +2,11 @@ import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
 import { requireAuth, requireRoles } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306GovernanceRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 export const feedbackRouter = Router();
+feedbackRouter.use(requirePgOrAllowDevJson('feedback'));
 
 export interface SystemFeedbackItem {
   id: string;
@@ -124,7 +128,19 @@ feedbackRouter.post('/', requireAuth, (req, res) => {
 });
 
 // 2. Get Feedback List (Protected - Admins & Headteachers get all for their school, regular users get only their submissions)
-feedbackRouter.get('/', requireAuth, (req, res) => {
+feedbackRouter.get('/', requireAuth, async (req, res) => {
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const dbRef = readServerDB();
+    const schoolId = String((req as any).user?.schoolId || dbRef.schoolProfile?.schoolId || 'school-001');
+    const rows = await v306GovernanceRepo.listBySchool(pgExec, schoolId, 'FEEDBACK');
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      feedback: rows.map((r: any) => ({ id: r.id, schoolId: r.school_id, status: r.status, ...r.payload })),
+      total: rows.length,
+    });
+  }
   try {
     const user = (req as any).user;
     const db = readServerDB();

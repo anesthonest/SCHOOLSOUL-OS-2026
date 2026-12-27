@@ -15,7 +15,20 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306AcademicExtRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = express.Router();
+router.use(requirePgOrAllowDevJson('assessments-v16'));
+
+router.get('/pg-extensions', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', records: [] });
+  const records = await v306AcademicExtRepo.listBySchool(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', records });
+});
 
 function appendAudit(db: any, req: AuthenticatedRequest, action: string, details: string) {
   db.auditLogs = db.auditLogs || [];

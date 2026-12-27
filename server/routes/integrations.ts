@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -461,6 +462,12 @@ router.get('/export/:entity', requirePermission('Developer API', 'Export'), (req
   }
 
   res.json({ success: true, entity, count: records.length, records });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'integrations',
+  table: 'ss_v306_integration_configs',
+  defaultRecordType: 'INTEGRATION',
 });
 
 export default router;

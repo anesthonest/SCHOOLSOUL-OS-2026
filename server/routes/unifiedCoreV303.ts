@@ -25,10 +25,19 @@ import {
 } from '../services/unifiedCoreEngine';
 import { detectTimetableConflicts } from '../services/timetableSolver';
 import { runMinimizedAiCompletion } from '../services/aiProviderService';
+import { evaluatePostgresOperationalState } from '../db/relational/postgresState';
+import { resolveEffectiveSchemaVersion } from '../db/relational/v305SchemaAndMigration';
 
 const router = Router();
 router.use(requireAuth);
 router.use(rateLimiter(180, 60_000));
+
+router.get('/system/storage-state', async (_req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const pgState = await evaluatePostgresOperationalState();
+  const schema = resolveEffectiveSchemaVersion(db);
+  res.json({ success: true, postgres: pgState, schema });
+});
 
 function resolveStrictSectorOrRespond(db: any, schoolId: string, res: Response) {
   const sectorRes = resolveAuthoritativeSectorStrict(db, schoolId);

@@ -4,11 +4,121 @@
  * tenant isolation indexes, and asynchronous state synchronization for Render Cloud.
  */
 
+import fs from 'fs';
 import { Pool, type PoolConfig } from 'pg';
 
 let pgPool: Pool | null = null;
 let isInitialized = false;
 let lastDbError: string | null = null;
+let lastDbErrorAt: string | null = null;
+
+export interface PgSslResolution {
+  pgSslMode: string;
+  sslEnabled: boolean;
+  rejectUnauthorized: boolean | null;
+  caConfigured: boolean;
+}
+
+export function resolvePgSslConfig(
+  databaseUrl: string,
+  env: NodeJS.ProcessEnv = process.env
+): { sslOption: PoolConfig['ssl']; meta: PgSslResolution } {
+  const urlLower = (databaseUrl || '').toLowerCase();
+  const explicitMode = (env.PGSSLMODE || '').trim().toLowerCase();
+  let mode = explicitMode;
+  if (!mode) {
+    if (urlLower.includes('sslmode=verify-full')) mode = 'verify-full';
+    else if (urlLower.includes('sslmode=verify-ca')) mode = 'verify-ca';
+    else if (urlLower.includes('sslmode=disable')) mode = 'disable';
+    else if (
+      urlLower.includes('sslmode=require') ||
+      urlLower.includes('render.com') ||
+      urlLower.includes('neon.tech') ||
+      urlLower.includes('supabase.co') ||
+      env.NODE_ENV === 'production'
+    ) {
+      mode = 'require';
+    } else {
+      mode = 'prefer';
+    }
+  }
+
+  if (mode === 'disable') {
+    return {
+      sslOption: false,
+      meta: { pgSslMode: 'disable', sslEnabled: false, rejectUnauthorized: null, caConfigured: false },
+    };
+  }
+
+  if (mode === 'prefer' && !urlLower.includes('sslmode=') && env.NODE_ENV !== 'production') {
+    return {
+      sslOption: undefined,
+      meta: { pgSslMode: 'prefer', sslEnabled: false, rejectUnauthorized: null, caConfigured: false },
+    };
+  }
+
+  const rootCertEnv = (env.PGSSLROOTCERT || '').trim();
+  const caConfigured = rootCertEnv.length > 0;
+  let caPem: string | undefined;
+  if (caConfigured) {
+    if (rootCertEnv.includes('BEGIN CERTIFICATE')) {
+      caPem = rootCertEnv.replace(/\\n/g, '\n');
+    } else {
+      try {
+        if (fs.existsSync(rootCertEnv)) {
+          caPem = fs.readFileSync(rootCertEnv, 'utf8');
+        }
+      } catch {
+        // Leave caPem undefined; verification error surfaces safely on connect
+      }
+    }
+  }
+
+  const strictVerify = mode === 'verify-full' || mode === 'verify-ca' || Boolean(caPem);
+  const sslObj: Exclude<PoolConfig['ssl'], boolean | undefined> = {
+    rejectUnauthorized: strictVerify,
+    ...(caPem ? { ca: caPem } : {}),
+  };
+
+  return {
+    sslOption: sslObj,
+    meta: {
+      pgSslMode: mode,
+      sslEnabled: true,
+      rejectUnauthorized: strictVerify,
+      caConfigured,
+    },
+  };
+}
+
+export function getPostgresPoolDiagnostics(env: NodeJS.ProcessEnv = process.env) {
+  const rawUrl = (env.DATABASE_URL || '').trim();
+  const urlConfigured = rawUrl.startsWith('postgres');
+  const ssl = resolvePgSslConfig(rawUrl, env).meta;
+  let targetHostRedacted = 'UNCONFIGURED';
+  if (urlConfigured) {
+    try {
+      const parsed = new URL(rawUrl);
+      targetHostRedacted = parsed.hostname ? `configured (${parsed.hostname.split('.').slice(-2).join('.')})` : 'configured';
+    } catch {
+      targetHostRedacted = 'configured (invalid URL format)';
+    }
+  }
+  return {
+    databaseUrlConfigured: urlConfigured,
+    storageEngineRequested: (env.STORAGE_ENGINE || 'auto').trim().toLowerCase(),
+    targetHost: targetHostRedacted,
+    ssl,
+    poolActive: Boolean(pgPool),
+    poolLimits: { max: 20, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 },
+    poolCounts: pgPool
+      ? { total: pgPool.totalCount, idle: pgPool.idleCount, waiting: pgPool.waitingCount }
+      : { total: 0, idle: 0, waiting: 0 },
+    schemaInitialized: isInitialized,
+    lastDbError: lastDbError ? String(lastDbError).slice(0, 160) : null,
+    lastDbErrorAt,
+  };
+}
 
 export function getPostgresPool(): Pool | null {
   const databaseUrl = process.env.DATABASE_URL;
@@ -18,29 +128,26 @@ export function getPostgresPool(): Pool | null {
 
   if (!pgPool) {
     try {
+      const { sslOption } = resolvePgSslConfig(databaseUrl);
       const config: PoolConfig = {
         connectionString: databaseUrl,
-        max: 20, // Connection pool limit for Render Postgres
+        max: 20, // Connection pool limit for managed staging/prod Postgres
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 10000,
+        ...(sslOption !== undefined ? { ssl: sslOption } : {}),
       };
-
-      // Enable SSL for cloud PostgreSQL (Render, Neon, Supabase)
-      if (databaseUrl.includes('render.com') || databaseUrl.includes('sslmode=require') || process.env.NODE_ENV === 'production') {
-        config.ssl = {
-          rejectUnauthorized: false,
-        };
-      }
 
       pgPool = new Pool(config);
 
       pgPool.on('error', (err) => {
         console.error('Unexpected PostgreSQL Pool Error:', err);
         lastDbError = err.message;
+        lastDbErrorAt = new Date().toISOString();
       });
     } catch (e: any) {
       console.error('Failed to initialize PostgreSQL Pool:', e);
       lastDbError = e.message;
+      lastDbErrorAt = new Date().toISOString();
       return null;
     }
   }

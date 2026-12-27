@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { getServerDB, mutateServerDB } from '../db/store';
 import { getRoomTokenSecret } from '../services/liveLearningSocket';
@@ -1055,4 +1056,11 @@ liveLearningRouter.get('/media/gallery', async (req: Request, res: Response) => 
   } catch (error: any) {
     res.status(500).json({ success: false, message: error.message });
   }
+});
+
+attachV310PgDomainEndpoints(liveLearningRouter, {
+  domain: 'live-learning',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'LIVE_CLASS',
+  basePath: '/pg/live-learning/records',
 });

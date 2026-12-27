@@ -14,7 +14,11 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306ProcurementRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
+router.use(requirePgOrAllowDevJson('procurement'));
 
 export const PROCUREMENT_STAGE_ORDER = [
   'Department Request',
@@ -28,10 +32,27 @@ export const PROCUREMENT_STAGE_ORDER = [
 ] as const;
 
 // GET /api/procurement/overview — Suppliers, purchase requests, POs, goods receipts, and finance-linked expenditure summary
-router.get('/overview', requireAuth, requirePermission('Procurement', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/overview', requireAuth, requirePermission('Procurement', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306ProcurementRepo.listBySchool(pgExec, schoolId);
+    const suppliers = rows.filter((r: any) => r.record_type === 'SUPPLIER').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    const requests = rows.filter((r: any) => r.record_type === 'REQUEST').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    const purchaseOrders = rows.filter((r: any) => r.record_type === 'PURCHASE_ORDER').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    const goodsReceipts = rows.filter((r: any) => r.record_type === 'GOODS_RECEIPT').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    return res.json({
+      storage: 'POSTGRES_RELATIONAL',
+      suppliers,
+      requests,
+      purchaseOrders,
+      goodsReceipts,
+      budgets: [],
+      analytics: { totalSuppliers: suppliers.length, totalRequests: requests.length, pendingApprovals: 0, totalCommittedUGX: 0, totalPaidUGX: 0, byDepartment: {}, byCategory: {} },
+    });
+  }
 
   const suppliers = (db.v15Suppliers || []).filter(
     (s: any) => belongsToTenant(s.schoolId, schoolId) && belongsToCampus(s.campusId, userCampusId)
@@ -90,7 +111,7 @@ router.get('/overview', requireAuth, requirePermission('Procurement', 'View'), (
 });
 
 // POST /api/procurement/suppliers — Add supplier
-router.post('/suppliers', requireAuth, requirePermission('Procurement', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/suppliers', requireAuth, requirePermission('Procurement', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -116,6 +137,21 @@ router.post('/suppliers', requireAuth, requirePermission('Procurement', 'Create'
     status: 'Active',
     createdAt: now,
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306ProcurementRepo.upsert(pgExec, {
+      id: supplier.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'SUPPLIER',
+      refCode: supplier.contractRef || supplier.id,
+      status: supplier.status,
+      payload: supplier,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', supplier });
+  }
 
   db.v15Suppliers = db.v15Suppliers || [];
   db.v15Suppliers.unshift(supplier);

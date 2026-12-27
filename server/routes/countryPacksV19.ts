@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   AuthenticatedRequest,
@@ -474,6 +475,13 @@ countryPacksV19Router.get('/audit', requirePermission('Global Country Config', '
   const schoolId = resolveTenantSchoolId(req, db);
   const logs = (db.v19GlobalAuditLogs || []).filter((l: any) => !l.schoolId || l.schoolId === schoolId);
   res.json({ success: true, logs });
+});
+
+attachV310PgDomainEndpoints(countryPacksV19Router, {
+  domain: 'country-packs-v19',
+  table: 'ss_v306_integration_configs',
+  defaultRecordType: 'INTEGRATION',
+  basePath: '/pg/country-packs-v19/records',
 });
 
 export default countryPacksV19Router;

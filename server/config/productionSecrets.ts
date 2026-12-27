@@ -21,10 +21,19 @@ export interface SecretSlotStatus {
 
 export interface ProductionSecretsReport {
   nodeEnv: string;
+  environmentTier: 'development' | 'staging' | 'production';
   isProduction: boolean;
   allMandatoryValid: boolean;
+  distinctSecretsVerified: boolean;
   startupAllowed: boolean;
   revokeBeforeTimestamp: string | null;
+  rotationPolicy: {
+    jwtSupportsGracefulRotation: boolean;
+    qrSupportsGracefulRotation: boolean;
+    backupSupportsDecryptFallback: boolean;
+    recommendedMinBytes: number;
+    neverExposeValues: true;
+  };
   slots: SecretSlotStatus[];
   errors: string[];
   warnings: string[];
@@ -112,11 +121,18 @@ function evaluateSecretValue(
 
 export function evaluateProductionSecrets(env: NodeJS.ProcessEnv = process.env): ProductionSecretsReport {
   const nodeEnv = env.NODE_ENV || 'development';
+  const rawTier = (env.SCHOOLSOUL_ENV || '').trim().toLowerCase();
+  const environmentTier: 'development' | 'staging' | 'production' =
+    rawTier === 'staging'
+      ? 'staging'
+      : rawTier === 'production' || nodeEnv === 'production'
+      ? 'production'
+      : 'development';
   const isProduction = nodeEnv === 'production';
 
   const jwtSlot = evaluateSecretValue('JWT_SECRET', env.JWT_SECRET, env.JWT_SECRET_PREVIOUS);
   const qrSlot = evaluateSecretValue('QR_SIGNING_SECRET', env.QR_SIGNING_SECRET, env.QR_SIGNING_SECRET_PREVIOUS);
-  const bkSlot = evaluateSecretValue('BACKUP_ENCRYPTION_KEY', env.BACKUP_ENCRYPTION_KEY, undefined);
+  const bkSlot = evaluateSecretValue('BACKUP_ENCRYPTION_KEY', env.BACKUP_ENCRYPTION_KEY, env.BACKUP_ENCRYPTION_KEY_PREVIOUS);
 
   const slots = [jwtSlot, qrSlot, bkSlot];
   const errors: string[] = [];
@@ -133,17 +149,21 @@ export function evaluateProductionSecrets(env: NodeJS.ProcessEnv = process.env):
   const jwtVal = (env.JWT_SECRET || '').trim();
   const qrVal = (env.QR_SIGNING_SECRET || '').trim();
   const bkVal = (env.BACKUP_ENCRYPTION_KEY || '').trim();
+  let distinctSecretsVerified = Boolean(jwtVal && qrVal && bkVal);
   if (jwtVal && qrVal && jwtVal === qrVal) {
+    distinctSecretsVerified = false;
     const msg = 'JWT_SECRET and QR_SIGNING_SECRET must be distinct values.';
     if (isProduction) errors.push(msg);
     else warnings.push(msg);
   }
   if (jwtVal && bkVal && jwtVal === bkVal) {
+    distinctSecretsVerified = false;
     const msg = 'JWT_SECRET and BACKUP_ENCRYPTION_KEY must be distinct values.';
     if (isProduction) errors.push(msg);
     else warnings.push(msg);
   }
   if (qrVal && bkVal && qrVal === bkVal) {
+    distinctSecretsVerified = false;
     const msg = 'QR_SIGNING_SECRET and BACKUP_ENCRYPTION_KEY must be distinct values.';
     if (isProduction) errors.push(msg);
     else warnings.push(msg);
@@ -160,13 +180,22 @@ export function evaluateProductionSecrets(env: NodeJS.ProcessEnv = process.env):
     }
   }
 
-  const allMandatoryValid = slots.every((s) => s.strengthOk) && errors.length === 0;
+  const allMandatoryValid = slots.every((s) => s.strengthOk) && distinctSecretsVerified && errors.length === 0;
   return {
     nodeEnv,
+    environmentTier,
     isProduction,
     allMandatoryValid,
+    distinctSecretsVerified,
     startupAllowed: isProduction ? allMandatoryValid : true,
     revokeBeforeTimestamp,
+    rotationPolicy: {
+      jwtSupportsGracefulRotation: true,
+      qrSupportsGracefulRotation: true,
+      backupSupportsDecryptFallback: true,
+      recommendedMinBytes: 48,
+      neverExposeValues: true,
+    },
     slots,
     errors,
     warnings,

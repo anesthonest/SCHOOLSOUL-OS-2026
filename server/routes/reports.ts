@@ -11,8 +11,23 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const reportsRouter = Router();
 reportsRouter.use(requireAuth);
+reportsRouter.use(requirePgOrAllowDevJson('reports'));
+
+reportsRouter.get('/pg-summary', requirePermission('Report Designer', 'View'), async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) {
+    return res.json({ success: true, storage: 'JSON_FILE', available: false });
+  }
+  const summary = await v306CoreBridgeRepo.getOperationalReportsSummary(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', available: true, summary });
+});
 
 const REPORT_CATEGORY_FIELDS: Record<string, Array<{ key: string; label: string }>> = {
   Student: [

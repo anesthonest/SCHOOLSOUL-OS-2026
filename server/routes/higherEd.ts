@@ -14,9 +14,22 @@ import {
 import { computeSectorGrade, DEFAULT_ACADEMIC_RULES_BY_SECTOR } from '../../src/services/sectorConfig';
 import type { GradingModelType } from '../../src/types';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const higherEdRouter = Router();
 higherEdRouter.use(requireAuth);
 higherEdRouter.use(requireSector('HIGHER_EDUCATION'));
+higherEdRouter.use(requirePgOrAllowDevJson('higher-ed'));
+
+higherEdRouter.get('/pg-catalog', async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', available: false });
+  const catalog = await v306CoreBridgeRepo.listHigherEdCatalog(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', available: true, ...catalog });
+});
 
 const HE_ADMIN_ROLES = [
   'Administrator',

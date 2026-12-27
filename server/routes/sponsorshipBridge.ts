@@ -23,7 +23,20 @@ import type {
   RoleType,
 } from '../../src/types';
 
+import { requireAuth } from '../middleware/authMiddleware';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306SponsorshipRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const sponsorshipRouter = Router();
+sponsorshipRouter.use(requirePgOrAllowDevJson('sponsorship'));
+
+sponsorshipRouter.get('/pg-records', requireAuth, async (req: Request, res: Response) => {
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', records: [] });
+  const schoolId = String((req as any).user?.schoolId || 'school-001');
+  const records = await v306SponsorshipRepo.listBySchool(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', records });
+});
 
 // ============================================================================
 // PERSISTENT MULTI-TENANT STORAGE & AUDIT LOGGING

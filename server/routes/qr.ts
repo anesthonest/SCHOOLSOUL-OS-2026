@@ -2,6 +2,9 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { readServerDB, writeServerDB } from '../db/store';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v305QrRepo } from '../db/relational/v305Repositories';
+import { resolveInstitutionSectorRecord } from '../services/sectorResolution';
 import { requireAuth, requireRoles } from '../middleware/authMiddleware';
 import { hashPassword } from '../utils/passwordHash';
 import { signCredentialPayload } from './credentialsGraduation';
@@ -109,7 +112,10 @@ function resolveInstitutionForQr(db: any, requestedSchoolId?: string | null) {
   };
   const targetId = requestedSchoolId || fallbackSchool.id || 'school-ug-001';
   const inst = institutions.find((i: any) => i?.id === targetId || i?.schoolId === targetId);
-  const sector = normalizeQrSector(inst?.educationSector || inst?.sector || (targetId === fallbackSchool.id ? (fallbackSchool.educationSector || fallbackSchool.sector) : 'SECONDARY'));
+  const sectorCheck = resolveInstitutionSectorRecord(inst || fallbackSchool);
+  const sector: CanonicalQrSector = sectorCheck.ok
+    ? sectorCheck.sector
+    : normalizeQrSector(inst?.educationSector || inst?.sector || (targetId === fallbackSchool.id ? (fallbackSchool.educationSector || fallbackSchool.sector) : 'SECONDARY'));
   return {
     id: targetId,
     schoolName: inst?.name || inst?.schoolName || (targetId === fallbackSchool.id ? (fallbackSchool.schoolName || fallbackSchool.name) : targetId),

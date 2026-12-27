@@ -1,4 +1,5 @@
 import express from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   AuthenticatedRequest,
@@ -773,6 +774,12 @@ router.post('/learning/discussions', rateLimiter(60, 60000), requireAuth, requir
   db.v16ClassDiscussions.unshift(post);
   writeServerDB(db);
   res.status(201).json({ success: true, post });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'curriculum-learning',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'CURRICULUM_FRAMEWORK',
 });
 
 export default router;

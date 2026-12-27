@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   AuthenticatedRequest,
@@ -579,6 +580,13 @@ identityFinanceAuthorityV19Router.get('/offline/bootstrap', (req: AuthenticatedR
     languagePacks: db.v19LanguagePacks || [],
     exchangeRates: db.v19ExchangeRates || [],
   });
+});
+
+attachV310PgDomainEndpoints(identityFinanceAuthorityV19Router, {
+  domain: 'identity-finance-v19',
+  table: 'ss_v306_governance_records',
+  defaultRecordType: 'GOVERNANCE',
+  basePath: '/pg/identity-finance-v19/records',
 });
 
 export default identityFinanceAuthorityV19Router;

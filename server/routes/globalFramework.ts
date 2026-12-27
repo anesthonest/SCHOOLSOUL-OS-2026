@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { Router, Request, Response } from 'express';
+import { requireAuth, requireRoles } from '../middleware/authMiddleware';
 import { ugandaFrameworkPack } from '../../src/framework/packs/uganda';
 import { kenyaFrameworkPack } from '../../src/framework/packs/kenya';
 import { tanzaniaFrameworkPack } from '../../src/framework/packs/tanzania';
@@ -178,7 +179,11 @@ globalFrameworkRouter.get('/school-config/:schoolId', (req: Request, res: Respon
 });
 
 // 4. UPDATE SCHOOL EDUCATION CONFIG (With Historical Non-Destructive Safeguard)
-globalFrameworkRouter.put('/school-config/:schoolId', (req: Request, res: Response) => {
+globalFrameworkRouter.put(
+  '/school-config/:schoolId',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Super Administrator'),
+  (req: Request, res: Response) => {
   const { schoolId } = req.params;
   const updates = req.body;
 
@@ -222,7 +227,11 @@ globalFrameworkRouter.post('/transfer/evaluate', (req: Request, res: Response) =
   });
 });
 
-globalFrameworkRouter.post('/transfer/submit', (req: Request, res: Response) => {
+globalFrameworkRouter.post(
+  '/transfer/submit',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Academic Registrar', 'Super Administrator'),
+  (req: Request, res: Response) => {
   const payload = req.body;
   const newTransfer = {
     id: `TRANS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -249,7 +258,11 @@ globalFrameworkRouter.get('/organizations', (req: Request, res: Response) => {
   res.json(memoryStore.organizations);
 });
 
-globalFrameworkRouter.post('/organizations', (req: Request, res: Response) => {
+globalFrameworkRouter.post(
+  '/organizations',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Group Owner', 'Group Administrator', 'Super Administrator'),
+  (req: Request, res: Response) => {
   const payload = req.body;
   const newOrg = {
     id: `org-${Date.now()}`,
@@ -302,7 +315,12 @@ globalFrameworkRouter.get('/government-export/:countryCode/:adapterId/:format', 
   res.json(exportPayload);
 });
 
-// 8. AUDIT LOGS
-globalFrameworkRouter.get('/audit-logs', (req: Request, res: Response) => {
-  res.json(memoryStore.auditLogs);
-});
+// 8. AUDIT LOGS (Protected — admin roles only)
+globalFrameworkRouter.get(
+  '/audit-logs',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Administrator', 'Super Administrator'),
+  (_req: Request, res: Response) => {
+    res.json(memoryStore.auditLogs);
+  }
+);

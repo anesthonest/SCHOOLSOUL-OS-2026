@@ -241,6 +241,14 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     requiredAction: 'View',
     description: 'Zero-gap production release certification console',
   },
+  'v37-quarantine-reconciliation': {
+    viewId: 'v37-quarantine-reconciliation',
+    title: 'Legacy Quarantine Reconciliation (V37)',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Administrator-only reconciliation and audit console for quarantined legacy records',
+  },
   'v20-vinexsah-control-center': {
     viewId: 'v20-vinexsah-control-center',
     title: 'VINEXSAH Control Center (V20)',

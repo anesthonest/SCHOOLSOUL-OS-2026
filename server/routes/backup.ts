@@ -5,8 +5,24 @@ import path from 'path';
 import { readServerDB, writeServerDB } from '../db/store';
 import { rateLimiter, requireAuth, requireRoles } from '../middleware/authMiddleware';
 import { cloudBackupProvider } from '../services/cloudStorageService';
+import { getS3OffsiteConfig } from '../services/s3BackupAdapter';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
 
 const router = Router();
+router.use(requirePgOrAllowDevJson('backup'));
+
+router.get('/offsite-status', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Administrator', 'Super Administrator'), async (_req, res) => {
+  const pgExec = resolveOperationalPgExecutor();
+  const pgBackups = pgExec ? await v306CoreBridgeRepo.listBackups(pgExec) : null;
+  res.json({
+    success: true,
+    storage: pgExec ? 'POSTGRES_RELATIONAL' : 'JSON_FILE',
+    offsite: getS3OffsiteConfig(),
+    pgBackupCount: pgBackups ? pgBackups.length : null,
+    note: 'Local encrypted envelopes are NOT off-site backups.',
+  });
+});
 
 const EXCLUDED_BACKUP_METADATA_KEYS = new Set([
   'backupId',

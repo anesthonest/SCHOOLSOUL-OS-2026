@@ -10,7 +10,19 @@ import { paymentRoutingService } from '../services/paymentRoutingService';
 import type { PaymentGatewayType } from '../services/paymentTypes';
 import { readServerDB, writeServerDB } from '../db/store';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = express.Router();
+router.use(requirePgOrAllowDevJson('billing'));
+
+router.get('/pg-ledger-summary', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Super Administrator'), async (req: AuthenticatedRequest, res) => {
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', summary: null });
+  const schoolId = String(req.user?.schoolId || 'school-001');
+  const summary = await v306CoreBridgeRepo.getFinanceSummary(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', summary });
+});
 
 export interface ServerPricingRule {
   countryCode: string;

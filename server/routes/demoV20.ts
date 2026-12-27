@@ -9,6 +9,7 @@
  */
 
 import express from 'express';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   DEMO_TENANT_ID,
@@ -18,6 +19,18 @@ import {
   seedV20DemoTenant,
 } from '../db/v20DemoMigration';
 import { generateJWT, AuthenticatedRequest } from '../middleware/authMiddleware';
+import {
+  SECTOR_DEMO_DEFINITIONS,
+  getIsolatedSectorDemoSnapshot,
+  type DemoSectorKey,
+} from '../services/expandedSectorDemos';
+
+const VALID_DEMO_SECTORS = new Set<DemoSectorKey>(['PRIMARY', 'SECONDARY', 'HIGHER_EDUCATION']);
+
+function parseDemoSectorKey(raw: unknown): DemoSectorKey | null {
+  const key = String(raw || '').trim().toUpperCase();
+  return VALID_DEMO_SECTORS.has(key as DemoSectorKey) ? (key as DemoSectorKey) : null;
+}
 
 const demoV20Router = express.Router();
 
@@ -152,6 +165,104 @@ demoV20Router.post('/reset', (req: AuthenticatedRequest, res) => {
     isDemo: true,
     message: 'Synthetic DEMO tenant reset to clean V20 baseline. Production records untouched.',
     counts: result.demoCounts,
+  });
+});
+
+// Public: list all three isolated synthetic sector demo environments (V30.6)
+demoV20Router.get('/sectors', (_req, res) => {
+  res.json({
+    success: true,
+    isDemo: true,
+    productionSectorLocksAffected: false,
+    syntheticDisclaimer:
+      'All sector demo environments contain synthetic data strictly isolated from registered institutions and never alter locked institutional sectors.',
+    sectors: Object.values(SECTOR_DEMO_DEFINITIONS),
+  });
+});
+
+// Public: return isolated synthetic snapshot for one sector without touching live DB
+demoV20Router.get('/sector/:sectorKey/snapshot', (req, res) => {
+  const sectorKey = parseDemoSectorKey(req.params.sectorKey);
+  if (!sectorKey) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid demo sector. Allowed values: PRIMARY, SECONDARY, HIGHER_EDUCATION.',
+    });
+  }
+  const definition = SECTOR_DEMO_DEFINITIONS[sectorKey];
+  const snapshot = getIsolatedSectorDemoSnapshot(sectorKey);
+  return res.json({
+    success: true,
+    isDemo: true,
+    productionDataTouched: false,
+    definition,
+    snapshot,
+  });
+});
+
+// Public: issue a short-lived JWT strictly bound to the chosen isolated synthetic demo tenant
+demoV20Router.post('/sector-session', (req, res) => {
+  const sectorKey = parseDemoSectorKey(req.body?.sectorKey);
+  if (!sectorKey) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid demo sector. Allowed values: PRIMARY, SECONDARY, HIGHER_EDUCATION.',
+    });
+  }
+  const definition = SECTOR_DEMO_DEFINITIONS[sectorKey];
+  const requestedPersona = String(req.body?.personaKey || '').trim().toLowerCase();
+  const persona =
+    definition.personas.find((p) => p.key === requestedPersona) || definition.personas[0];
+
+  const token = generateJWT(
+    {
+      id: persona.userId,
+      username: persona.username,
+      fullName: persona.fullName,
+      email: persona.email,
+      role: persona.roleName,
+      roles: [persona.roleName],
+      schoolId: definition.schoolId,
+      isDemo: true,
+    },
+    '4h'
+  );
+
+  return res.json({
+    success: true,
+    isDemo: true,
+    productionDataTouched: false,
+    productionSectorLocksAffected: false,
+    token,
+    schoolId: definition.schoolId,
+    schoolName: definition.schoolName,
+    operatingSector: definition.sector,
+    sectorLocked: true,
+    syntheticLabel: definition.syntheticLabel,
+    persona,
+    user: {
+      id: persona.userId,
+      username: persona.username,
+      fullName: persona.fullName,
+      email: persona.email,
+      role: persona.roleName,
+      roles: [persona.roleName],
+      schoolId: definition.schoolId,
+      isDemo: true,
+      status: 'Active',
+    },
+  });
+});
+
+// Public: honest storage status for isolated synthetic demo environments
+demoV20Router.get('/pg-status', (_req, res) => {
+  const exec = resolveOperationalPgExecutor();
+  return res.json({
+    success: true,
+    isDemo: true,
+    storage: exec ? 'POSTGRES_ISOLATED_DEMO_READY' : 'SYNTHETIC_IN_MEMORY_DEMO',
+    productionDataTouched: false,
+    productionSectorLocksAffected: false,
   });
 });
 

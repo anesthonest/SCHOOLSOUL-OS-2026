@@ -14,8 +14,23 @@ import {
 } from '../middleware/authMiddleware';
 import { paymentRoutingService } from '../services/paymentRoutingService';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const financeRouter = Router();
 financeRouter.use(requireAuth);
+financeRouter.use(requirePgOrAllowDevJson('finance'));
+
+financeRouter.get('/pg-summary', requirePermission('Financial Reporting', 'View'), async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) {
+    return res.json({ success: true, storage: 'JSON_FILE', summary: null });
+  }
+  const summary = await v306CoreBridgeRepo.getFinanceSummary(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', summary });
+});
 
 function requireFinanceReadOrScopedSelf(moduleName: string) {
   return (req: AuthenticatedRequest, res: any, next: any) => {

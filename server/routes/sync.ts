@@ -11,7 +11,20 @@ import {
 } from '../middleware/authMiddleware';
 import { syncEngine } from '../services/syncService';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = Router();
+router.use(requirePgOrAllowDevJson('sync'));
+
+router.get('/pg-operations', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', operations: [] });
+  const operations = await v306CoreBridgeRepo.listSyncOperations(pgExec, schoolId);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', operations });
+});
 
 const EXECUTIVE_SYNC_ROLES = new Set([
   'administrator',

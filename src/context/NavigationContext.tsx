@@ -123,6 +123,7 @@ export const SIMPLE_VIEW_LABELS: Record<string, string> = {
   'v8-intelligence-hub': 'School Intelligence Hub',
   'global-framework': 'Global Education Framework',
   'real-world-activation': 'Real-World Activation',
+  'v37-quarantine-reconciliation': 'Legacy Quarantine Reconciliation',
   'global-country-config': 'Country & Language',
   'qualification-mapping': 'Qualification Mapping',
   'institution-verification': 'School Verification',

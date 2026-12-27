@@ -44,7 +44,10 @@ export function getExternalProviderStatuses(): {
     hasAll('AFRICASTALKING_API_KEY', 'AFRICASTALKING_USERNAME');
   const waCfg = hasAll('WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_PHONE_NUMBER_ID');
   const ussdCfg = hasAll('USSD_GATEWAY_SECRET');
-  const emailCfg = hasAll('SMTP_HOST', 'SMTP_USER', 'SMTP_PASS') || hasAll('SENDGRID_API_KEY');
+  const emailCfg =
+    hasAll('RESEND_API_KEY') ||
+    hasAll('SMTP_HOST', 'SMTP_USER', 'SMTP_PASS') ||
+    hasAll('SENDGRID_API_KEY');
   const natCfg = hasAll('NATIONAL_EMIS_API_URL', 'NATIONAL_EMIS_API_KEY') || hasAll('UNEB_API_KEY');
 
   const isSandbox = (...envKeys: string[]): boolean => {

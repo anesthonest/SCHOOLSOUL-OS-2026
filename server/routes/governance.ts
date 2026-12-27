@@ -13,13 +13,34 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306GovernanceRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = Router();
 router.use(requireAuth);
+router.use(requirePgOrAllowDevJson('governance'));
 
 // GET /api/governance/overview — Committees, meetings, strategic plans, decisions, risks, incidents (safeguarding omitted unless permitted!)
-router.get('/overview', requirePermission('Governance & Risk', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/overview', requirePermission('Governance & Risk', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306GovernanceRepo.listBySchool(pgExec, schoolId);
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      committees: rows.filter((r: any) => r.record_type === 'GOVERNANCE').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      meetings: [],
+      strategicPlans: [],
+      decisions: [],
+      risks: rows.filter((r: any) => r.record_type === 'RISK').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      incidents: [],
+      safeguardingCases: [],
+      canViewSafeguarding: false,
+      schoolSoulRules: [],
+    });
+  }
   const userCampusId = resolveUserCampusId(req, db);
   const roles = getEffectiveRolesForRequest(req, db);
   const canViewSafeguarding = roles.some((r) => hasServerPermission(db, r, 'Safeguarding Confidential', 'View'));

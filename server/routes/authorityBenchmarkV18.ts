@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -386,6 +387,13 @@ router.get('/benchmarking/cohort', requirePermission('Ecosystem Benchmarking', '
   writeServerDB(db);
 
   res.json({ success: true, benchmark });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'authority-benchmark',
+  table: 'ss_v306_governance_records',
+  defaultRecordType: 'GOVERNANCE',
+  basePath: '/pg/authority-benchmark/records',
 });
 
 export default router;

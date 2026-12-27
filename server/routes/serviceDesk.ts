@@ -13,7 +13,11 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306ServiceDeskRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
+router.use(requirePgOrAllowDevJson('service-desk'));
 
 export const SERVICE_DESK_CATEGORIES = [
   'Student services',
@@ -62,9 +66,29 @@ function canViewConfidentialTicket(req: AuthenticatedRequest, db: any, ticket: a
 }
 
 // GET /api/service-desk — Unified tickets & service analytics (confidentiality & requester scoped)
-router.get('/', requireAuth, requirePermission('Service Desk', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/', requireAuth, requirePermission('Service Desk', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306ServiceDeskRepo.listBySchool(pgExec, schoolId);
+    const tickets = rows.map((r: any) => ({ id: r.id, schoolId: r.school_id, sector: r.sector, status: r.status, ...r.payload }));
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      tickets,
+      routingRules: [],
+      categories: SERVICE_DESK_CATEGORIES,
+      analytics: {
+        totalTickets: tickets.length,
+        openCount: tickets.filter((t: any) => !['Resolved', 'Closed'].includes(t.status)).length,
+        escalatedCount: tickets.filter((t: any) => t.status === 'Escalated').length,
+        slaBreachedCount: tickets.filter((t: any) => t.slaBreached).length,
+        resolvedCount: tickets.filter((t: any) => t.status === 'Resolved' || t.status === 'Closed').length,
+        avgSatisfaction: null,
+      },
+    });
+  }
   const userCampusId = resolveUserCampusId(req, db);
   const staffUser = isServiceDeskStaff(req, db);
   const nowMs = Date.now();
@@ -132,7 +156,7 @@ router.post('/suggest-category', requireAuth, (req: AuthenticatedRequest, res) =
 });
 
 // POST /api/service-desk — Create ticket with rule-based department routing & SLA deadline
-router.post('/', requireAuth, requirePermission('Service Desk', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requireAuth, requirePermission('Service Desk', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -172,6 +196,23 @@ router.post('/', requireAuth, requirePermission('Service Desk', 'Create'), (req:
     createdAt: now,
     updatedAt: now,
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306ServiceDeskRepo.createTicket(pgExec, {
+      id: ticket.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      ticketNumber: ticket.ticketNumber,
+      category: ticket.category,
+      priority: ticket.priority,
+      status: ticket.status,
+      subject: ticket.subject,
+      payload: ticket,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', ticket });
+  }
 
   db.v15ServiceTickets = db.v15ServiceTickets || [];
   db.v15ServiceTickets.unshift(ticket);

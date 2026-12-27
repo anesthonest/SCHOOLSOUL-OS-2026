@@ -11,14 +11,32 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306PartnershipsRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
 router.use(requireAuth);
+router.use(requirePgOrAllowDevJson('partnerships'));
 
 // GET /api/partnerships — Partnerships, employer placements, sponsor commitments, and multi-campus boundaries
-router.get('/', requirePermission('Partnerships & Ecosystem', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/', requirePermission('Partnerships & Ecosystem', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306PartnershipsRepo.listBySchool(pgExec, schoolId);
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      partnerships: rows.filter((r: any) => r.record_type === 'PARTNERSHIP').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      employerPlacements: rows.filter((r: any) => r.record_type === 'PLACEMENT').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      sponsorCommitments: rows.filter((r: any) => r.record_type === 'SPONSOR_COMMITMENT').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload })),
+      campuses: [],
+      multiCampusGovernance: { mode: 'SINGLE_INSTITUTION', centralizedFinance: true, centralizedPolicy: true, campusLocalAssetControl: true },
+      currentUserCampusId: userCampusId,
+    });
+  }
 
   const partnerships = (db.v15Partnerships || []).filter(
     (p: any) => belongsToTenant(p.schoolId, schoolId) && belongsToCampus(p.campusId, userCampusId)
@@ -48,7 +66,7 @@ router.get('/', requirePermission('Partnerships & Ecosystem', 'View'), (req: Aut
 });
 
 // POST /api/partnerships — Register university, employer, NGO, supplier, or donor partner
-router.post('/', requirePermission('Partnerships & Ecosystem', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requirePermission('Partnerships & Ecosystem', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -75,6 +93,21 @@ router.post('/', requirePermission('Partnerships & Ecosystem', 'Create'), (req: 
     createdAt: now,
   };
 
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306PartnershipsRepo.upsert(pgExec, {
+      id: partner.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'PARTNERSHIP',
+      partnerName: partner.partnerName,
+      status: partner.agreementStatus,
+      payload: partner,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', partnership: partner });
+  }
+
   db.v15Partnerships = db.v15Partnerships || [];
   db.v15Partnerships.unshift(partner);
   writeServerDB(db);
@@ -82,7 +115,7 @@ router.post('/', requirePermission('Partnerships & Ecosystem', 'Create'), (req: 
 });
 
 // POST /api/partnerships/placements — Create employer internship/attachment placement
-router.post('/placements', requirePermission('Partnerships & Ecosystem', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/placements', requirePermission('Partnerships & Ecosystem', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -106,6 +139,21 @@ router.post('/placements', requirePermission('Partnerships & Ecosystem', 'Create
     status: 'Open for Matching',
     createdAt: now,
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306PartnershipsRepo.upsert(pgExec, {
+      id: placement.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'PLACEMENT',
+      partnerName: placement.employerName,
+      status: placement.status,
+      payload: placement,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', placement });
+  }
 
   db.v15EmployerPlacements = db.v15EmployerPlacements || [];
   db.v15EmployerPlacements.unshift(placement);

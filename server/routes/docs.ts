@@ -2,8 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { readServerDB, writeServerDB } from '../db/store';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
 
 export const docsRouter = Router();
+docsRouter.use(requirePgOrAllowDevJson('docs'));
 
 // Canonical filename for SchoolSoul OS 2026.1.0 Official User Guide
 export const OFFICIAL_USER_GUIDE_FILENAME = 'SchoolSoul_OS_User_Guideline_Book_2026.1.0.pdf';

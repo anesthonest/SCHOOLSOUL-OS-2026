@@ -46,26 +46,49 @@ export const V304_PRIORITY_DOMAINS: MigrationDomainChecklistItem[] = [
 
 export function auditRouteStorageCoverage(routesDir = path.join(process.cwd(), 'server', 'routes')) {
   if (!fs.existsSync(routesDir)) {
-    return { totalRoutes: 0, usesJson: 0, usesPgOrRepo: 0, jsonOnlyFiles: [] as string[] };
+    return {
+      totalRoutes: 0,
+      usesJson: 0,
+      usesPgOrRepo: 0,
+      jsonOnlyCount: 0,
+      statelessCount: 0,
+      jsonOnlyFiles: [] as string[],
+      pgAwareFiles: [] as string[],
+      statelessFiles: [] as string[],
+    };
   }
   const files = fs.readdirSync(routesDir).filter((f) => f.endsWith('.ts')).sort();
   let usesJson = 0;
   let usesPgOrRepo = 0;
   const jsonOnlyFiles: string[] = [];
+  const pgAwareFiles: string[] = [];
+  const statelessFiles: string[] = [];
   for (const f of files) {
     const content = fs.readFileSync(path.join(routesDir, f), 'utf8');
-    const j = /readServerDB|writeServerDB/.test(content);
-    const p = /resolveOperationalPgExecutor|Repo|relational\//.test(content);
+    const j = /\b(readServerDB|writeServerDB|getServerDB|mutateServerDB|writeAtomicFile)\b/.test(content);
+    const p =
+      /from\s+['"][^'"]*relational\//.test(content) ||
+      /from\s+['"][^'"]*postgresStore['"]/.test(content) ||
+      /\b(resolveOperationalPgExecutor|evaluatePostgresOperationalState|evaluateV306CutoverGate)\b/.test(content);
     if (j) usesJson++;
-    if (p) usesPgOrRepo++;
-    else if (j) jsonOnlyFiles.push(f);
+    if (p) {
+      usesPgOrRepo++;
+      pgAwareFiles.push(f);
+    } else if (j) {
+      jsonOnlyFiles.push(f);
+    } else {
+      statelessFiles.push(f);
+    }
   }
   return {
     totalRoutes: files.length,
     usesJson,
     usesPgOrRepo,
     jsonOnlyCount: jsonOnlyFiles.length,
+    statelessCount: statelessFiles.length,
     jsonOnlyFiles,
+    pgAwareFiles,
+    statelessFiles,
   };
 }
 
@@ -114,9 +137,15 @@ export async function inspectPostgresSchemaHealth(exec: SqlExecutor): Promise<{
   const rlsRes = await exec.query<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity = true AND c.relforcerowsecurity = true`
   );
-  const migRes = await exec.query<{ version: string }>(
-    `SELECT version FROM ss_schema_migrations ORDER BY version ASC`
-  );
+  let migrationVersions: string[] = [];
+  try {
+    const migRes = await exec.query<{ version: string }>(
+      `SELECT version FROM ss_schema_migrations ORDER BY version ASC`
+    );
+    migrationVersions = (migRes.rows || []).map((r) => r.version);
+  } catch {
+    migrationVersions = [];
+  }
   const fkRes = await exec.query<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM information_schema.table_constraints WHERE table_schema = 'public' AND constraint_type = 'FOREIGN KEY'`
   );
@@ -124,7 +153,7 @@ export async function inspectPostgresSchemaHealth(exec: SqlExecutor): Promise<{
     reachable: true,
     tableCount: Number(tablesRes.rows?.[0]?.count || 0),
     forceRlsCount: Number(rlsRes.rows?.[0]?.count || 0),
-    migrationVersions: (migRes.rows || []).map((r) => r.version),
+    migrationVersions,
     foreignKeyCount: Number(fkRes.rows?.[0]?.count || 0),
   };
 }

@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { readServerDB, writeServerDB } from '../db/store';
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v305StaffRepo } from '../db/relational/v305Repositories';
 import {
   requireAuth,
   requirePermission,
@@ -33,8 +35,15 @@ function generateUniqueStaffNumber(db: any, schoolId: string): string {
 }
 
 // GET /api/staff — List all staff HR profiles (decoupled from login/admin privilege flags)
-staffRouter.get('/', requirePermission('Staff HR Management', 'View'), (req: AuthenticatedRequest, res) => {
+staffRouter.get('/', requirePermission('Staff HR Management', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
+    const pgExec = resolveOperationalPgExecutor();
+    if (pgExec) {
+      const dbRef = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, dbRef);
+      const pgStaff = await v305StaffRepo.listBySchool(pgExec, schoolId);
+      return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', staff: pgStaff });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
     let list = (db.staff || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId));

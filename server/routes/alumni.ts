@@ -10,16 +10,41 @@ import {
   resolveTenantSchoolId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306AlumniRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = express.Router();
+router.use(requirePgOrAllowDevJson('alumni'));
 
 // =========================================================================
 // MODULE J: ALUMNI, PRIVACY-CONTROLLED DIRECTORY & LIFELONG OUTCOMES
 // =========================================================================
 
 // GET /api/alumni/overview — Directory (masking unconsented contacts), destination outcomes, mentorship & events
-router.get('/overview', requireAuth, requirePermission('Alumni & Outcomes', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/overview', requireAuth, requirePermission('Alumni & Outcomes', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306AlumniRepo.listBySchool(pgExec, schoolId);
+    const profiles = rows.filter((r: any) => r.record_type === 'PROFILE').map((r: any) => ({ id: r.id, schoolId: r.school_id, sector: r.sector, ...r.payload }));
+    const surveys = rows.filter((r: any) => r.record_type === 'SURVEY').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    const events = rows.filter((r: any) => r.record_type === 'EVENT').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    return res.json({
+      success: true,
+      storage: 'POSTGRES_RELATIONAL',
+      profiles,
+      surveys,
+      outcomeSummary: {
+        totalProfiles: profiles.length,
+        surveyResponses: surveys.length,
+        mentorsAvailable: profiles.filter((p: any) => p.mentorshipAvailable).length,
+        outcomeCounts: {},
+      },
+      events,
+      linkedPartnershipsCount: 0,
+    });
+  }
   const roleNorm = normalizeServerRoleName(req.user?.role || '');
   const isStaffAdmin = ['administrator', 'school owner', 'headteacher', 'vice chancellor', 'academic registrar', 'registrar', 'student affairs officer', 'dean'].includes(roleNorm);
 
@@ -75,7 +100,7 @@ router.get('/overview', requireAuth, requirePermission('Alumni & Outcomes', 'Vie
 });
 
 // POST /api/alumni/profiles — Register/update alumni profile with explicit privacy flags
-router.post('/profiles', rateLimiter(30, 60000), requireAuth, (req: AuthenticatedRequest, res) => {
+router.post('/profiles', rateLimiter(30, 60000), requireAuth, async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const {
@@ -118,6 +143,21 @@ router.post('/profiles', rateLimiter(30, 60000), requireAuth, (req: Authenticate
     createdAt: new Date().toISOString(),
   };
 
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306AlumniRepo.upsert(pgExec, {
+      id: profile.id,
+      schoolId,
+      sector: safeSector(profile.sector),
+      recordType: 'PROFILE',
+      fullName: profile.fullName,
+      graduationYear: Number.parseInt(profile.graduationYear, 10) || null,
+      payload: profile,
+      createdBy: req.user!.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', profile });
+  }
+
   db.v16AlumniProfiles = db.v16AlumniProfiles || [];
   db.v16AlumniProfiles.unshift(profile);
   writeServerDB(db);
@@ -125,7 +165,7 @@ router.post('/profiles', rateLimiter(30, 60000), requireAuth, (req: Authenticate
 });
 
 // POST /api/alumni/surveys — Submit graduate destination & outcomes survey
-router.post('/surveys', rateLimiter(30, 60000), requireAuth, (req: AuthenticatedRequest, res) => {
+router.post('/surveys', rateLimiter(30, 60000), requireAuth, async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const { alumniName, graduationYear, destinationCategory, organizationOrInstitution, sectorAlignmentRating, careerReadinessFeedback } = req.body || {};
@@ -147,6 +187,21 @@ router.post('/surveys', rateLimiter(30, 60000), requireAuth, (req: Authenticated
     submittedAt: new Date().toISOString(),
   };
 
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306AlumniRepo.upsert(pgExec, {
+      id: survey.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'SURVEY',
+      fullName: survey.alumniName,
+      graduationYear: Number.parseInt(survey.graduationYear, 10) || null,
+      payload: survey,
+      createdBy: req.user!.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', survey });
+  }
+
   db.v16DestinationSurveys = db.v16DestinationSurveys || [];
   db.v16DestinationSurveys.unshift(survey);
   writeServerDB(db);
@@ -154,7 +209,7 @@ router.post('/surveys', rateLimiter(30, 60000), requireAuth, (req: Authenticated
 });
 
 // POST /api/alumni/events — Schedule alumni mentorship / career / homecoming event
-router.post('/events', rateLimiter(25, 60000), requireAuth, requirePermission('Alumni & Outcomes', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/events', rateLimiter(25, 60000), requireAuth, requirePermission('Alumni & Outcomes', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const { title, eventType, eventDate, locationOrLink, partnerId, description } = req.body || {};
@@ -172,6 +227,20 @@ router.post('/events', rateLimiter(25, 60000), requireAuth, requirePermission('A
     organizerName: req.user!.fullName || req.user!.username,
     createdAt: new Date().toISOString(),
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306AlumniRepo.upsert(pgExec, {
+      id: event.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'EVENT',
+      fullName: event.title,
+      payload: event,
+      createdBy: req.user!.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', event });
+  }
 
   db.v16AlumniEvents = db.v16AlumniEvents || [];
   db.v16AlumniEvents.unshift(event);

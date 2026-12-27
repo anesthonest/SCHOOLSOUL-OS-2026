@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -359,6 +360,12 @@ router.post('/transfers/:id/receive-action', requirePermission('Student Mobility
   }
 
   return res.status(400).json({ error: 'Action must be CHECK_DUPLICATES_AND_PREVIEW, ACCEPT_AND_ENROLL, or REJECT.' });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'mobility-v18',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'STUDENT_TRANSFER',
 });
 
 export default router;

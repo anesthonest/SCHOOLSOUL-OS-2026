@@ -1,0 +1,71 @@
+# ============================================================
+# SCHOOLSOUL OS — ISOLATED STAGING BLUEPRINT (NO REAL SECRETS)
+# Developer: VINEXSAH TECHNOLOGIES
+# Release: V38.0
+# ============================================================
+
+services:
+  - type: web
+    name: schoolsoul-staging
+    runtime: node
+    region: frankfurt
+    plan: starter
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NPM_CONFIG_PRODUCTION
+        value: "false"
+      - key: STORAGE_ENGINE
+        value: postgres
+      - key: PGSSLMODE
+        value: require
+      # Set DATABASE_URL to the NON-SUPERUSER schoolsoul_app_runtime role connection string
+      - key: DATABASE_URL
+        sync: false
+      # Optional CA certificate for verify-full
+      - key: PGSSLROOTCERT
+        sync: false
+      # Three independent cryptographically random secrets (>=32 chars each)
+      - key: JWT_SECRET
+        generateValue: true
+      - key: QR_SIGNING_SECRET
+        generateValue: true
+      - key: BACKUP_ENCRYPTION_KEY
+        generateValue: true
+      # Off-site HTTPS S3-compatible encrypted backup storage
+      - key: BACKUP_S3_BUCKET
+        sync: false
+      - key: BACKUP_S3_REGION
+        sync: false
+      - key: BACKUP_S3_ENDPOINT
+        sync: false
+      - key: BACKUP_S3_ACCESS_KEY_ID
+        sync: false
+      - key: BACKUP_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: BACKUP_RETENTION_DAYS
+        value: "30"
+      # Minimum recommended external email provider (Resend)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      # Optional providers remain disabled until pilot school authorizes them
+      - key: PAYMENTS_ENABLED
+        value: "false"
+      - key: PESAPAL_ENVIRONMENT
+        value: sandbox
+      - key: GEMINI_API_KEY
+        sync: false
+
+databases:
+  - name: schoolsoul-postgres-staging
+    databaseName: schoolsoul_staging
+    user: schoolsoul_staging_owner
+    region: frankfurt
+    plan: starter
+    postgresMajorVersion: "16"

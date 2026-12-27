@@ -13,7 +13,11 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306FacilitiesAssetsRepo, requirePgOrAllowDevJson, safeSector } from '../db/relational/v306Repositories';
+
 const router = Router();
+router.use(requirePgOrAllowDevJson('assets'));
 
 export const V15_ASSET_STAGES = [
   'Requested',
@@ -44,10 +48,24 @@ const ALLOWED_STAGE_TRANSITIONS: Record<string, string[]> = {
 };
 
 // GET /api/assets — List assets, recent events, and inventory summary (tenant + campus scoped)
-router.get('/', requireAuth, requirePermission('Asset & Inventory', 'View'), (req: AuthenticatedRequest, res) => {
+router.get('/', requireAuth, requirePermission('Asset & Inventory', 'View'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    const rows = await v306FacilitiesAssetsRepo.listBySchool(pgExec, schoolId);
+    const assets = rows.filter((r: any) => r.record_type === 'ASSET').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    const inventory = rows.filter((r: any) => r.record_type === 'INVENTORY').map((r: any) => ({ id: r.id, schoolId: r.school_id, ...r.payload }));
+    return res.json({
+      storage: 'POSTGRES_RELATIONAL',
+      assets,
+      events: [],
+      inventory,
+      movements: [],
+      summary: { totalAssets: assets.length, totalAssetValueUGX: 0, underMaintenanceCount: 0, totalInventoryItems: inventory.length, lowStockCount: 0, expiringSoonCount: 0 },
+    });
+  }
 
   const assets = (db.v15Assets || []).filter(
     (a: any) => belongsToTenant(a.schoolId, schoolId) && belongsToCampus(a.campusId, userCampusId)
@@ -89,7 +107,7 @@ router.get('/', requireAuth, requirePermission('Asset & Inventory', 'View'), (re
 });
 
 // POST /api/assets — Register new institutional asset
-router.post('/', requireAuth, requirePermission('Asset & Inventory', 'Create'), (req: AuthenticatedRequest, res) => {
+router.post('/', requireAuth, requirePermission('Asset & Inventory', 'Create'), async (req: AuthenticatedRequest, res) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const userCampusId = resolveUserCampusId(req, db);
@@ -140,6 +158,22 @@ router.post('/', requireAuth, requirePermission('Asset & Inventory', 'Create'), 
     createdAt: now,
     updatedAt: now,
   };
+
+  const pgExec = resolveOperationalPgExecutor();
+  if (pgExec) {
+    await v306FacilitiesAssetsRepo.upsert(pgExec, {
+      id: asset.id,
+      schoolId,
+      sector: safeSector(db.schoolProfile?.educationSector),
+      recordType: 'ASSET',
+      name: asset.name,
+      refCode: asset.assetCode,
+      status: asset.lifecycleStage,
+      payload: asset,
+      createdBy: req.user?.id,
+    });
+    return res.status(201).json({ success: true, storage: 'POSTGRES_RELATIONAL', asset });
+  }
 
   db.v15Assets = db.v15Assets || [];
   db.v15Assets.unshift(asset);

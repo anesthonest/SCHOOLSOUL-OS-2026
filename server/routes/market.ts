@@ -17,7 +17,23 @@ import type {
   RoleType,
 } from '../../src/types';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v305MarketRepo } from '../db/relational/v305Repositories';
+import { v306MarketListingsRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const marketRouter = Router();
+marketRouter.use(requirePgOrAllowDevJson('market'));
+
+marketRouter.get('/pg-overview', requireAuth, async (req: Request, res: Response) => {
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) return res.json({ success: true, storage: 'JSON_FILE', listings: [], orders: [] });
+  const schoolId = String((req as any).user?.schoolId || getServerDB()?.schoolProfile?.id || 'school-001');
+  const [listings, orders] = await Promise.all([
+    v306MarketListingsRepo.listActive(pgExec, schoolId),
+    v305MarketRepo.listOrders(pgExec, schoolId),
+  ]);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', listings, orders });
+});
 
 const uuidv4 = () => crypto.randomUUID();
 

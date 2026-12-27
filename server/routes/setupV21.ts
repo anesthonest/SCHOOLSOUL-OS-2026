@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
   requireAuth,
@@ -520,5 +521,11 @@ router.get(
     });
   }
 );
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'setup-v21',
+  table: 'ss_v306_integration_configs',
+  defaultRecordType: 'SETUP_PROGRESS',
+});
 
 export default router;

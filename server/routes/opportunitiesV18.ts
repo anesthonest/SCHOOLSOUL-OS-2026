@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -333,6 +334,12 @@ router.post('/intelligence/recommendations', requirePermission('Opportunities Ex
   writeServerDB(db);
 
   res.json({ success: true, intelligence: signal });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'opportunities-v18',
+  table: 'ss_v306_network_records',
+  defaultRecordType: 'OPPORTUNITY_PROGRAM',
 });
 
 export default router;

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -430,6 +431,12 @@ router.post('/oversight/disputes', requirePermission('Group Management', 'Create
   db.v18OversightDisputes.unshift(dispute);
   writeServerDB(db);
   res.status(201).json({ success: true, dispute });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'groups-v18',
+  table: 'ss_v306_network_records',
+  defaultRecordType: 'INSTITUTION_GROUP',
 });
 
 export default router;

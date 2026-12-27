@@ -17,7 +17,25 @@ import {
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
 
+import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { v306CoreBridgeRepo, v306AcademicExtRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = express.Router();
+router.use(requirePgOrAllowDevJson('credentials'));
+
+router.get('/pg-transcripts', requireAuth, requirePermission('Verified Credentials', 'View'), async (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const pgExec = resolveOperationalPgExecutor();
+  if (!pgExec) {
+    return res.json({ success: true, storage: 'JSON_FILE', transcripts: [], extensions: [] });
+  }
+  const [transcripts, extensions] = await Promise.all([
+    v306CoreBridgeRepo.listTranscripts(pgExec, schoolId),
+    v306AcademicExtRepo.listBySchool(pgExec, schoolId, 'CREDENTIAL'),
+  ]);
+  return res.json({ success: true, storage: 'POSTGRES_RELATIONAL', transcripts, extensions });
+});
 
 const CREDENTIAL_SECRET = process.env.CREDENTIAL_HMAC_SECRET || JWT_SECRET;
 

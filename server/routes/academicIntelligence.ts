@@ -1,4 +1,5 @@
 import express from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import { GoogleGenAI } from '@google/genai';
 import { readServerDB, writeServerDB } from '../db/store';
 import {
@@ -585,6 +586,12 @@ router.patch('/projects/:id', requireAuth, requirePermission('Progression & Rese
 
   writeServerDB(db);
   res.json({ success: true, project });
+});
+
+attachV310PgDomainEndpoints(router, {
+  domain: 'academic-intelligence',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'EARLY_WARNING_SIGNAL',
 });
 
 export default router;

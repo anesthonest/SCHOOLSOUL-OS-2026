@@ -290,6 +290,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'v24-final-pre-deployment-pilot', label: 'Pre-Deployment Pilot (V24)', module: 'School Settings', icon: CheckSquare, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
   { id: 'v23-unified-education-os', label: 'Unified Education OS (V23)', module: 'School Settings', icon: Layers, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
   { id: 'v21-final-production-release', label: 'Production Release (V21)', module: 'School Settings', icon: ShieldCheck, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
+  { id: 'v37-quarantine-reconciliation', label: 'Legacy Quarantine (V37)', module: 'School Settings', icon: AlertTriangle, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
   { id: 'v20-vinexsah-control-center', label: 'VINEXSAH Control Center', module: 'School Settings', icon: Cpu, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
   { id: 'v19-deployment-success', label: 'Customer Success & Support', module: 'School Settings', icon: LifeBuoy, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },
   { id: 'v18-mobile-license-integration', label: 'Mobile License Sync (V18)', module: 'School Settings', icon: Smartphone, level: 10, levelName: 'LEVEL 10: SYSTEM ADMINISTRATION' },

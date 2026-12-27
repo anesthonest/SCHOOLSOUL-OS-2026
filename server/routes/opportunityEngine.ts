@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigrationHelper';
 import crypto from 'crypto';
 import { getServerDB, mutateServerDB } from '../db/store';
 import type {
@@ -1790,4 +1791,10 @@ opportunityRouter.get('/impact', (req: Request, res: Response) => {
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
+});
+
+attachV310PgDomainEndpoints(opportunityRouter, {
+  domain: 'opportunity-engine',
+  table: 'ss_v306_academic_extensions',
+  defaultRecordType: 'SKILL_EVIDENCE',
 });
