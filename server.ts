@@ -82,6 +82,7 @@ import v340PilotGateRoutes from './server/routes/v340PilotGate';
 import v350OperationsRoutes from './server/routes/v350Operations';
 import v360StagingRoutes from './server/routes/v360Staging';
 import v370InfrastructureRoutes from './server/routes/v370Infrastructure';
+import v400ReadinessRoutes from './server/routes/v400Readiness';
 import { requirePgOrAllowDevJson } from './server/db/relational/v306Repositories';
 import { setupLiveLearningWebSocket } from './server/services/liveLearningSocket';
 
@@ -191,6 +192,7 @@ async function startServer() {
   app.use('/api/v350', v350OperationsRoutes);
   app.use('/api/v360', v360StagingRoutes);
   app.use('/api/v370', v370InfrastructureRoutes);
+  app.use('/api/v400', v400ReadinessRoutes);
   app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 

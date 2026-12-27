@@ -249,6 +249,14 @@ export const ROUTE_SECURITY_MATRIX: Record<string, RouteSecurityRule> = {
     requiredAction: 'View',
     description: 'Administrator-only reconciliation and audit console for quarantined legacy records',
   },
+  'v40-staging-pilot-readiness': {
+    viewId: 'v40-staging-pilot-readiness',
+    title: 'Staging & Pilot Readiness (V40)',
+    module: 'School Settings',
+    allowedRoles: ['Super Administrator', 'ICT Administrator', 'Administrator', 'Headteacher', 'School Owner'],
+    requiredAction: 'View',
+    description: 'Administrator-only staging readiness matrix, 46-item acceptance console, and 18-step pilot onboarding audit',
+  },
   'v20-vinexsah-control-center': {
     viewId: 'v20-vinexsah-control-center',
     title: 'VINEXSAH Control Center (V20)',

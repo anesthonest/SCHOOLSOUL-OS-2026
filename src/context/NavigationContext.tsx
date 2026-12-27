@@ -124,6 +124,7 @@ export const SIMPLE_VIEW_LABELS: Record<string, string> = {
   'global-framework': 'Global Education Framework',
   'real-world-activation': 'Real-World Activation',
   'v37-quarantine-reconciliation': 'Legacy Quarantine Reconciliation',
+  'v40-staging-pilot-readiness': 'Staging & Pilot Readiness (V40)',
   'global-country-config': 'Country & Language',
   'qualification-mapping': 'Qualification Mapping',
   'institution-verification': 'School Verification',
