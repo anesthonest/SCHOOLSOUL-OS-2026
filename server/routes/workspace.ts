@@ -596,7 +596,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
         );
         const presentDays = attendanceRows.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
         const absentDays = attendanceRows.filter((a: any) => a.status === 'Absent').length;
-        const attendanceRate = attendanceRows.length > 0 ? Math.round((presentDays / attendanceRows.length) * 100) : 100;
+        const attendanceRate = attendanceRows.length > 0 ? Math.round((presentDays / attendanceRows.length) * 100) : null;
 
         const feeAccount = (db.studentFeeAccounts || []).find(
           (f: any) => belongsToTenant(f.schoolId, schoolId) && (f.studentId === child.id || f.studentId === child.studentId)
@@ -606,6 +606,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
             (p: any) =>
               belongsToTenant(p.schoolId, schoolId) &&
               p.ledgerScope !== 'SAAS_SUBSCRIPTION' &&
+              p.ledgerScope !== 'SCHOOL_MARKET' &&
               (p.studentId === child.id || p.studentId === child.studentId)
           )
           .slice(0, 6);
@@ -614,7 +615,11 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
           .slice(0, 6);
         const reportCards = (db.reportCards || [])
           .filter((rc: any) => belongsToTenant(rc.schoolId, schoolId) && (rc.studentId === child.id || rc.studentId === child.studentId))
-          .slice(0, 4);
+          .slice(0, 4)
+          .map((rc: any) => ({
+            ...rc,
+            pdfUrl: `/api/academics/report-cards/${encodeURIComponent(rc.id)}/pdf`,
+          }));
         const recentResults = (db.studentMarks || [])
           .filter((m: any) => belongsToTenant(m.schoolId, schoolId) && (m.studentId === child.id || m.studentId === child.studentId))
           .slice(0, 10);
@@ -626,19 +631,26 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
           fullName: child.fullName,
           classGrade: child.classGrade,
           stream: child.stream || '',
-          residenceType: child.residenceType || 'Day',
+          residenceType: child.residenceType || '',
           status: child.status || 'Active',
           attendanceSummary: {
+            state: attendanceRows.length > 0 ? 'AVAILABLE' : 'NOT_RECORDED',
             totalDays: attendanceRows.length,
             presentDays,
             absentDays,
             attendanceRate,
           },
           feeSummary: {
+            state: feeAccount ? 'AVAILABLE' : 'NOT_RECORDED',
             totalBilledUGX: Number(feeAccount?.netBilledUGX || feeAccount?.totalBilledUGX || 0),
             totalPaidUGX: Number(feeAccount?.totalPaidUGX || 0),
             outstandingBalanceUGX: Number(feeAccount?.outstandingBalanceUGX || 0),
-            status: feeAccount?.status || 'Unpaid',
+            status: feeAccount?.status || 'No Fee Account',
+            statementPdfUrl: feeAccount ? `/api/finance/accounts/${encodeURIComponent(child.id)}/statement-pdf` : null,
+            clearancePdfUrl:
+              feeAccount && Number(feeAccount.outstandingBalanceUGX || 0) === 0
+                ? `/api/finance/accounts/${encodeURIComponent(child.id)}/clearance-pdf`
+                : null,
           },
           recentPayments,
           receipts,
@@ -678,7 +690,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
           )
         : [];
       const presentDays = attendanceRows.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
-      const attendanceRate = attendanceRows.length > 0 ? Math.round((presentDays / attendanceRows.length) * 100) : 100;
+      const attendanceRate = attendanceRows.length > 0 ? Math.round((presentDays / attendanceRows.length) * 100) : null;
       const ownMarks = me
         ? (db.studentMarks || []).filter(
             (m: any) => belongsToTenant(m.schoolId, schoolId) && (m.studentId === me.id || m.studentId === me.studentId)
@@ -720,6 +732,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
           maxCreditsPerSemester: rulesConfig.maxCreditsPerSemester,
         } : undefined,
         attendanceSummary: {
+          state: attendanceRows.length > 0 ? 'AVAILABLE' : 'NOT_RECORDED',
           totalDays: attendanceRows.length,
           presentDays,
           absentDays: attendanceRows.filter((a: any) => a.status === 'Absent').length,
@@ -734,12 +747,12 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
             { id: 'programme', label: 'My Programme', value: me ? `${me.programmeName || me.classGrade}` : 'Not Linked', format: 'text', targetView: 'students' },
             { id: 'courses', label: 'Registered Courses', value: courseRegs.filter((cr: any) => cr.status !== 'Dropped').length, format: 'number', targetView: 'subject-management' },
             { id: 'credits', label: 'Credits Earned / GPA', value: `${earnedCredits} cr · CGPA ${cgpa.toFixed(2)}`, format: 'text', targetView: 'certificates-transcripts' },
-            { id: 'attendance', label: 'Lecture Attendance', value: `${attendanceRate}%`, format: 'text', targetView: 'student-attendance' },
+            { id: 'attendance', label: 'Lecture Attendance', value: attendanceRate === null ? 'Not Recorded' : `${attendanceRate}%`, format: 'text', targetView: 'student-attendance' },
           ]
         : [
             { id: 'class', label: `My ${terminology.cohortSingular}`, value: me ? `${me.classGrade} ${me.stream || ''}`.trim() : 'Not Linked', format: 'text', targetView: 'students' },
             { id: 'subjects', label: `My ${terminology.unitPlural}`, value: subjects.length, format: 'number', targetView: 'subject-management' },
-            { id: 'attendance', label: 'My Attendance', value: `${attendanceRate}%`, format: 'text', targetView: 'student-attendance' },
+            { id: 'attendance', label: 'My Attendance', value: attendanceRate === null ? 'Not Recorded' : `${attendanceRate}%`, format: 'text', targetView: 'student-attendance' },
             { id: 'reports', label: `My ${terminology.reportLabel}s`, value: ownReportCards.length, format: 'number', targetView: 'report-cards' },
           ];
       return res.json(basePayload);
@@ -983,7 +996,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
     // HEADTEACHER, DEPUTY HEADTEACHER & SCHOOL OWNER / ADMIN
     const totalStaffCount = (db.staff || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId)).length;
     const presentTodayCount = attendanceToday.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
-    const attendanceRateToday = attendanceToday.length > 0 ? Math.round((presentTodayCount / attendanceToday.length) * 100) : 100;
+    const attendanceRateToday = attendanceToday.length > 0 ? Math.round((presentTodayCount / attendanceToday.length) * 100) : null;
     const canViewFinance = allUserRoles.some((r) => hasServerPermission(db, r, 'Financial Reporting', 'View'));
 
     const pendingReversals = (db.feeAdjustments || []).filter(

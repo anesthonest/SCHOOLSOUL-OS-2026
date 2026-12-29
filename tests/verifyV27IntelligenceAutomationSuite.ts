@@ -116,7 +116,11 @@ async function main() {
 
   // Boot isolated PGlite
   const reqCjs = createRequire(import.meta.url);
-  const { PGlite } = reqCjs('/tmp/v22-pgtest/node_modules/@electric-sql/pglite');
+  let PGlite: any;
+  for (const c of ['@electric-sql/pglite', '/tmp/v22-pgtest/node_modules/@electric-sql/pglite']) {
+    try { PGlite = reqCjs(c).PGlite; if (PGlite) break; } catch {}
+  }
+  if (!PGlite) throw new Error('@electric-sql/pglite not found. Run npm install.');
   const pg = new PGlite();
   const exec = wrapPglite(pg);
 

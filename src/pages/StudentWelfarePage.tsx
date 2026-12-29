@@ -20,6 +20,7 @@ import {
 import { fetchAllStudents } from '../services/studentApi';
 import { useAuth } from '../context/AuthContext';
 import { resolveInstitutionSector } from '../services/sectorConfig';
+import { SecondaryBoardingOpsPanel } from '../components/operations/SectorOperationsPanels';
 import type {
   WelfareObservation,
   DormitoryRecord,
@@ -531,6 +532,8 @@ export const StudentWelfarePage: React.FC = () => {
       )}
 
       {/* Modal: Issue Exeat Pass */}
+      {sectorInfo.sector === 'SECONDARY' && <SecondaryBoardingOpsPanel students={students} />}
+
       {showExeatModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs">
           <form onSubmit={handleCreateExeat} className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-3 text-xs text-white">

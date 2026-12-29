@@ -1,10 +1,4 @@
-import { readServerDB, writeServerDB, initServerDatabase } from '../db/store';
-import {
-  marketRouter,
-  validateMagicBytes,
-  MEDIA_CONFIG,
-  getSchoolId,
-} from '../routes/market';
+import { createIsolatedTestEnv } from './helpers/isolatedTestEnv';
 import type {
   MarketplaceItem,
   MarketplaceProductImage,
@@ -35,11 +29,16 @@ export async function runMarketMediaSuite(): Promise<TestResult[]> {
   console.log('🛡️ RUNNING SCHOOL MARKET MEDIA & SECURITY AUDIT TEST SUITE');
   console.log('================================================================\n');
 
-  await initServerDatabase();
-  const db = readServerDB();
+  const isolated = createIsolatedTestEnv({ prefix: 'schoolsoul-market-media-test-', copyLiveDb: true });
+  try {
+    const { readServerDB, writeServerDB, initServerDatabase } = await import('../db/store');
+    const { validateMagicBytes, MEDIA_CONFIG } = await import('../routes/market');
 
-  const schoolA = 'school-market-tenant-A';
-  const schoolB = 'school-market-tenant-B';
+    await initServerDatabase();
+    const db = readServerDB();
+
+    const schoolA = 'school-market-tenant-A';
+    const schoolB = 'school-market-tenant-B';
 
   // =========================================================
   // SECTION 1: SECURITY & VALIDATION TESTS (24 TEST CASES)
@@ -526,7 +525,11 @@ export async function runMarketMediaSuite(): Promise<TestResult[]> {
   console.log(`🏁 TEST SUITE COMPLETE: ${testResults.filter((r) => r.status === 'PASS').length} / ${testResults.length} PASSED`);
   console.log('================================================================\n');
 
-  return testResults;
+    isolated.assertLiveDbUnchanged();
+    return testResults;
+  } finally {
+    isolated.cleanup();
+  }
 }
 
 // Auto-run if executed directly

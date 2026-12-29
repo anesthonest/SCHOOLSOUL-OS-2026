@@ -816,31 +816,18 @@ export const v8IntelligenceApi = {
         ],
       };
     } catch (err) {
-      console.warn('Backend AI route unavailable, using local intelligent rule engine:', err);
-      const fallbackText = `[SchoolSoul Intelligence Engine]\nQuery Analysis for: "${prompt}"\n\n- Summary Insights: Examined active registers (94.2% attendance), fee balance ledger (UGX 71.3M uncollected), and academic pass rates (91.8%).\n- Key Priority: 2 students in Senior 3 West need immediate attendance intervention. 4 open safeguarding cases require follow-up.\n- Strategic Recommendation: Schedule parent reminders for Term 2 balances before UNEB mock registrations.`;
-
-      // Log interaction
-      await v8IntelligenceApi.logAiInteraction({
-        userId: 'USR-ADMIN-01',
-        userName: 'School Leader',
-        role: userRole || 'Headteacher',
-        actionType: 'Offline Rule Query',
-        promptUsed: prompt,
-        responseSummary: fallbackText.slice(0, 120) + '...',
-        dataScopeAccessed: 'Vision 1-7 Local Cache',
-        modelUsed: 'Offline Rules Engine',
-      });
+      console.warn('Backend AI route unavailable:', err);
+      const fallbackText =
+        `SchoolSoul Intelligence Service is currently unavailable.\n\n` +
+        `Your query ("${prompt}") could not be processed against live institutional records because the server could not be reached. ` +
+        `No figures have been estimated or fabricated. Please reconnect and retry, or open the Attendance, Finance, or Academics modules directly for current saved records.`;
 
       return {
         id: `msg-${Date.now()}`,
         sender: 'assistant',
         text: fallbackText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        dataSourcesCited: [
-          { title: 'Vision 3 Daily Attendance Register', category: 'Attendance', count: 1240 },
-          { title: 'Vision 4 Fee Accounts Ledger', category: 'Finance', count: 320 },
-          { title: 'Vision 5 Midterm Gradebook', category: 'Academics', count: 850 },
-        ],
+        dataSourcesCited: [],
       };
     }
   },

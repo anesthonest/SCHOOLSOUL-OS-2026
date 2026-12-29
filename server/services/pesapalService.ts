@@ -12,6 +12,7 @@
  */
 
 import crypto from 'crypto';
+import { resolveTrustedAppBaseUrl } from '../config/environmentValidator';
 import { normalizePhoneNumber, getPaymentMethodDisplayName } from '../utils/paymentRoutingUtils';
 import type {
   PaymentProvider,
@@ -207,10 +208,11 @@ export class PesapalPaymentProvider implements PaymentProvider {
     const ipnId = process.env.PESAPAL_IPN_ID || '';
     const paymentsEnabled = process.env.PAYMENTS_ENABLED === 'true';
     
-    // Resolve host URL for callback and IPN
-    const appBaseUrl = process.env.APP_URL || 'https://ais-dev-ioqtaww2wrsgv5y3hif4v5-945644866497.europe-west2.run.app';
-    const callbackUrl = `${appBaseUrl}/billing/pesapal/callback`;
-    const ipnUrl = `${appBaseUrl}/api/billing/pesapal/ipn`;
+    // Resolve trusted server host URL for callback and IPN (never fall back to a development preview URL)
+    const trustedBase = resolveTrustedAppBaseUrl();
+    const appBaseUrl = trustedBase.valid && trustedBase.url ? trustedBase.url : '';
+    const callbackUrl = appBaseUrl ? `${appBaseUrl}/billing/pesapal/callback` : '';
+    const ipnUrl = appBaseUrl ? `${appBaseUrl}/api/billing/pesapal/ipn` : '';
 
     return {
       environment,
@@ -369,6 +371,10 @@ export class PesapalPaymentProvider implements PaymentProvider {
 
     if (!ipnId) {
       throw new Error('Pesapal IPN ID is not configured. Please register an IPN first via the Platform Diagnostic Center.');
+    }
+
+    if (!this.config.callbackUrl) {
+      throw new Error('Trusted APP_URL is not configured for Pesapal callback_url. Set a valid HTTPS APP_URL before initiating payments.');
     }
 
     // Phone number validation & normalization to E.164 without dashes or spaces

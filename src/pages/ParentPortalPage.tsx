@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchWorkspaceDashboard, type WorkspaceDashboardPayload } from '../services/workspaceApi';
+import { getAuthHeaders } from '../services/api';
+import { downloadAuthenticatedPdf } from '../services/pdfDownloadHelper';
 import { formatUGX } from '../services/financeApi';
 import { getSectorTerminology } from '../services/sectorConfig';
 
@@ -27,13 +29,26 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
   const [workspace, setWorkspace] = useState<WorkspaceDashboardPayload | null>(null);
   const [selectedChildId, setSelectedChildId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'overview' | 'academics' | 'fees' | 'attendance'>('overview');
+  const [enrichedPortal, setEnrichedPortal] = useState<any | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const flashNotice = (type: 'success' | 'error', text: string) => {
+    setPdfNotice({ type, text });
+    setTimeout(() => setPdfNotice(null), 4000);
+  };
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const ws = await fetchWorkspaceDashboard(user, activeRole);
+      const [ws, enrichedRes] = await Promise.all([
+        fetchWorkspaceDashboard(user, activeRole),
+        fetch('/api/v306/ops/portal/parent', { headers: getAuthHeaders() })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
       setWorkspace(ws);
-      const kids = ws.linkedChildren || [];
+      setEnrichedPortal(enrichedRes);
+      const kids = ws.linkedChildren || enrichedRes?.children || [];
       if (kids.length > 0 && !kids.some((c: any) => c.id === selectedChildId)) {
         setSelectedChildId(kids[0].id);
       }
@@ -50,11 +65,32 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
 
   const children = workspace?.linkedChildren || [];
   const selectedChild = children.find((c: any) => c.id === selectedChildId) || children[0] || null;
+  const enrichedChild =
+    (enrichedPortal?.children || []).find((c: any) => c.id === selectedChild?.id) || null;
   const schoolName = workspace?.school?.schoolName || schoolProfile?.schoolName || 'SchoolSoul OS';
-  const notices = workspace?.notices || [];
-  const latestReport = selectedChild?.reportCards?.[0] || null;
+  const notices = (workspace?.notices?.length ? workspace.notices : enrichedPortal?.announcements) || [];
+  const latestReport = selectedChild?.reportCards?.[0] || enrichedChild?.reportCards?.[0] || null;
   const recentResults = selectedChild?.recentResults || [];
   const recentPayments = selectedChild?.recentPayments || [];
+  const timetableSlots = enrichedChild?.timetable || [];
+  const hasAttendance =
+    typeof selectedChild?.attendanceSummary?.attendanceRate === 'number' &&
+    Number(selectedChild?.attendanceSummary?.totalDays || 0) > 0;
+  const attendanceLabel = hasAttendance
+    ? `${selectedChild.attendanceSummary.attendanceRate}%`
+    : 'Not Recorded';
+  const hasFeeAccount = selectedChild?.feeSummary?.state !== 'NOT_RECORDED' && enrichedChild?.fees?.state !== 'NOT_RECORDED';
+  const balanceDue = Number(selectedChild?.feeSummary?.outstandingBalanceUGX ?? enrichedChild?.fees?.outstandingBalanceUGX ?? 0);
+  const statementPdfUrl =
+    selectedChild?.feeSummary?.statementPdfUrl ||
+    enrichedChild?.fees?.statementPdfUrl ||
+    (selectedChild && hasFeeAccount ? `/api/finance/accounts/${encodeURIComponent(selectedChild.id)}/statement-pdf` : null);
+  const clearancePdfUrl =
+    selectedChild?.feeSummary?.clearancePdfUrl ||
+    enrichedChild?.fees?.clearancePdfUrl ||
+    (selectedChild && hasFeeAccount && balanceDue === 0
+      ? `/api/finance/accounts/${encodeURIComponent(selectedChild.id)}/clearance-pdf`
+      : null);
 
   if (loading) {
     return (
@@ -110,6 +146,18 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
         </div>
       </div>
 
+      {pdfNotice && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold ${
+            pdfNotice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-700 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          {pdfNotice.text}
+        </div>
+      )}
+
       {/* Empty State if no children linked */}
       {!selectedChild ? (
         <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
@@ -154,13 +202,13 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
               <div className="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-right">
                 <span className="text-[11px] font-semibold text-slate-400 block">Outstanding Fees</span>
                 <span className="text-sm font-bold text-amber-400 tabular-nums">
-                  {formatUGX(Number(selectedChild.feeSummary?.outstandingBalanceUGX || 0))}
+                  {hasFeeAccount ? formatUGX(balanceDue) : 'Not Recorded'}
                 </span>
               </div>
               <div className="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-right">
                 <span className="text-[11px] font-semibold text-slate-400 block">Attendance</span>
-                <span className="text-sm font-bold text-emerald-400 tabular-nums">
-                  {selectedChild.attendanceSummary?.attendanceRate ?? 100}%
+                <span className={`text-sm font-bold tabular-nums ${hasAttendance ? 'text-emerald-400' : 'text-slate-400'}`}>
+                  {attendanceLabel}
                 </span>
               </div>
             </div>
@@ -200,8 +248,10 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
                   </h3>
                   <div className="flex items-center justify-between text-xs bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
                     <span className="text-slate-500 dark:text-slate-400">Days Present</span>
-                    <strong className="text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">
-                      {selectedChild.attendanceSummary?.presentDays ?? 0} / {selectedChild.attendanceSummary?.totalDays ?? 0} ({selectedChild.attendanceSummary?.attendanceRate ?? 100}%)
+                    <strong className={`${hasAttendance ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'} font-bold tabular-nums`}>
+                      {hasAttendance
+                        ? `${selectedChild.attendanceSummary.presentDays} / ${selectedChild.attendanceSummary.totalDays} (${attendanceLabel})`
+                        : 'Not Recorded'}
                     </strong>
                   </div>
                 </div>
@@ -278,12 +328,30 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
                 </div>
 
                 {latestReport && !latestReport.isFeeBlocked && (
-                  <button
-                    onClick={() => window.print()}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 self-start"
-                  >
-                    <Download className="w-4 h-4" /> Print Report Card
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 self-start">
+                    <button
+                      onClick={async () => {
+                        try {
+                          const pdfUrl =
+                            latestReport.pdfUrl ||
+                            `/api/academics/report-cards/${encodeURIComponent(latestReport.id)}/pdf`;
+                          await downloadAuthenticatedPdf(pdfUrl, `report-card-${latestReport.id}.pdf`);
+                          flashNotice('success', 'Official report card PDF downloaded.');
+                        } catch (err: any) {
+                          flashNotice('error', err?.message || 'Unable to download report card PDF.');
+                        }
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2"
+                    >
+                      <Download className="w-4 h-4" /> Download PDF
+                    </button>
+                    <button
+                      onClick={() => window.print()}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white text-xs font-semibold border border-slate-200 dark:border-slate-700 flex items-center gap-2"
+                    >
+                      <FileText className="w-4 h-4" /> Print
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -366,14 +434,52 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Fee Statement &amp; Payments
                 </h3>
-                {onNavigate && (
-                  <button
-                    onClick={() => onNavigate('payment-processing')}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2 self-start"
-                  >
-                    <Smartphone className="w-4 h-4" /> Pay School Fees
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2 self-start">
+                  {statementPdfUrl && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await downloadAuthenticatedPdf(
+                            statementPdfUrl,
+                            `fee-statement-${selectedChild.admissionNumber || selectedChild.id}.pdf`
+                          );
+                          flashNotice('success', 'Official fee statement PDF downloaded.');
+                        } catch (err: any) {
+                          flashNotice('error', err?.message || 'Unable to download fee statement PDF.');
+                        }
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-2"
+                    >
+                      <Download className="w-4 h-4" /> Statement PDF
+                    </button>
+                  )}
+                  {clearancePdfUrl && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await downloadAuthenticatedPdf(
+                            clearancePdfUrl,
+                            `fee-clearance-${selectedChild.admissionNumber || selectedChild.id}.pdf`
+                          );
+                          flashNotice('success', 'Fee clearance certificate PDF downloaded.');
+                        } catch (err: any) {
+                          flashNotice('error', err?.message || 'Unable to download clearance certificate.');
+                        }
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2"
+                    >
+                      <FileText className="w-4 h-4" /> Clearance PDF
+                    </button>
+                  )}
+                  {onNavigate && (
+                    <button
+                      onClick={() => onNavigate('payment-processing')}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-2"
+                    >
+                      <Smartphone className="w-4 h-4" /> Pay School Fees
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
@@ -433,8 +539,8 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
               </h3>
               <p className="text-slate-600 dark:text-slate-300">
                 Attendance rate for {selectedChild.fullName}:{' '}
-                <strong className="text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {selectedChild.attendanceSummary?.attendanceRate ?? 100}%
+                <strong className={`${hasAttendance ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'} tabular-nums`}>
+                  {attendanceLabel}
                 </strong>
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -457,6 +563,26 @@ export const ParentPortalPage: React.FC<ParentPortalPageProps> = ({ onNavigate }
                   </span>
                 </div>
               </div>
+              {timetableSlots.length > 0 && (
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                    Class Timetable
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {timetableSlots.slice(0, 8).map((slot: any, idx: number) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between"
+                      >
+                        <span className="font-semibold text-slate-900 dark:text-white">{slot.subjectName}</span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {slot.day} {slot.startTime}-{slot.endTime}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>

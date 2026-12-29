@@ -23,9 +23,9 @@ export const SmsEnginePage: React.FC = () => {
 
   // Dispatch Form State
   const [recipientScope, setRecipientScope] = useState<'individual' | 'class' | 'school'>('individual');
-  const [phoneInput, setPhoneInput] = useState('+256772123456');
-  const [nameInput, setNameInput] = useState('Mugisha David');
-  const [messageContent, setMessageContent] = useState('Vinexsah High School: Term 1 Parent-Teacher Consultative Meeting will be held on Friday Aug 5th.');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [messageContent, setMessageContent] = useState('');
   const [selectedProvider, setSelectedProvider] = useState<'AfricasTalking' | 'Twilio' | 'AirtelUganda' | 'MtnUganda'>('AfricasTalking');
   const [triggerType, setTriggerType] = useState<SmsLog['triggerType']>('Manual');
   const [isSending, setIsSending] = useState(false);

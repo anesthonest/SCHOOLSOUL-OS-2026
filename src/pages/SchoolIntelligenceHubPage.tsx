@@ -13,16 +13,16 @@ import {
   Award,
   Layers,
   RefreshCw,
-  Sliders,
   AlertTriangle,
-  Cpu,
+  Download,
+  GraduationCap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchWorkspaceDashboard } from '../services/workspaceApi';
-import { fetchV7FinanceDashboard, formatUGX } from '../services/financeApi';
-import { fetchAttendanceSummary } from '../services/attendanceApi';
-import { v8IntelligenceApi } from '../services/v8IntelligenceApi';
-import { isServerOnline } from '../services/api';
+import {
+  fetchLiveSchoolIntelligence,
+  downloadIntelligenceCsv,
+  type LiveSchoolIntelligence,
+} from '../services/liveAnalyticsApi';
 import { V27IntelligenceHubBar } from '../components/V27Panels';
 import { EDUCATION_SECTOR_PRESETS, getSectorTerminology, resolveInstitutionSector } from '../services/sectorConfig';
 
@@ -30,7 +30,6 @@ interface SchoolIntelligenceHubPageProps {
   onNavigate: (view: string) => void;
 }
 
-type HorizonFilter = '1M' | '6M' | '1Y';
 type ScopeFilter = 'All' | 'Academics' | 'Finance' | 'Welfare';
 
 export const SchoolIntelligenceHubPage: React.FC<SchoolIntelligenceHubPageProps> = ({
@@ -40,51 +39,21 @@ export const SchoolIntelligenceHubPage: React.FC<SchoolIntelligenceHubPageProps>
   const sectorInfo = resolveInstitutionSector(schoolProfile);
   const terms = getSectorTerminology(schoolProfile);
   const sectorShortLabel = EDUCATION_SECTOR_PRESETS[sectorInfo.sector].shortLabel;
-  const [horizon, setHorizon] = useState<HorizonFilter>('6M');
-  const [scope, setScope] = useState<ScopeFilter>('All');
-  const [collectionTargetShift, setCollectionTargetShift] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [serverConnected, setServerConnected] = useState<boolean>(false);
 
-  const [studentsCount, setStudentsCount] = useState<number>(0);
-  const [attendanceRate, setAttendanceRate] = useState<number>(0);
-  const [totalBilledUGX, setTotalBilledUGX] = useState<number>(0);
-  const [totalCollectedUGX, setTotalCollectedUGX] = useState<number>(0);
-  const [openRisksCount, setOpenRisksCount] = useState<number>(0);
-  const [activeAiFeaturesCount, setActiveAiFeaturesCount] = useState<number>(0);
-  const [sipGoalsCount, setSipGoalsCount] = useState<number>(0);
+  const [scope, setScope] = useState<ScopeFilter>('All');
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [intel, setIntel] = useState<LiveSchoolIntelligence | null>(null);
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
 
   const loadIntelligenceData = async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [online, ws, fin, att, risks, goals, gov] = await Promise.all([
-        isServerOnline().catch(() => false),
-        fetchWorkspaceDashboard(user, activeRole).catch(() => null),
-        fetchV7FinanceDashboard().catch(() => null),
-        fetchAttendanceSummary().catch(() => null),
-        v8IntelligenceApi.getRiskDetectionAlerts().catch(() => []),
-        v8IntelligenceApi.getStrategicGoals().catch(() => []),
-        v8IntelligenceApi.getAiGovernanceSettings().catch(() => []),
-      ]);
-
-      setServerConnected(Boolean(online));
-
-      const kpiStudents = ws?.kpis?.find((k) => k.id === 'students')?.value;
-      setStudentsCount(Number(kpiStudents ?? 0));
-
-      const attRate = Number(att?.attendanceRate ?? att?.summary?.attendanceRate ?? 0);
-      setAttendanceRate(Number.isFinite(attRate) ? Math.round(attRate * 10) / 10 : 0);
-
-      const billed = Number(fin?.summary?.totalBilledUGX ?? fin?.totalBilledUGX ?? 0);
-      const collected = Number(fin?.summary?.totalCollectedUGX ?? fin?.totalCollectedUGX ?? 0);
-      setTotalBilledUGX(billed);
-      setTotalCollectedUGX(collected);
-
-      setOpenRisksCount(risks.filter((r) => r.status !== 'Resolved').length);
-      setSipGoalsCount(goals.length);
-      setActiveAiFeaturesCount(gov.filter((g) => g.isEnabled).length);
-    } catch (err) {
-      console.error('Failed to load School Intelligence Hub metrics:', err);
+      const data = await fetchLiveSchoolIntelligence();
+      setIntel(data);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load live school intelligence.');
     } finally {
       setLoading(false);
     }
@@ -94,323 +63,262 @@ export const SchoolIntelligenceHubPage: React.FC<SchoolIntelligenceHubPageProps>
     loadIntelligenceData();
   }, [user?.id, activeRole]);
 
-  const baseCollectionRate = totalBilledUGX > 0 ? Math.round((totalCollectedUGX / totalBilledUGX) * 1000) / 10 : 0;
-  const horizonMultiplier = horizon === '1M' ? 1 : horizon === '6M' ? 2 : 3;
-
-  const simulatedMetrics = useMemo(() => {
-    const adjustedRate = Math.min(100, Math.max(0, baseCollectionRate + collectionTargetShift));
-    const projectedRevenue = Math.round(((totalBilledUGX * adjustedRate) / 100) * horizonMultiplier);
-    const baselineRevenue = totalCollectedUGX * horizonMultiplier;
-    const cashflowDelta = projectedRevenue - baselineRevenue;
-    return {
-      adjustedRate: Math.round(adjustedRate * 10) / 10,
-      projectedRevenue,
-      cashflowDelta,
-    };
-  }, [baseCollectionRate, collectionTargetShift, totalBilledUGX, totalCollectedUGX, horizonMultiplier]);
-
-  const v8Modules = [
-    {
-      id: 'executive-cockpit',
-      title: '1. Executive Growth Cockpit',
-      description: 'Central decision-support system synthesizing KPIs across enrolment, attendance, pass rates, fee collections, and safeguarding.',
-      icon: BarChart3,
-      color: 'from-blue-600 to-indigo-600',
-      badge: 'Master Cockpit',
-      scope: 'All' as ScopeFilter,
-    },
-    {
-      id: 'ai-assistant',
-      title: '2. AI Assistant & Report Generator',
-      description: 'Natural language operational queries, citation-grounded answers, and editable executive report drafts ready for export.',
-      icon: Bot,
-      color: 'from-purple-600 to-pink-600',
-      badge: serverConnected ? 'Gemini AI' : 'Local Engine',
-      scope: 'All' as ScopeFilter,
-    },
-    {
-      id: 'student-intelligence',
-      title: '3. Student Success & Risk Radar',
-      description: 'Predictive analytics engine for attendance risk, academic decline, welfare concerns, and fee default probability.',
-      icon: Users,
-      color: 'from-rose-600 to-amber-600',
-      badge: 'Early Warning',
-      scope: 'Welfare' as ScopeFilter,
-    },
-    {
-      id: 'teacher-intelligence',
-      title: '4. Teacher Intelligence & CPD',
-      description: 'Workload balancing index, lesson scheme completion, marking timeliness, student outcomes, and peer mentoring.',
-      icon: Award,
-      color: 'from-emerald-600 to-teal-600',
-      badge: 'Staff Load',
-      scope: 'Academics' as ScopeFilter,
-    },
-    {
-      id: 'financial-intelligence',
-      title: '5. Financial Intelligence & Simulator',
-      description: 'Revenue vs expense forecasts, fee balance age analysis, and interactive what-if scenario planners.',
-      icon: DollarSign,
-      color: 'from-emerald-600 to-blue-600',
-      badge: 'Cash Flow',
-      scope: 'Finance' as ScopeFilter,
-    },
-    {
-      id: 'performance-analytics',
-      title: '6. Performance & Resource Intelligence',
-      description: 'Cross-analysis matrices across terms, classes, departments, ICT lab utilization, and school transport occupancy.',
-      icon: Layers,
-      color: 'from-indigo-600 to-purple-600',
-      badge: 'Cross Matrix',
-      scope: 'Academics' as ScopeFilter,
-    },
-    {
-      id: 'improvement-tracker',
-      title: '7. School Improvement Plan (SIP)',
-      description: 'Strategic 5-year goals, annual objectives, department action items, staff ownership, and evidence uploads.',
-      icon: CheckSquare,
-      color: 'from-blue-600 to-cyan-600',
-      badge: 'Goals & KPIs',
-      scope: 'Academics' as ScopeFilter,
-    },
-    {
-      id: 'board-reporting',
-      title: '8. Board & Executive Reporting',
-      description: 'One-click executive board packs, PTA briefs, and Ministry inspection compliance reports with PDF / Excel exports.',
-      icon: Building2,
-      color: 'from-purple-600 to-indigo-600',
-      badge: 'Board Packs',
-      scope: 'Finance' as ScopeFilter,
-    },
-    {
-      id: 'knowledge-centre',
-      title: '9. Knowledge Centre & Policy Search',
-      description: 'Institutional repository of safeguarding policies, SOPs, circulars, meeting minutes, and staff handbooks.',
-      icon: BookOpen,
-      color: 'from-teal-600 to-emerald-600',
-      badge: 'Repository',
-      scope: 'Welfare' as ScopeFilter,
-    },
-    {
-      id: 'ai-governance',
-      title: '10. Security & AI Governance Controls',
-      description: 'AI feature toggles, human-in-the-loop safeguards, confidence thresholds, and prompt audit logs.',
-      icon: Lock,
-      color: 'from-slate-700 to-slate-900',
-      badge: 'Audit & Safety',
-      scope: 'Welfare' as ScopeFilter,
-    },
+  const modules = [
+    { id: 'executive-cockpit', title: 'Executive Growth Cockpit', description: 'Institutional KPIs across enrolment, attendance, marks, and collections.', icon: BarChart3, color: 'from-blue-600 to-indigo-600', scope: 'All' as ScopeFilter },
+    { id: 'ai-assistant', title: 'AI Assistant & Reports', description: 'Query institutional records and draft executive reports.', icon: Bot, color: 'from-purple-600 to-pink-600', scope: 'All' as ScopeFilter },
+    { id: 'student-intelligence', title: 'Student Success & Risk', description: 'Evidence-based attendance, academic, and welfare review.', icon: Users, color: 'from-rose-600 to-amber-600', scope: 'Welfare' as ScopeFilter },
+    { id: 'teacher-intelligence', title: 'Teacher Workload & CPD', description: 'Assigned classes, subjects, staff attendance, and CPD.', icon: Award, color: 'from-emerald-600 to-teal-600', scope: 'Academics' as ScopeFilter },
+    { id: 'financial-intelligence', title: 'Financial Intelligence', description: 'Historical income vs expenditure, ageing, 3-ledger separation & forecast.', icon: DollarSign, color: 'from-emerald-600 to-blue-600', scope: 'Finance' as ScopeFilter },
+    { id: 'performance-analytics', title: 'Performance Analytics', description: 'Cross-analysis across terms, classes, and departments.', icon: Layers, color: 'from-indigo-600 to-purple-600', scope: 'Academics' as ScopeFilter },
+    { id: 'improvement-tracker', title: 'School Improvement Plan', description: 'Goals, objectives, departmental actions, and tracking.', icon: CheckSquare, color: 'from-blue-600 to-cyan-600', scope: 'Academics' as ScopeFilter },
+    { id: 'board-reporting', title: 'Board Reporting', description: 'Board briefs and compliance reports from saved records.', icon: Building2, color: 'from-purple-600 to-indigo-600', scope: 'Finance' as ScopeFilter },
+    { id: 'knowledge-centre', title: 'Knowledge Centre', description: 'Policies, SOPs, circulars, and handbooks.', icon: BookOpen, color: 'from-teal-600 to-emerald-600', scope: 'Welfare' as ScopeFilter },
+    { id: 'ai-governance', title: 'AI Governance Controls', description: 'Feature toggles, safeguards, and prompt audit logs.', icon: Lock, color: 'from-slate-700 to-slate-900', scope: 'Welfare' as ScopeFilter },
   ];
 
   const visibleModules = useMemo(() => {
-    if (scope === 'All') return v8Modules;
-    return v8Modules.filter((m) => m.scope === scope || m.scope === 'All');
-  }, [scope, serverConnected]);
+    if (scope === 'All') return modules;
+    return modules.filter((m) => m.scope === scope || m.scope === 'All');
+  }, [scope]);
+
+  const secIntel = intel?.academics?.sectorIntelligence || {};
+  const excludedCount =
+    (intel?.provenance?.students?.excludedFromRealMetrics || 0) +
+    (intel?.provenance?.attendance?.excludedFromRealMetrics || 0) +
+    (intel?.provenance?.marks?.excludedFromRealMetrics || 0);
 
   return (
     <div className="space-y-6 text-slate-900 dark:text-slate-100 pb-12">
-      {/* Header Banner */}
+      {/* Header */}
       <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-blue-600 dark:text-blue-400 font-semibold">
+          <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-semibold">
             <Sparkles className="w-4 h-4" />
-            <span>Intelligence Core &middot; {sectorShortLabel}</span>
-            <span className="text-slate-400">&middot;</span>
-            <span className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 font-medium">
-              <Cpu className="w-3.5 h-3.5 text-purple-500" />
-              {serverConnected
-                ? 'Gemini Proxy Ready + Deterministic Engine'
-                : 'Local Deterministic Intelligence Engine'}
-            </span>
+            <span>Live Intelligence Core &middot; {sectorShortLabel}</span>
           </div>
           <span className="font-mono text-slate-500 dark:text-slate-400">
-            {schoolProfile?.schoolName || 'VINEXSAH TECHNOLOGIES'} &middot; SchoolSoul V10.0
+            {intel?.schoolName || schoolProfile?.schoolName || 'SchoolSoul OS'}
           </span>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {terms.institutionNoun} Intelligence, Growth Cockpit &amp; AI Assistant
+            {terms.institutionNoun} Intelligence &amp; Academic Analytics
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-3xl leading-relaxed">
-            Real operational telemetry synthesized into live predictive risk alerts, interactive cash-flow projections, and executive board briefs.
+          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+            Live enrolment, attendance, academic performance, teacher workload, and evidence-backed early warnings computed directly from saved institutional records.
           </p>
         </div>
 
-        <div className="pt-1 flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => onNavigate('executive-cockpit')}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-2"
           >
-            Launch Executive Growth Cockpit <ArrowRight className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => onNavigate('ai-assistant')}
-            className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition flex items-center gap-2 cursor-pointer"
-          >
-            Open AI School Assistant <Bot className="w-4 h-4" />
+            Executive Cockpit <ArrowRight className="w-4 h-4" />
           </button>
           <button
             onClick={loadIntelligenceData}
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs transition flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-2"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh Telemetry
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh Live Data
+          </button>
+          <button
+            onClick={async () => {
+              try {
+                await downloadIntelligenceCsv('school');
+                setExportMsg('School intelligence CSV exported.');
+                setTimeout(() => setExportMsg(null), 3500);
+              } catch (err: any) {
+                setError(err?.message || 'CSV export failed.');
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2"
+          >
+            <Download className="w-3.5 h-3.5" /> Export CSV
           </button>
         </div>
       </div>
 
-      {/* Executive Cockpit Telemetry & Filters */}
+      {error && (
+        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-semibold">
+          {error}
+        </div>
+      )}
+      {exportMsg && (
+        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-200 text-xs font-semibold">
+          {exportMsg}
+        </div>
+      )}
+      {excludedCount > 0 && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs">
+          Excluded {excludedCount} synthetic/test record(s) from real institutional analytics.
+        </div>
+      )}
+
+      {/* Honest Live KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
-            Tracked Enrolment
-          </span>
-          <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono tabular-nums">
-            {studentsCount}
-          </p>
-          <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-1 font-semibold">
-            Active {terms.learnerSingular.toLowerCase()} passports
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">Active {terms.learnerPlural}</span>
+          <p className="text-2xl font-bold mt-1 font-mono tabular-nums">{intel?.enrolment?.activeCount ?? 0}</p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Retention: {intel?.enrolment?.retentionRatePct !== null && intel?.enrolment?.retentionRatePct !== undefined ? `${intel.enrolment.retentionRatePct}%` : 'Not Recorded'}
           </p>
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
-            Retention &amp; Attendance Rate
-          </span>
-          <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono tabular-nums">
-            {attendanceRate}%
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">Attendance Rate</span>
+          <p className={`text-2xl font-bold mt-1 font-mono tabular-nums ${intel?.attendance?.ratePct === null || intel?.attendance?.ratePct === undefined ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {intel?.attendance?.ratePct !== null && intel?.attendance?.ratePct !== undefined ? `${intel.attendance.ratePct}%` : 'Not Recorded'}
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Live register summary
-          </p>
+          <p className="text-[11px] text-slate-500 mt-1">{intel?.attendance?.totalRecords ?? 0} marked records</p>
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
-            Fee Collection Progress
-          </span>
-          <p className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1 font-mono tabular-nums">
-            {baseCollectionRate}%
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">Mean Assessment Score</span>
+          <p className={`text-2xl font-bold mt-1 font-mono tabular-nums ${intel?.academics?.meanScorePct === null || intel?.academics?.meanScorePct === undefined ? 'text-slate-400' : 'text-blue-600 dark:text-blue-400'}`}>
+            {intel?.academics?.meanScorePct !== null && intel?.academics?.meanScorePct !== undefined ? `${intel.academics.meanScorePct}%` : 'Not Recorded'}
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate font-mono tabular-nums">
-            {formatUGX(totalCollectedUGX)} collected
-          </p>
+          <p className="text-[11px] text-slate-500 mt-1">{intel?.academics?.recordedMarksCount ?? 0} marks &middot; {intel?.academics?.pendingMarkSheetsCount ?? 0} pending sheets</p>
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800">
-          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
-            Risk Alerts &amp; Governance
-          </span>
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">Evidence-Backed Warnings</span>
           <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono tabular-nums flex items-center gap-2">
-            {openRisksCount}
+            {intel?.earlyWarnings?.totalFlagged ?? 0}
             <AlertTriangle className="w-4 h-4 text-amber-500" />
           </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
-            {activeAiFeaturesCount} AI policies &middot; {sipGoalsCount} SIP goals
-          </p>
+          <p className="text-[11px] text-slate-500 mt-1">{intel?.earlyWarnings?.highSeverityCount ?? 0} high severity &middot; {intel?.staffing?.totalStaff ?? 0} staff</p>
         </div>
       </div>
 
-      {/* Interactive Financial What-If Simulator & Scope Controls */}
-      <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-purple-500" /> Executive Horizon &amp; Cash-Flow What-If Simulator
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Adjust fee collection sensitivity over the selected forecast horizon using live billed fee totals ({formatUGX(totalBilledUGX)} per term).
+      {/* Sector Academic Intelligence + Evidence-Backed Early Warnings */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-blue-500" /> {sectorShortLabel} Academic Intelligence
+          </h2>
+
+          {intel?.academics?.subjectPerformance && intel.academics.subjectPerformance.length > 0 ? (
+            <div className="space-y-1.5 max-h-56 overflow-y-auto">
+              {intel.academics.subjectPerformance.map((sp) => (
+                <div key={sp.subject} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <span className="font-semibold">{sp.subject} ({sp.records})</span>
+                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                    Mean {sp.meanScorePct}% &middot; Pass {sp.passRatePct}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-slate-500">No recorded assessment marks yet for subject/course analysis.</p>
+          )}
+
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 flex flex-wrap gap-3">
+            {secIntel.sector === 'PRIMARY' && (
+              <>
+                <span>PLE Practice Records: <strong>{secIntel.pleReadinessCount ?? 0}</strong></span>
+                <span>UNEB Connected: <strong>No</strong></span>
+              </>
+            )}
+            {secIntel.sector === 'SECONDARY' && (
+              <>
+                <span>A-Level Combinations: <strong>{secIntel.aLevelCombinationsCount ?? 0}</strong></span>
+                <span>Dormitories: <strong>{secIntel.dormitoriesCount ?? 0}</strong></span>
+                <span>Active Exeats: <strong>{secIntel.activeExeatsCount ?? 0}</strong></span>
+              </>
+            )}
+            {secIntel.sector === 'HIGHER_EDUCATION' && (
+              <>
+                <span>Mean CGPA: <strong>{secIntel.meanCgpa ?? 'Not Recorded'}</strong></span>
+                <span>Passed/Repeat: <strong>{secIntel.passedCoursesCount ?? 0}/{secIntel.repeatOrFailedCount ?? 0}</strong></span>
+                <span>TVET Assessments: <strong>{secIntel.tvetAssessmentsTotal ?? 0}</strong></span>
+                <span>Internships: <strong>{secIntel.internshipsCount ?? 0}</strong></span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-500" /> Early Warning Indicators (Evidence-Backed)
+          </h2>
+          {(intel?.earlyWarnings?.items?.length || 0) === 0 ? (
+            <p className="text-slate-500 py-3">
+              No learners currently meet evidence thresholds (attendance &lt; 75% across 3+ days, mean score &lt; 40% across 2+ marks, or fee balance aged &gt; 60 days).
             </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-              {(['1M', '6M', '1Y'] as const).map((h) => (
-                <button
-                  key={h}
-                  onClick={() => setHorizon(h)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    horizon === h
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {h}
-                </button>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {intel!.earlyWarnings.items.map((w) => (
+                <div key={w.studentId} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-amber-500/30 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 dark:text-white">{w.studentName} ({w.classGrade})</span>
+                    <span className={`font-bold text-[10px] px-2 py-0.5 rounded ${w.severity === 'HIGH' ? 'bg-rose-500/20 text-rose-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                      {w.severity}
+                    </span>
+                  </div>
+                  <ul className="list-disc pl-4 text-[11px] text-slate-600 dark:text-slate-400">
+                    {w.evidence.map((ev, i) => <li key={i}>{ev}</li>)}
+                  </ul>
+                </div>
               ))}
             </div>
-
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-              {(['All', 'Academics', 'Finance', 'Welfare'] as const).map((sc) => (
-                <button
-                  key={sc}
-                  onClick={() => setScope(sc)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    scope === sc
-                      ? 'bg-purple-600 text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {sc}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-center p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-slate-700 dark:text-slate-300">Collection Sensitivity Shift:</span>
-              <span className="font-mono text-blue-600 dark:text-blue-400">
-                {collectionTargetShift >= 0 ? `+${collectionTargetShift}%` : `${collectionTargetShift}%`}
-              </span>
-            </div>
-            <input
-              type="range"
-              min={-25}
-              max={25}
-              step={1}
-              value={collectionTargetShift}
-              onChange={(e) => setCollectionTargetShift(Number(e.target.value))}
-              aria-label="Fee Collection Sensitivity Slider"
-              className="w-full accent-blue-600 cursor-pointer"
-            />
-          </div>
-
-          <div className="text-xs space-y-1 lg:border-l lg:border-slate-200 dark:lg:border-slate-800 lg:pl-4">
-            <span className="text-slate-500 dark:text-slate-400 block">
-              Projected {horizon} Revenue ({simulatedMetrics.adjustedRate}% target):
-            </span>
-            <span className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
-              {formatUGX(simulatedMetrics.projectedRevenue)}
-            </span>
-          </div>
-
-          <div className="text-xs space-y-1 lg:border-l lg:border-slate-200 dark:lg:border-slate-800 lg:pl-4">
-            <span className="text-slate-500 dark:text-slate-400 block">
-              Simulated Variance vs Baseline:
-            </span>
-            <span
-              className={`text-lg font-bold tabular-nums ${
-                simulatedMetrics.cashflowDelta >= 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {simulatedMetrics.cashflowDelta >= 0 ? '+' : ''}
-              {formatUGX(simulatedMetrics.cashflowDelta)}
-            </span>
-          </div>
+          )}
         </div>
       </div>
+
+      {/* Staff Workload Table */}
+      {(intel?.staffing?.workload?.length || 0) > 0 && (
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+          <h2 className="text-sm font-bold">Staff Workload &amp; Attendance</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border border-slate-200 dark:border-slate-800">
+              <thead>
+                <tr className="bg-slate-100 dark:bg-slate-950 text-[11px] uppercase">
+                  <th className="p-2.5">Staff Member</th>
+                  <th className="p-2.5">Department</th>
+                  <th className="p-2.5 text-center">Classes</th>
+                  <th className="p-2.5 text-center">Subjects</th>
+                  <th className="p-2.5 text-right">Attendance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {intel!.staffing.workload.slice(0, 15).map((st) => (
+                  <tr key={st.staffId} className="border-t border-slate-200 dark:border-slate-800">
+                    <td className="p-2.5 font-semibold">{st.fullName}</td>
+                    <td className="p-2.5 text-slate-500">{st.department || '—'}</td>
+                    <td className="p-2.5 text-center font-mono">{st.assignedClassesCount}</td>
+                    <td className="p-2.5 text-center font-mono">{st.assignedSubjectsCount}</td>
+                    <td className="p-2.5 text-right font-mono">
+                      {st.attendanceRatePct !== null ? `${st.attendanceRatePct}%` : 'Not Recorded'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Module Navigation Grid */}
       <div className="space-y-4">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Layers className="w-4 h-4 text-blue-500" /> Vision 8 Intelligence Sub-System Modules ({visibleModules.length})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-500" /> Intelligence Sub-Modules ({visibleModules.length})
+          </h2>
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+            {(['All', 'Academics', 'Finance', 'Welfare'] as const).map((sc) => (
+              <button
+                key={sc}
+                onClick={() => setScope(sc)}
+                className={`px-3 py-1 rounded-lg font-semibold ${scope === sc ? 'bg-purple-600 text-white' : 'text-slate-600 dark:text-slate-400'}`}
+              >
+                {sc}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {visibleModules.map((mod) => {
@@ -419,36 +327,20 @@ export const SchoolIntelligenceHubPage: React.FC<SchoolIntelligenceHubPageProps>
               <div
                 key={mod.id}
                 onClick={() => onNavigate(mod.id)}
-                className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600/60 transition cursor-pointer space-y-3 group"
+                className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600/60 transition cursor-pointer space-y-2"
               >
-                <div className="flex items-center justify-between">
-                  <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${mod.color} flex items-center justify-center text-white shadow-md`}>
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800">
-                    {mod.badge}
-                  </span>
+                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${mod.color} flex items-center justify-center text-white`}>
+                  <Icon className="w-5 h-5" />
                 </div>
-
-                <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-300 transition">
-                    {mod.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                    {mod.description}
-                  </p>
-                </div>
-
-                <div className="pt-2 flex items-center justify-end text-xs font-bold text-blue-600 dark:text-blue-400 group-hover:underline">
-                  Explore Module <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                </div>
+                <h3 className="text-sm font-bold">{mod.title}</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400">{mod.description}</p>
               </div>
             );
           })}
         </div>
       </div>
+
       <V27IntelligenceHubBar />
     </div>
   );
 };
-

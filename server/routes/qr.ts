@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import QRCode from 'qrcode';
 import { readServerDB, writeServerDB } from '../db/store';
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
@@ -31,9 +33,118 @@ function checkRateLimit(key: string, maxRequests = 120, windowMs = 60000): { all
   return { allowed: true, remaining: maxRequests - record.count };
 }
 
-const RUNTIME_QR_SECRET = crypto.randomBytes(32).toString('hex');
-function getQrSigningSecret(): string {
-  return process.env.QR_SIGNING_SECRET || RUNTIME_QR_SECRET;
+const LIVE_QR_SECRET_DIR = path.resolve(process.cwd(), 'data');
+
+function getActiveSecretsFilePath(): string {
+  const dir = process.env.SCHOOLSOUL_DATA_DIR
+    ? path.resolve(process.env.SCHOOLSOUL_DATA_DIR)
+    : LIVE_QR_SECRET_DIR;
+  return path.join(dir, '.runtime_secrets.json');
+}
+
+let cachedDevQrSecret: string | null = null;
+
+export function resetQrSecretCacheForTests(): void {
+  cachedDevQrSecret = null;
+}
+
+export function getQrSigningSecret(): string {
+  const envSecret = (process.env.QR_SIGNING_SECRET || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (envSecret) {
+    if (isProd && envSecret.length < 32) {
+      throw new Error('QR_SIGNING_SECRET must be at least 32 characters in production.');
+    }
+    return envSecret;
+  }
+
+  if (isProd) {
+    throw new Error(
+      'QR_SIGNING_SECRET is required in production. Refusing to fall back to an ephemeral or default QR signing secret.'
+    );
+  }
+
+  // Non-production: reuse persisted secret inside active data directory (0o600) so restarts do not silently invalidate QR codes
+  const secretsFile = getActiveSecretsFilePath();
+  try {
+    if (fs.existsSync(secretsFile)) {
+      const parsed = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
+      if (parsed && typeof parsed.qrSigningSecret === 'string' && parsed.qrSigningSecret.length >= 32) {
+        cachedDevQrSecret = parsed.qrSigningSecret;
+        return parsed.qrSigningSecret;
+      }
+    }
+  } catch {
+    // Fall through to generate once
+  }
+
+  if (cachedDevQrSecret && cachedDevQrSecret.length >= 32) {
+    return cachedDevQrSecret;
+  }
+
+  const generated = crypto.randomBytes(32).toString('hex');
+  cachedDevQrSecret = generated;
+
+  // Never write to live data/.runtime_secrets.json while SCHOOLSOUL_TEST_MODE=true
+  const isTestMode = process.env.SCHOOLSOUL_TEST_MODE === 'true';
+  const pointsAtLiveData = path.resolve(secretsFile).startsWith(LIVE_QR_SECRET_DIR + path.sep);
+  if (!(isTestMode && pointsAtLiveData)) {
+    try {
+      const existing: Record<string, string> = {};
+      if (fs.existsSync(secretsFile)) {
+        Object.assign(existing, JSON.parse(fs.readFileSync(secretsFile, 'utf-8')));
+      }
+      existing.qrSigningSecret = generated;
+      const dir = path.dirname(secretsFile);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(secretsFile, JSON.stringify(existing, null, 2), { mode: 0o600 });
+    } catch {
+      // Read-only filesystem fallback stays process-cached until restart
+    }
+  }
+
+  return generated;
+}
+
+export function getQrPreviousSecret(): string | null {
+  const prev = (process.env.QR_SIGNING_SECRET_PREVIOUS || '').trim();
+  return prev.length >= 16 ? prev : null;
+}
+
+function constantTimeHexEqual(a: string, b: string): boolean {
+  const normA = Buffer.from(String(a || '').trim().toUpperCase(), 'utf8');
+  const normB = Buffer.from(String(b || '').trim().toUpperCase(), 'utf8');
+  if (normA.length === 0 || normA.length !== normB.length) return false;
+  return crypto.timingSafeEqual(normA, normB);
+}
+
+export function getQrSecretHealthSummary(): {
+  source: 'ENV' | 'DEV_PERSISTED' | 'MISSING_REQUIRED_PROD';
+  previousKeyConfigured: boolean;
+  productionFailClosed: true;
+} {
+  const envSecret = (process.env.QR_SIGNING_SECRET || '').trim();
+  const isProd = process.env.NODE_ENV === 'production';
+  if (envSecret && (!isProd || envSecret.length >= 32)) {
+    return {
+      source: 'ENV',
+      previousKeyConfigured: Boolean(getQrPreviousSecret()),
+      productionFailClosed: true,
+    };
+  }
+  if (isProd) {
+    return {
+      source: 'MISSING_REQUIRED_PROD',
+      previousKeyConfigured: Boolean(getQrPreviousSecret()),
+      productionFailClosed: true,
+    };
+  }
+  return {
+    source: 'DEV_PERSISTED',
+    previousKeyConfigured: Boolean(getQrPreviousSecret()),
+    productionFailClosed: true,
+  };
 }
 
 export type CanonicalQrSector = 'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION';
@@ -131,13 +242,42 @@ function resolveInstitutionForQr(db: any, requestedSchoolId?: string | null) {
 /**
  * Generate cryptographic signature for school-specific QR payload
  */
-function signSchoolPayload(schoolId: string, timestamp: string): string {
+export function signSchoolPayload(schoolId: string, timestamp: string, secretOverride?: string): string {
+  const secret = secretOverride || getQrSigningSecret();
   return crypto
-    .createHmac('sha256', getQrSigningSecret())
+    .createHmac('sha256', secret)
     .update(`${schoolId}:${timestamp}`)
     .digest('hex')
     .substring(0, 16)
     .toUpperCase();
+}
+
+/**
+ * Verify cryptographic signature for school-specific QR payload using constant-time comparison,
+ * supporting safe key rotation via QR_SIGNING_SECRET_PREVIOUS.
+ */
+export function verifySchoolPayload(
+  schoolId: string,
+  timestamp: string,
+  providedSignature: string
+): { valid: boolean; matchedKey: 'CURRENT' | 'PREVIOUS' | null } {
+  const sig = String(providedSignature || '').trim().toUpperCase();
+  if (!sig) return { valid: false, matchedKey: null };
+
+  const currentExpected = signSchoolPayload(schoolId, timestamp, getQrSigningSecret());
+  if (constantTimeHexEqual(currentExpected, sig)) {
+    return { valid: true, matchedKey: 'CURRENT' };
+  }
+
+  const prevSecret = getQrPreviousSecret();
+  if (prevSecret) {
+    const prevExpected = signSchoolPayload(schoolId, timestamp, prevSecret);
+    if (constantTimeHexEqual(prevExpected, sig)) {
+      return { valid: true, matchedKey: 'PREVIOUS' };
+    }
+  }
+
+  return { valid: false, matchedKey: null };
 }
 
 /**

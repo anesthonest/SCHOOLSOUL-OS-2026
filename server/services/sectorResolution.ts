@@ -216,12 +216,14 @@ export function resolveAuthoritativeSectorStrict(
     return resolveInstitutionSectorRecord(tenantRule);
   }
 
-  const settingsRes = resolveInstitutionSectorRecord(db?.settings);
-  if (isSectorSuccess(settingsRes)) {
-    return { ...settingsRes, sourceField: 'settings' };
-  }
-  if (isSectorFailure(settingsRes) && settingsRes.code !== 'SECTOR_MISSING') {
-    return settingsRes;
+  if (!schoolId || !db?.schoolProfile?.id || db.schoolProfile.id === schoolId) {
+    const settingsRes = resolveInstitutionSectorRecord(db?.settings);
+    if (isSectorSuccess(settingsRes)) {
+      return { ...settingsRes, sourceField: 'settings' };
+    }
+    if (isSectorFailure(settingsRes) && settingsRes.code !== 'SECTOR_MISSING') {
+      return settingsRes;
+    }
   }
 
   return {

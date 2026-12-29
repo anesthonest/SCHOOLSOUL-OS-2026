@@ -16,6 +16,8 @@ import {
   Edit3,
   Lock,
 } from 'lucide-react';
+import { downloadAuthenticatedPdf } from '../services/pdfDownloadHelper';
+import { FinanceReconciliationPanel } from '../components/operations/SectorOperationsPanels';
 import {
   getStudentFeeAccounts,
   getPaymentRecords,
@@ -824,7 +826,39 @@ export const StudentFeeAccountsPage: React.FC = () => {
                     <CreditCard className="w-4 h-4" /> Pay Fees via Mobile Money / Pesapal
                   </button>
                 )}
-                <div className="flex items-center gap-2 ml-auto">
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  <button
+                    onClick={async () => {
+                      try {
+                        await downloadAuthenticatedPdf(
+                          `/api/finance/accounts/${encodeURIComponent(selectedAccount.studentId)}/statement-pdf`,
+                          `fee-statement-${selectedAccount.admissionNumber || selectedAccount.studentId}.pdf`
+                        );
+                      } catch (err: any) {
+                        console.error('Statement PDF failed:', err);
+                      }
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-2 min-h-[44px] cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" /> Statement PDF
+                  </button>
+                  {selectedAccount.outstandingBalanceUGX === 0 && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await downloadAuthenticatedPdf(
+                            `/api/finance/accounts/${encodeURIComponent(selectedAccount.studentId)}/clearance-pdf`,
+                            `fee-clearance-${selectedAccount.admissionNumber || selectedAccount.studentId}.pdf`
+                          );
+                        } catch (err: any) {
+                          console.error('Clearance PDF failed:', err);
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 min-h-[44px] cursor-pointer"
+                    >
+                      <Award className="w-4 h-4" /> Clearance PDF
+                    </button>
+                  )}
                   <button
                     onClick={() => window.print()}
                     className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center gap-2 min-h-[44px]"
@@ -843,6 +877,8 @@ export const StudentFeeAccountsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <FinanceReconciliationPanel />
 
       {/* Online Fee Payment Modal */}
       {isPaymentModalOpen && selectedAccount && (

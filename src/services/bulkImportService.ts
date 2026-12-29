@@ -277,24 +277,24 @@ export async function commitBulkImport(
 
       const newStudent: Student = {
         id: stuUniqueId,
-        studentId,
-        admissionNumber,
+        studentId: r['StudentId'] || r['LIN'] || studentId,
+        admissionNumber: r['AdmissionNumber'] || admissionNumber,
         firstName,
         middleName,
         lastName,
         fullName,
-        gender: (r['Gender'] || r['gender'] || 'Male') as any,
-        dateOfBirth: r['DateOfBirth'] || r['dateOfBirth'] || '2013-01-01',
+        gender: (r['Gender'] || r['gender'] || '') as any,
+        dateOfBirth: r['DateOfBirth'] || r['dateOfBirth'] || '',
         bloodGroup: r['BloodGroup'] || '',
-        nationality: r['Nationality'] || 'Ugandan',
-        nationalIdOrBirthCert: r['NationalIdOrBirthCert'] || `BC-${Math.floor(100000 + Math.random() * 900000)}`,
-        religion: r['Religion'] || 'Christian',
-        primaryLanguage: r['PrimaryLanguage'] || 'English',
-        classGrade: r['ClassGrade'] || r['classGrade'] || 'Primary 1',
-        stream: r['Stream'] || r['stream'] || 'Red',
-        houseOrDorm: r['House'] || 'Main House',
-        residenceType: (r['ResidenceType'] || 'Day') as any,
-        enrolmentDate: new Date().toISOString().split('T')[0],
+        nationality: r['Nationality'] || '',
+        nationalIdOrBirthCert: r['NationalIdOrBirthCert'] || '',
+        religion: r['Religion'] || '',
+        primaryLanguage: r['PrimaryLanguage'] || '',
+        classGrade: r['ClassGrade'] || r['classGrade'] || '',
+        stream: r['Stream'] || r['stream'] || '',
+        houseOrDorm: r['House'] || '',
+        residenceType: (r['ResidenceType'] || '') as any,
+        enrolmentDate: r['EnrolmentDate'] || new Date().toISOString().split('T')[0],
         status: 'Active',
         qrVerificationHash: `UGA-SCH-${year}-${studentId}-VERIFIED-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
         createdAt: new Date().toISOString(),
@@ -303,7 +303,7 @@ export async function commitBulkImport(
 
       studentsToAdd.push(newStudent);
 
-      // If parent info provided, create guardian relationship
+      // If parent info provided, create guardian relationship without fabricated IDs
       const parentName = r['ParentFullName'] || r['ParentName'];
       const parentPhone = r['ParentPhone'] || r['PhoneNumber'];
       if (parentName && parentPhone) {
@@ -311,12 +311,12 @@ export async function commitBulkImport(
           id: 'grd-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
           studentId: stuUniqueId,
           fullName: parentName,
-          relationship: (r['ParentRelationship'] || 'Parent') as any,
-          nationalId: r['ParentNationalId'] || r['ParentNIN'] || `NIN-PRNT-${Date.now().toString().slice(-4)}`,
+          relationship: (r['ParentRelationship'] || '') as any,
+          nationalId: r['ParentNationalId'] || r['ParentNIN'] || '',
           phoneNumber: parentPhone,
           email: r['ParentEmail'] || '',
           occupation: r['ParentOccupation'] || '',
-          residentialAddress: r['Address'] || 'School Environs',
+          residentialAddress: r['Address'] || '',
           isPrimaryContact: true,
           isEmergencyContact: true,
           createdAt: new Date().toISOString(),
@@ -336,17 +336,17 @@ export async function commitBulkImport(
   } else if (category === 'staff') {
     const usersToAdd: User[] = [];
     for (const r of validRows) {
-      if (r._validationStatus === 'error') {
+      if (r._validationStatus === 'error' || !(r['FullName'] || r['fullName']) || !(r['Username'] || r['username'])) {
         countSkipped++;
         continue;
       }
       usersToAdd.push({
         id: 'usr-imp-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
-        fullName: r['FullName'] || r['fullName'] || 'Staff Member',
-        username: r['Username'] || r['username'] || `staff_${Date.now().toString().slice(-4)}`,
+        fullName: String(r['FullName'] || r['fullName']).trim(),
+        username: String(r['Username'] || r['username']).trim(),
         email: r['Email'] || r['email'] || '',
         phone: r['Phone'] || r['phone'] || '',
-        employeeNumber: r['EmployeeNumber'] || `EMP-${Math.floor(100 + Math.random() * 900)}`,
+        employeeNumber: r['EmployeeNumber'] || '',
         role: r['Role'] || 'Teacher',
         status: 'Active',
         failedLoginAttempts: 0,
@@ -363,13 +363,19 @@ export async function commitBulkImport(
     for (const r of validRows) {
       if (r._validationStatus === 'error') continue;
       const cName = r['ClassName'] || r['className'];
-      const streams = (r['Streams'] || 'Red, Blue').split(',').map((s: string) => s.trim());
+      if (!cName) {
+        countSkipped++;
+        continue;
+      }
+      const streams = r['Streams']
+        ? String(r['Streams']).split(',').map((s: string) => s.trim()).filter(Boolean)
+        : [];
       classesToAdd.push({
         id: 'cls-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
         className: cName,
         classCode: r['ClassCode'] || cName.replace(/\s+/g, '').toUpperCase(),
-        level: (r['Level'] || 'Primary') as any,
-        curriculumType: 'Ugandan CBC (NCDC)',
+        level: (r['Level'] || '') as any,
+        curriculumType: r['CurriculumType'] || '',
         streams,
       });
       countImported++;

@@ -589,10 +589,10 @@ export async function submitAccountRequest(payload: {
     if (!res.ok) throw new Error(data.error || 'Failed to submit account request.');
     return data;
   } else {
-    // Offline local fallback
-    const requestId = 'req-' + Date.now();
-    const userId = 'usr-' + Date.now();
-    const mockUser: User = {
+    // Offline local draft only — NEVER claim the server or Headteacher received the request
+    const requestId = 'offline-req-' + Date.now();
+    const userId = 'offline-usr-' + Date.now();
+    const offlineDraft: User = {
       id: userId,
       fullName: payload.fullName,
       username: payload.username,
@@ -606,12 +606,13 @@ export async function submitAccountRequest(payload: {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    await db.users.put(mockUser);
+    await db.users.put(offlineDraft);
     return {
-      success: true,
-      message: 'Your account has been submitted and is pending Headteacher approval.',
+      success: false,
+      queuedOffline: true,
+      message: 'You are currently offline. Your request was saved as a local draft only and has NOT been sent to the school server yet. Reconnect and resubmit.',
       requestId,
-      status: 'PENDING_APPROVAL',
+      status: 'PENDING_OFFLINE_SYNC',
     };
   }
 }

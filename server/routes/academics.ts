@@ -4,6 +4,11 @@ import { attachV310PgDomainEndpoints } from '../db/relational/v310RouteMigration
 import { readServerDB, writeServerDB } from '../db/store';
 import { detectTimetableConflicts, generateConflictFreeTimetable } from '../services/timetableSolver';
 import {
+  generateBulkReportCardsPdf,
+  generateReportCardPdf,
+  type ReportCardPdfData,
+} from '../services/pdfDocumentService';
+import {
   requireAuth,
   requireRoles,
   requirePermission,
@@ -2061,7 +2066,7 @@ academicsRouter.post('/report-cards/generate', requirePermission('Report Card En
         studentName: student.fullName,
         admissionNumber: student.admissionNumber,
         classGrade: student.classGrade,
-        stream: student.stream || 'North',
+        stream: student.stream || '',
         academicYear: String(academicYear),
         term: String(term),
         attendanceTotalDays: stuAttendance.length,
@@ -2070,12 +2075,15 @@ academicsRouter.post('/report-cards/generate', requirePermission('Report Card En
         subjectGrades,
         averageScore: avgScore,
         overallGrade: subjectGrades.length > 0 ? overall.grade : 'N/A',
-        conductRating: avgScore >= 70 ? 'Excellent' : avgScore >= 50 ? 'Good' : 'Fair',
+        conductRating: subjectGrades.length > 0 ? (avgScore >= 70 ? 'Excellent' : avgScore >= 50 ? 'Good' : 'Fair') : 'Not Recorded',
         classTeacherComment:
           subjectGrades.length > 0
             ? `${student.fullName} achieved an average of ${avgScore}% across ${subjectGrades.length} assessed subject(s).`
             : 'No approved marks recorded yet for this term.',
-        headTeacherComment: avgScore >= 50 ? 'Commendable effort. Keep focused.' : 'Requires academic reinforcement.',
+        headTeacherComment:
+          subjectGrades.length > 0
+            ? (avgScore >= 50 ? 'Commendable effort. Keep focused.' : 'Requires academic reinforcement.')
+            : '',
         promotionStatus: term.toLowerCase().includes('3') ? (avgScore >= 40 ? 'Promoted' : 'Repeat / Remedial') : 'Continuing',
         verificationHash,
         status: 'Approved',
@@ -2095,6 +2103,114 @@ academicsRouter.post('/report-cards/generate', requirePermission('Report Card En
     res.json({ success: true, count: generated.length, reportCards: generated });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+function mapReportCardToPdfData(db: any, schoolId: string, card: any): ReportCardPdfData {
+  const inst = (Array.isArray(db.v17Institutions) ? db.v17Institutions : []).find(
+    (i: any) => i.id === schoolId || i.schoolId === schoolId
+  );
+  const sector = inst?.educationSector || inst?.sector || db.schoolProfile?.educationSector || 'SECONDARY';
+  const institutionName = inst?.name || db.schoolProfile?.schoolName || schoolId;
+  const institutionAddress = inst?.address || db.schoolProfile?.physicalAddress || '';
+  const subjects = Array.isArray(card.subjectGrades)
+    ? card.subjectGrades.map((sg: any) => ({
+        subjectName: sg.subjectName || 'Subject',
+        continuousAssessment: typeof sg.caScore === 'number' ? sg.caScore : (typeof sg.continuousAssessment === 'number' ? sg.continuousAssessment : null),
+        examScore: typeof sg.examScore === 'number' ? sg.examScore : null,
+        finalScore: typeof sg.finalScore === 'number' ? sg.finalScore : (typeof sg.score === 'number' ? sg.score : null),
+        grade: sg.grade || null,
+        teacherComment: sg.teacherComment || sg.comment || null,
+      }))
+    : [];
+
+  return {
+    institutionName,
+    institutionAddress,
+    sector,
+    studentName: card.studentName || 'Unknown Learner',
+    admissionNumber: card.admissionNumber || '',
+    classGrade: card.classGrade || '',
+    stream: card.stream || '',
+    term: card.term || '',
+    academicYear: card.academicYear || '',
+    status: card.status || 'Approved',
+    isFeeBlocked: Boolean(card.isFeeBlocked),
+    attendancePresent: typeof card.attendancePresentDays === 'number' ? card.attendancePresentDays : null,
+    attendanceTotal: typeof card.attendanceTotalDays === 'number' ? card.attendanceTotalDays : null,
+    averageScore: typeof card.averageScore === 'number' ? card.averageScore : null,
+    overallGrade: card.overallGrade || null,
+    classTeacherComment: card.classTeacherComment || null,
+    headteacherComment: card.headTeacherComment || null,
+    verificationCode: card.verificationHash || card.id,
+    dataProvenance: card.dataProvenance || 'REAL_INSTITUTIONAL_DATA',
+    subjects,
+  };
+}
+
+academicsRouter.get('/report-cards/:id/pdf', async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const card = (db.reportCards || []).find(
+      (c: any) => c.id === req.params.id && belongsToTenant(c.schoolId, schoolId)
+    );
+    if (!card) {
+      return res.status(404).json({ success: false, error: 'Report card not found.' });
+    }
+
+    const normRole = normalizeServerRoleName(req.user?.role || '');
+    const isRestrictedViewer = normRole === 'parent' || normRole === 'student';
+    if (isRestrictedViewer) {
+      const allowedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+      if (!allowedIds.has(String(card.studentId))) {
+        return res.status(403).json({ success: false, error: 'Access Denied: Cannot download another learner report card.' });
+      }
+    } else if (!hasServerPermission(db, req.user!.role, 'Report Card Engine', 'View')) {
+      return res.status(403).json({ success: false, error: 'Permission Denied for Report Card Engine.' });
+    }
+
+    const pdfBytes = await generateReportCardPdf(mapReportCardToPdfData(db, schoolId, card));
+    const safeName = String(card.admissionNumber || card.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="report-card-${safeName}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || 'Failed to generate report card PDF.' });
+  }
+});
+
+academicsRouter.post('/report-cards/bulk-pdf', requirePermission('Report Card Engine', 'View'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const { classGrade, term, academicYear, reportCardIds } = req.body || {};
+
+    let cards = (db.reportCards || []).filter((c: any) => belongsToTenant(c.schoolId, schoolId));
+    if (Array.isArray(reportCardIds) && reportCardIds.length > 0) {
+      const idSet = new Set(reportCardIds.map(String));
+      cards = cards.filter((c: any) => idSet.has(String(c.id)));
+    } else {
+      if (classGrade && classGrade !== 'ALL') cards = cards.filter((c: any) => c.classGrade === String(classGrade));
+      if (term && term !== 'ALL') cards = cards.filter((c: any) => c.term === String(term));
+      if (academicYear && academicYear !== 'ALL') cards = cards.filter((c: any) => c.academicYear === String(academicYear));
+    }
+
+    if (cards.length === 0) {
+      return res.status(404).json({ success: false, error: 'No report cards found for the requested selection.' });
+    }
+    if (cards.length > 100) {
+      return res.status(400).json({ success: false, error: 'Maximum 100 report cards per bulk PDF batch.' });
+    }
+
+    const pdfBytes = await generateBulkReportCardsPdf(cards.map((c: any) => mapReportCardToPdfData(db, schoolId, c)));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="bulk-report-cards-${String(classGrade || 'selection').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || 'Failed to generate bulk report cards PDF.' });
   }
 });
 

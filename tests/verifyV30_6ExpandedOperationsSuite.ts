@@ -25,14 +25,14 @@ const require = createRequire(import.meta.url);
 const EXPECTED_DB_SHA256 = '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1f22ca5af3c64';
 
 function loadPGlite(): any {
-  for (const c of ['/tmp/v22-pgtest/node_modules/@electric-sql/pglite', '@electric-sql/pglite']) {
+  for (const c of ['@electric-sql/pglite', '/tmp/v22-pgtest/node_modules/@electric-sql/pglite']) {
     try {
       return require(c).PGlite;
     } catch {
       // continue
     }
   }
-  throw new Error('PGlite not found in /tmp/v22-pgtest.');
+  throw new Error('PGlite not found. Run npm install.');
 }
 
 function makeExec(pg: any): SqlExecutor {

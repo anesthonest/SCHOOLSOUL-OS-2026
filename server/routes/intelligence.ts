@@ -12,6 +12,10 @@ import {
   resolveTenantSchoolId,
   resolveUserCampusId,
 } from '../middleware/authMiddleware';
+import {
+  computeFinancialIntelligence,
+  computeSchoolIntelligence,
+} from '../services/liveAnalyticsService';
 
 const router = Router();
 router.use(requireAuth);
@@ -385,6 +389,108 @@ router.get('/academic-overview', requireRoles('Administrator', 'School Owner', '
       },
     ],
   });
+});
+
+// ---------------------------------------------------------------------------
+// V46: Live Historical Financial & School Intelligence (Zero Fabricated Data)
+// ---------------------------------------------------------------------------
+const FIN_INTEL_ROLES = [
+  'Administrator',
+  'Admin',
+  'Super Admin',
+  'Super Administrator',
+  'School Owner',
+  'Headteacher',
+  'Head Teacher',
+  'Principal',
+  'Vice Chancellor',
+  'Deputy Headteacher',
+  'Bursar',
+  'Accountant',
+  'Dean',
+  'Academic Registrar',
+];
+
+const SCHOOL_INTEL_ROLES = [
+  ...FIN_INTEL_ROLES,
+  'Academic Administrator',
+  'Director of Studies (DOS)',
+  'Department Head',
+  'Examinations Officer',
+  'Registrar',
+];
+
+function csvCell(val: any): string {
+  const str = String(val ?? '');
+  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+router.get('/financial-live', requireRoles(...FIN_INTEL_ROLES), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const payload = computeFinancialIntelligence(db, schoolId);
+  res.json({ success: true, ...payload });
+});
+
+router.get('/school-live', requireRoles(...SCHOOL_INTEL_ROLES), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const payload = computeSchoolIntelligence(db, schoolId);
+  res.json({ success: true, ...payload });
+});
+
+router.get('/export/financial-csv', requireRoles(...FIN_INTEL_ROLES), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const f = computeFinancialIntelligence(db, schoolId);
+  const lines = [
+    ['Institution', f.schoolName, 'Sector', f.sector, 'GeneratedAt', f.generatedAt].map(csvCell).join(','),
+    ['Ledger', 'Metric', 'Value', 'Currency'].map(csvCell).join(','),
+    ['SCHOOL_FEES', 'Total Billed', f.ledgers.SCHOOL_FEES.totalBilledUGX, f.currency].map(csvCell).join(','),
+    ['SCHOOL_FEES', 'Total Collected', f.ledgers.SCHOOL_FEES.totalCollectedUGX, f.currency].map(csvCell).join(','),
+    ['SCHOOL_FEES', 'Total Outstanding', f.ledgers.SCHOOL_FEES.totalOutstandingUGX, f.currency].map(csvCell).join(','),
+    ['SCHOOL_FEES', 'Collection Rate (%)', f.ledgers.SCHOOL_FEES.collectionRatePct ?? 'NOT_RECORDED', '%'].map(csvCell).join(','),
+    ['SCHOOL_MARKET', 'Settled Market Orders Total', f.ledgers.SCHOOL_MARKET.settledTotalUGX, f.currency].map(csvCell).join(','),
+    ['SAAS_SUBSCRIPTION', 'Settled SaaS Payments Total', f.ledgers.SAAS_SUBSCRIPTION.settledTotalUGX, f.currency].map(csvCell).join(','),
+    ['EXPENDITURE', 'Total Recorded Expenditure', f.expenditure.totalRecordedUGX ?? 'NOT_RECORDED', f.currency].map(csvCell).join(','),
+    ['FORECAST', f.forecast.status, f.forecast.projectedMonthlyIncomeUGX ?? 'INSUFFICIENT_DATA', f.currency].map(csvCell).join(','),
+    '',
+    ['Month', 'Actual Income', 'Actual Expenditure', 'Fee Tx Count'].map(csvCell).join(','),
+    ...f.monthlySeries.map((m) => [m.month, m.incomeUGX, m.expenditureUGX, m.txCount].map(csvCell).join(',')),
+    '',
+    ['Class/Programme', 'Students', 'Billed', 'Paid', 'Outstanding'].map(csvCell).join(','),
+    ...f.byClassOrProgramme.map((c) => [c.label, c.studentCount, c.billed, c.paid, c.outstanding].map(csvCell).join(',')),
+  ];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="financial-intelligence-${schoolId}.csv"`);
+  res.send(lines.join('\n'));
+});
+
+router.get('/export/school-csv', requireRoles(...SCHOOL_INTEL_ROLES), (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const s = computeSchoolIntelligence(db, schoolId);
+  const lines = [
+    ['Institution', s.schoolName, 'Sector', s.sector, 'GeneratedAt', s.generatedAt].map(csvCell).join(','),
+    ['Domain', 'Metric', 'Value'].map(csvCell).join(','),
+    ['Enrolment', 'Active Learners', s.enrolment.activeCount].map(csvCell).join(','),
+    ['Enrolment', 'Withdrawn', s.enrolment.withdrawnCount].map(csvCell).join(','),
+    ['Enrolment', 'Retention Rate (%)', s.enrolment.retentionRatePct ?? 'NOT_RECORDED'].map(csvCell).join(','),
+    ['Attendance', 'Rate (%)', s.attendance.ratePct ?? 'NOT_RECORDED'].map(csvCell).join(','),
+    ['Academics', 'Recorded Marks', s.academics.recordedMarksCount].map(csvCell).join(','),
+    ['Academics', 'Mean Score (%)', s.academics.meanScorePct ?? 'NOT_RECORDED'].map(csvCell).join(','),
+    ['Staffing', 'Total Staff', s.staffing.totalStaff].map(csvCell).join(','),
+    ['EarlyWarnings', 'Flagged Students', s.earlyWarnings.totalFlagged].map(csvCell).join(','),
+    '',
+    ['Subject', 'Records', 'Mean Score (%)', 'Pass Rate (%)'].map(csvCell).join(','),
+    ...s.academics.subjectPerformance.map((sp) => [sp.subject, sp.records, sp.meanScorePct, sp.passRatePct].map(csvCell).join(',')),
+    '',
+    ['Early Warning Student', 'Class/Programme', 'Severity', 'Evidence'].map(csvCell).join(','),
+    ...s.earlyWarnings.items.map((w) => [w.studentName, w.classGrade, w.severity, w.evidence.join(' | ')].map(csvCell).join(',')),
+  ];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="school-intelligence-${schoolId}.csv"`);
+  res.send(lines.join('\n'));
 });
 
 attachV310PgDomainEndpoints(router, {

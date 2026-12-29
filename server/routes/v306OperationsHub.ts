@@ -465,22 +465,117 @@ router.get('/portal/parent', (req: AuthenticatedRequest, res: Response) => {
     return res.status(403).json({ success: false, error: 'Parents may only access their own linked learners.' });
   }
   const visibleIds = requestedChildId ? new Set([requestedChildId]) : linkedIds;
+  const tenantInst = (Array.isArray((db as any).v17Institutions) ? (db as any).v17Institutions : []).find(
+    (i: any) => i.id === schoolId || i.schoolId === schoolId
+  );
+  const sector = safeSector(tenantInst?.educationSector || tenantInst?.sector || (db.schoolProfile as any)?.educationSector);
+
   const children = (db.students || [])
     .filter((s: any) => belongsToTenant(s.schoolId, schoolId) && visibleIds.has(String(s.id)))
-    .map((s: any) => ({
-      id: s.id,
-      admissionNumber: s.admissionNumber,
-      fullName: s.fullName,
-      classGrade: s.classGrade,
-      stream: s.stream,
-      status: s.status,
-    }));
+    .map((s: any) => {
+      const stuAtt = (db.studentAttendance || []).filter(
+        (a: any) => belongsToTenant(a.schoolId, schoolId) && a.studentId === s.id
+      );
+      const presentCount = stuAtt.filter((a: any) => a.status === 'Present').length;
+      const lateCount = stuAtt.filter((a: any) => a.status === 'Late').length;
+      const absentCount = stuAtt.filter((a: any) => a.status === 'Absent').length;
+      const excusedCount = stuAtt.filter((a: any) => a.status === 'Excused').length;
+
+      const reportCards = (db.reportCards || [])
+        .filter((rc: any) => belongsToTenant(rc.schoolId, schoolId) && rc.studentId === s.id && rc.status === 'Approved')
+        .map((rc: any) => ({
+          id: rc.id,
+          term: rc.term,
+          academicYear: rc.academicYear,
+          averageScore: rc.averageScore ?? null,
+          overallGrade: rc.overallGrade ?? null,
+          isFeeBlocked: Boolean(rc.isFeeBlocked),
+          pdfUrl: `/api/academics/report-cards/${rc.id}/pdf`,
+        }));
+
+      const feeAccount = (db.studentFeeAccounts || []).find(
+        (f: any) => belongsToTenant(f.schoolId, schoolId) && (f.studentId === s.id || f.studentId === s.studentId)
+      );
+      const receipts = (db.feeReceipts || [])
+        .filter((r: any) => belongsToTenant(r.schoolId, schoolId) && r.studentId === s.id)
+        .slice(0, 10)
+        .map((r: any) => ({
+          id: r.id,
+          receiptNumber: r.receiptNumber,
+          amountUGX: r.amountUGX ?? r.amount ?? 0,
+          issuedAt: r.issuedAt || r.createdAt,
+        }));
+
+      const timetable = (db.timetableSlots || [])
+        .filter((t: any) => belongsToTenant(t.schoolId, schoolId) && t.classGrade === s.classGrade)
+        .slice(0, 20)
+        .map((t: any) => ({
+          day: t.dayOfWeek || t.day,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          subjectName: t.subjectName || t.subjectCode,
+          room: t.roomName || t.room || null,
+        }));
+
+      return {
+        id: s.id,
+        admissionNumber: s.admissionNumber,
+        fullName: s.fullName,
+        classGrade: s.classGrade,
+        stream: s.stream || null,
+        status: s.status,
+        dataProvenance: s.dataProvenance || 'REAL_INSTITUTIONAL_DATA',
+        attendance:
+          stuAtt.length > 0
+            ? {
+                state: 'AVAILABLE',
+                total: stuAtt.length,
+                present: presentCount,
+                late: lateCount,
+                absent: absentCount,
+                excused: excusedCount,
+                ratePct: Math.round(((presentCount + lateCount) / stuAtt.length) * 100),
+                recent: stuAtt.slice(-5),
+              }
+            : { state: 'NOT_RECORDED', total: 0, present: 0, late: 0, absent: 0, excused: 0, ratePct: null, recent: [] },
+        reportCards,
+        fees: feeAccount
+          ? {
+              state: 'AVAILABLE',
+              ledgerScope: 'SCHOOL_FEES',
+              totalBilledUGX: Number(feeAccount.totalBilledUGX || 0),
+              totalPaidUGX: Number(feeAccount.totalPaidUGX || 0),
+              outstandingBalanceUGX: Number(feeAccount.outstandingBalanceUGX || 0),
+              currency: feeAccount.currency || 'UGX',
+              status: feeAccount.status,
+              statementPdfUrl: `/api/finance/accounts/${s.id}/statement-pdf`,
+              clearancePdfUrl: Number(feeAccount.outstandingBalanceUGX || 0) === 0 ? `/api/finance/accounts/${s.id}/clearance-pdf` : null,
+            }
+          : {
+              state: 'NOT_RECORDED',
+              ledgerScope: 'SCHOOL_FEES',
+              totalBilledUGX: null,
+              totalPaidUGX: null,
+              outstandingBalanceUGX: null,
+              currency: 'UGX',
+              status: 'No Fee Account',
+              statementPdfUrl: null,
+              clearancePdfUrl: null,
+            },
+        receipts,
+        timetable,
+      };
+    });
 
   return res.json({
     success: true,
+    sector,
     linkedChildrenCount: children.length,
     children,
     announcements: ((db as any).notices || (db as any).announcements || []).filter((n: any) => belongsToTenant(n.schoolId, schoolId)).slice(0, 10),
+    notifications: (db.notifications || [])
+      .filter((n: any) => belongsToTenant(n.schoolId, schoolId) && (!n.userId || n.userId === req.user?.id))
+      .slice(0, 10),
   });
 });
 
@@ -488,16 +583,188 @@ router.get('/portal/student', (req: AuthenticatedRequest, res: Response) => {
   const db = readServerDB();
   const schoolId = resolveTenantSchoolId(req, db);
   const allowedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+  const tenantInst = (Array.isArray((db as any).v17Institutions) ? (db as any).v17Institutions : []).find(
+    (i: any) => i.id === schoolId || i.schoolId === schoolId
+  );
+  const sector = safeSector(tenantInst?.educationSector || tenantInst?.sector || (db.schoolProfile as any)?.educationSector);
+
   const profile = (db.students || []).find(
     (s: any) => belongsToTenant(s.schoolId, schoolId) && allowedIds.has(String(s.id))
   );
+
+  if (!profile) {
+    return res.json({
+      success: true,
+      sector,
+      profile: null,
+      attendance: { state: 'NOT_RECORDED', total: 0, present: 0, late: 0, absent: 0, excused: 0, ratePct: null, recent: [] },
+      subjects: [],
+      courseRegistrations: [],
+      cgpa: null,
+      earnedCredits: 0,
+      timetable: [],
+      recentMarks: [],
+      reportCards: [],
+      transcriptPdfUrl: null,
+      fees: {
+        state: 'NOT_RECORDED',
+        ledgerScope: 'SCHOOL_FEES',
+        totalBilledUGX: null,
+        totalPaidUGX: null,
+        outstandingBalanceUGX: null,
+        currency: 'UGX',
+        status: 'No Fee Account',
+        statementPdfUrl: null,
+        clearancePdfUrl: null,
+      },
+      receipts: [],
+      announcements: ((db as any).notices || (db as any).announcements || []).filter((n: any) => belongsToTenant(n.schoolId, schoolId)).slice(0, 10),
+      confidentialDataExcluded: true,
+    });
+  }
+
+  const stuAtt = (db.studentAttendance || []).filter(
+    (a: any) => belongsToTenant(a.schoolId, schoolId) && (a.studentId === profile.id || a.studentId === profile.studentId)
+  );
+  const presentCount = stuAtt.filter((a: any) => a.status === 'Present').length;
+  const lateCount = stuAtt.filter((a: any) => a.status === 'Late').length;
+  const absentCount = stuAtt.filter((a: any) => a.status === 'Absent').length;
+  const excusedCount = stuAtt.filter((a: any) => a.status === 'Excused').length;
+
+  const enrolledSubjects = (db.subjectEnrolments || []).filter(
+    (e: any) => belongsToTenant(e.schoolId, schoolId) && e.isActive !== false && (e.studentId === profile.id || e.studentId === profile.studentId)
+  );
+  const fallbackSubjects = enrolledSubjects.length > 0
+    ? enrolledSubjects.map((e: any) => ({ id: e.subjectId || e.id, name: e.subjectName || e.name, code: e.subjectCode || e.code || '' }))
+    : (db.subjects || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId)).slice(0, 30).map((s: any) => ({ id: s.id, name: s.name || s.subjectName, code: s.code || s.subjectCode || '' }));
+
+  const courseRegistrations = sector === 'HIGHER_EDUCATION'
+    ? ((db as any).courseRegistrations || []).filter(
+        (cr: any) => belongsToTenant(cr.schoolId, schoolId) && (cr.studentId === profile.id || cr.studentId === profile.studentId)
+      )
+    : [];
+  const completedRegs = courseRegistrations.filter((cr: any) => cr.status === 'Completed' && typeof cr.gradePoint === 'number');
+  const earnedCredits = completedRegs.filter((cr: any) => cr.passed).reduce((s: number, cr: any) => s + Number(cr.creditUnits || 0), 0);
+  const totalGradedCredits = completedRegs.reduce((s: number, cr: any) => s + Number(cr.creditUnits || 0), 0);
+  const cgpa = totalGradedCredits > 0
+    ? Number((completedRegs.reduce((s: number, cr: any) => s + Number(cr.gradePoint || 0) * Number(cr.creditUnits || 0), 0) / totalGradedCredits).toFixed(2))
+    : null;
+
+  const reportCards = (db.reportCards || [])
+    .filter((rc: any) => belongsToTenant(rc.schoolId, schoolId) && rc.studentId === profile.id && rc.status === 'Approved')
+    .map((rc: any) => ({
+      id: rc.id,
+      term: rc.term,
+      academicYear: rc.academicYear,
+      averageScore: rc.averageScore ?? null,
+      overallGrade: rc.overallGrade ?? null,
+      isFeeBlocked: Boolean(rc.isFeeBlocked),
+      subjectGrades: rc.isFeeBlocked ? [] : (rc.subjectGrades || []),
+      pdfUrl: rc.isFeeBlocked ? null : `/api/academics/report-cards/${encodeURIComponent(rc.id)}/pdf`,
+    }));
+
+  const recentMarks = (db.studentMarks || [])
+    .filter((m: any) => belongsToTenant(m.schoolId, schoolId) && (m.studentId === profile.id || m.studentId === profile.studentId))
+    .slice(0, 20);
+
+  const timetable = (db.timetableSlots || [])
+    .filter((t: any) => belongsToTenant(t.schoolId, schoolId) && t.classGrade === profile.classGrade && (!profile.stream || !t.stream || t.stream === profile.stream))
+    .slice(0, 30)
+    .map((t: any) => ({
+      day: t.dayOfWeek || t.day,
+      startTime: t.startTime,
+      endTime: t.endTime,
+      subjectName: t.subjectName || t.subjectCode,
+      room: t.roomName || t.room || null,
+    }));
+
+  const feeAccount = (db.studentFeeAccounts || []).find(
+    (f: any) => belongsToTenant(f.schoolId, schoolId) && (f.studentId === profile.id || f.studentId === profile.studentId)
+  );
+  const feePayments = (db.paymentRecords || [])
+    .filter(
+      (p: any) =>
+        belongsToTenant(p.schoolId, schoolId) &&
+        p.ledgerScope !== 'SAAS_SUBSCRIPTION' &&
+        p.ledgerScope !== 'SCHOOL_MARKET' &&
+        (p.studentId === profile.id || p.studentId === profile.studentId)
+    )
+    .slice(0, 12);
+  const receipts = (db.feeReceipts || [])
+    .filter((r: any) => belongsToTenant(r.schoolId, schoolId) && r.studentId === profile.id)
+    .slice(0, 12)
+    .map((r: any) => ({
+      id: r.id,
+      receiptNumber: r.receiptNumber,
+      amountUGX: r.amountUGX ?? r.amount ?? 0,
+      issuedAt: r.issuedAt || r.createdAt,
+    }));
+
+  const completedPaidUGX = feePayments
+    .filter((p: any) => p.status === 'Completed' || p.status === 'VERIFIED')
+    .reduce((sum: number, p: any) => sum + Number(p.amountUGX ?? p.amountPaidUGX ?? p.amount ?? 0), 0);
+  const billedUGX = Number(feeAccount?.netBilledUGX ?? feeAccount?.totalBilledUGX ?? 0);
+  const balanceUGX = feeAccount ? Math.max(0, billedUGX - completedPaidUGX) : 0;
+
   return res.json({
     success: true,
-    sector: safeSector((db.schoolProfile as any)?.educationSector || (db.schoolProfile as any)?.operatingSector),
-    profile: profile
-      ? { id: profile.id, admissionNumber: profile.admissionNumber, fullName: profile.fullName, classGrade: profile.classGrade, stream: profile.stream }
-      : null,
-    subjects: (db.subjects || []).filter((s: any) => belongsToTenant(s.schoolId, schoolId)).slice(0, 30).map((s: any) => ({ id: s.id, name: s.name || s.subjectName, code: s.code })),
+    sector,
+    profile: {
+      id: profile.id,
+      studentId: profile.studentId,
+      admissionNumber: profile.admissionNumber,
+      fullName: profile.fullName,
+      classGrade: profile.classGrade,
+      stream: profile.stream || null,
+      programmeName: profile.programmeName || null,
+      status: profile.status || 'Active',
+    },
+    attendance:
+      stuAtt.length > 0
+        ? {
+            state: 'AVAILABLE',
+            total: stuAtt.length,
+            present: presentCount,
+            late: lateCount,
+            absent: absentCount,
+            excused: excusedCount,
+            ratePct: Math.round(((presentCount + lateCount) / stuAtt.length) * 100),
+            recent: stuAtt.slice(-10),
+          }
+        : { state: 'NOT_RECORDED', total: 0, present: 0, late: 0, absent: 0, excused: 0, ratePct: null, recent: [] },
+    subjects: fallbackSubjects,
+    courseRegistrations,
+    cgpa,
+    earnedCredits,
+    timetable,
+    recentMarks,
+    reportCards,
+    transcriptPdfUrl: sector === 'HIGHER_EDUCATION' ? `/api/higher-ed/transcript/${encodeURIComponent(profile.id)}/pdf` : null,
+    fees: feeAccount
+      ? {
+          state: 'AVAILABLE',
+          ledgerScope: 'SCHOOL_FEES',
+          totalBilledUGX: billedUGX,
+          totalPaidUGX: completedPaidUGX,
+          outstandingBalanceUGX: balanceUGX,
+          currency: feeAccount.currency || 'UGX',
+          status: balanceUGX === 0 ? 'Cleared' : completedPaidUGX > 0 ? 'Partial' : 'Unpaid',
+          statementPdfUrl: `/api/finance/accounts/${encodeURIComponent(profile.id)}/statement-pdf`,
+          clearancePdfUrl: balanceUGX === 0 ? `/api/finance/accounts/${encodeURIComponent(profile.id)}/clearance-pdf` : null,
+        }
+      : {
+          state: 'NOT_RECORDED',
+          ledgerScope: 'SCHOOL_FEES',
+          totalBilledUGX: null,
+          totalPaidUGX: null,
+          outstandingBalanceUGX: null,
+          currency: 'UGX',
+          status: 'No Fee Account',
+          statementPdfUrl: null,
+          clearancePdfUrl: null,
+        },
+    receipts,
+    recentPayments: feePayments,
     announcements: ((db as any).notices || (db as any).announcements || []).filter((n: any) => belongsToTenant(n.schoolId, schoolId)).slice(0, 10),
     confidentialDataExcluded: true,
   });

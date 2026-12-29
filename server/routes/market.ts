@@ -9,6 +9,7 @@ import {
   calculateAuthoritativeOrderBreakdown,
   calculateServerSchoolMarketFee,
 } from '../services/marketFeeEngine';
+import { storeObject } from '../services/objectStorageService';
 import type {
   MarketplaceItem,
   MarketplaceOrder,
@@ -630,15 +631,24 @@ marketRouter.post('/upload/image', requireAuth, async (req: Request, res: Respon
       });
     }
 
-    // Generate safe UUID storage name
+    // Persist durably via provider-neutral object storage (S3 when configured, else validated local disk)
     const imageId = `img-${uuidv4()}`;
-    const localFilePath = resolveSafeMarketUploadPath(schoolId, imageId, ext);
+    const storedObj = await storeObject({
+      schoolId,
+      category: 'market-media',
+      fileName: path.basename(fileName),
+      mimeType: normalizedMime,
+      buffer,
+      uploadedByUserId: String(userId || 'unknown'),
+      metadata: { mediaType: 'image', marketImageId: imageId },
+    });
 
-    // Save to disk
+    // Also mirror legacy market path when on local disk so older references continue working
     try {
+      const localFilePath = resolveSafeMarketUploadPath(schoolId, imageId, ext);
       fs.writeFileSync(localFilePath, buffer);
     } catch (fsErr) {
-      console.warn('Filesystem write warning:', fsErr);
+      console.warn('Legacy market mirror warning:', fsErr);
     }
 
     // Form safe served URL
@@ -646,7 +656,7 @@ marketRouter.post('/upload/image', requireAuth, async (req: Request, res: Respon
       ? base64Data
       : `data:${normalizedMime};base64,${rawBase64}`;
 
-    const newImage: MarketplaceProductImage = {
+    const newImage: MarketplaceProductImage & { objectId?: string; storageBackend?: string } = {
       id: imageId,
       url: servedUrl,
       thumbnailUrl: servedUrl,
@@ -656,12 +666,16 @@ marketRouter.post('/upload/image', requireAuth, async (req: Request, res: Respon
       mimeType: normalizedMime,
       caption: caption || '',
       uploadedAt: new Date().toISOString(),
+      objectId: storedObj.id,
+      storageBackend: storedObj.backend,
     };
 
     res.status(201).json({
       success: true,
       message: 'Product image uploaded and validated successfully.',
       data: newImage,
+      objectId: storedObj.id,
+      storageBackend: storedObj.backend,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: 'Internal error processing image upload.' });
@@ -740,20 +754,28 @@ marketRouter.post('/upload/video', requireAuth, async (req: Request, res: Respon
     }
 
     const videoId = `vid-${uuidv4()}`;
-    const localFilePath = resolveSafeMarketUploadPath(schoolId, videoId, ext);
+    const storedObj = await storeObject({
+      schoolId,
+      category: 'market-media',
+      fileName: path.basename(fileName),
+      mimeType: normalizedMime,
+      buffer,
+      uploadedByUserId: String(userId || 'unknown'),
+      metadata: { mediaType: 'video', marketVideoId: videoId },
+    });
 
-    // Save to disk
     try {
+      const localFilePath = resolveSafeMarketUploadPath(schoolId, videoId, ext);
       fs.writeFileSync(localFilePath, buffer);
     } catch (fsErr) {
-      console.warn('Filesystem video write warning:', fsErr);
+      console.warn('Legacy market video mirror warning:', fsErr);
     }
 
     const servedUrl = base64Data.startsWith('data:')
       ? base64Data
       : `data:${normalizedMime};base64,${rawBase64}`;
 
-    const newVideo: MarketplaceProductVideo = {
+    const newVideo: MarketplaceProductVideo & { objectId?: string; storageBackend?: string } = {
       id: videoId,
       url: servedUrl,
       posterUrl: posterUrl || '',
@@ -764,12 +786,16 @@ marketRouter.post('/upload/video', requireAuth, async (req: Request, res: Respon
       status: 'ready',
       title: title || path.basename(fileName, ext),
       uploadedAt: new Date().toISOString(),
+      objectId: storedObj.id,
+      storageBackend: storedObj.backend,
     };
 
     res.status(201).json({
       success: true,
       message: 'Product promotional video uploaded and validated successfully.',
       data: newVideo,
+      objectId: storedObj.id,
+      storageBackend: storedObj.backend,
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: 'Internal error processing video upload.' });
@@ -1246,13 +1272,18 @@ marketRouter.post('/orders', requireAuth, (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'Cross-school order violation.' });
     }
 
-    const reqQty = Math.max(1, Number(quantity) || 1);
+    const rawQty = Number(quantity);
+    if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 1000) {
+      return res.status(400).json({ success: false, error: 'Invalid quantity: must be a whole number between 1 and 1000.' });
+    }
+    const reqQty = rawQty;
     if (item.inventoryCount < reqQty) {
       return res.status(400).json({ success: false, error: `Insufficient inventory: only ${item.inventoryCount} units available.` });
     }
 
     const currency = item.currency || getSchoolCurrency(schoolId);
-    const subtotal = item.price * reqQty;
+    const unitPrice = Math.max(0, Number(item.price) || 0);
+    const subtotal = unitPrice * reqQty;
     const breakdown = calculateAuthoritativeOrderBreakdown({
       subtotal,
       discountAmount: 0,
@@ -1261,8 +1292,8 @@ marketRouter.post('/orders', requireAuth, (req: Request, res: Response) => {
     });
 
     const year = new Date().getFullYear();
-    const orderNumber = `ORD-SCH-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const qrCollectionToken = `QR-PICKUP-${orderNumber}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const orderNumber = `ORD-SCH-${year}-${crypto.randomInt(1000, 10000)}`;
+    const qrCollectionToken = `QR-PICKUP-${orderNumber}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const isDigital = /pesapal|momo|mtn|airtel|card|flutterwave/i.test(String(paymentMethod));
 
     const newOrder: any = {
@@ -1293,20 +1324,25 @@ marketRouter.post('/orders', requireAuth, (req: Request, res: Response) => {
       createdAt: new Date().toISOString(),
     };
 
-    mutateServerDB((data) => {
+    const committed = mutateServerDB((data) => {
+      const targetItem = data.marketListings.find((i) => i.id === itemId);
+      if (!targetItem || targetItem.inventoryCount < reqQty) {
+        return false;
+      }
+      targetItem.inventoryCount -= reqQty;
+      if (targetItem.inventoryCount === 0) {
+        targetItem.status = 'Sold Out';
+      }
+      if (!targetItem.orders) targetItem.orders = [];
+      targetItem.orders.unshift(newOrder);
       if (!data.marketOrders) data.marketOrders = [];
       data.marketOrders.unshift({ ...newOrder, itemId, schoolId });
-
-      const targetItem = data.marketListings.find((i) => i.id === itemId);
-      if (targetItem) {
-        targetItem.inventoryCount -= reqQty;
-        if (targetItem.inventoryCount === 0) {
-          targetItem.status = 'Sold Out';
-        }
-        if (!targetItem.orders) targetItem.orders = [];
-        targetItem.orders.unshift(newOrder);
-      }
+      return true;
     });
+
+    if (!committed) {
+      return res.status(409).json({ success: false, error: 'Inventory changed while placing your order. Please retry.' });
+    }
 
     res.status(201).json({
       success: true,
@@ -1718,29 +1754,42 @@ marketRouter.post('/orders/checkout', requireAuth, (req: Request, res: Response)
     const db = getServerDB();
     const catalog = (db.marketListings || []).filter((i) => i.schoolId === schoolId);
 
-    // Validate inventory & calculate authoritative price
+    // Validate inventory & calculate authoritative price (aggregate duplicates across cart lines)
     let subtotal = 0;
     const orderItems: any[] = [];
+    const requestedQtyByItem = new Map<string, number>();
 
     for (const itemReq of items) {
       const product = catalog.find((p) => p.id === itemReq.itemId);
       if (!product) {
         return res.status(400).json({ success: false, error: `Product "${itemReq.itemId}" not found in this school catalog.` });
       }
-
-      const qty = Math.max(1, Number(itemReq.quantity) || 1);
-      if (product.inventoryCount < qty) {
-        return res.status(400).json({
-          success: false,
-          error: `Insufficient stock for "${product.title}". Requested: ${qty}, In Stock: ${product.inventoryCount}.`,
-        });
+      if (product.isPublished === false || product.status === 'Pending Moderation' || product.status === 'Rejected') {
+        return res.status(400).json({ success: false, error: `Product "${product.title}" is not currently published for purchase.` });
       }
 
-      let price = product.price;
+      const rawQty = Number(itemReq.quantity);
+      if (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 1000) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid quantity for "${product.title}". Must be a whole number between 1 and 1000.`,
+        });
+      }
+      const qty = rawQty;
+      const cumulativeQty = (requestedQtyByItem.get(product.id) || 0) + qty;
+      if (product.inventoryCount < cumulativeQty) {
+        return res.status(400).json({
+          success: false,
+          error: `Insufficient stock for "${product.title}". Requested: ${cumulativeQty}, In Stock: ${product.inventoryCount}.`,
+        });
+      }
+      requestedQtyByItem.set(product.id, cumulativeQty);
+
+      let price = Math.max(0, Number(product.price) || 0);
       if (itemReq.selectedVariant && product.variants) {
         const variant = product.variants.find((v: any) => v.id === itemReq.selectedVariant.id || v.name === itemReq.selectedVariant.name);
-        if (variant && variant.priceModifier) {
-          price += variant.priceModifier;
+        if (variant && Number.isFinite(Number(variant.priceModifier))) {
+          price = Math.max(0, price + Number(variant.priceModifier));
         }
       }
 
@@ -1799,9 +1848,9 @@ marketRouter.post('/orders/checkout', requireAuth, (req: Request, res: Response)
 
     const finalTotal = breakdown.totalPrice;
     const year = new Date().getFullYear();
-    const orderNumber = `SS-${year}-${Math.floor(100000 + Math.random() * 900000)}`;
-    const qrCollectionToken = `QR-MKT-${orderNumber}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const deliveryPin = String(Math.floor(1000 + Math.random() * 9000));
+    const orderNumber = `SS-${year}-${crypto.randomInt(100000, 1000000)}`;
+    const qrCollectionToken = `QR-MKT-${orderNumber}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const deliveryPin = String(crypto.randomInt(1000, 10000));
 
     const isPesapal = paymentMethod.toLowerCase().includes('pesapal');
 

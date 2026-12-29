@@ -76,6 +76,28 @@ router.get('/communications', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+router.get('/communications/summary', (req: AuthenticatedRequest, res) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const messages = ((db as any).communicationMessages || []).filter((m: any) => belongsToTenant(m.schoolId, schoolId));
+  const countsByStatus: Record<string, number> = {};
+  const countsByChannel: Record<string, number> = {};
+  for (const m of messages) {
+    const st = String(m.deliveryStatus || 'UNKNOWN');
+    const ch = String(m.channel || 'UNKNOWN');
+    countsByStatus[st] = (countsByStatus[st] || 0) + 1;
+    countsByChannel[ch] = (countsByChannel[ch] || 0) + 1;
+  }
+  res.json({
+    success: true,
+    total: messages.length,
+    countsByStatus,
+    countsByChannel,
+    failedCount: (countsByStatus.FAILED || 0) + (countsByStatus.PROVIDER_NOT_CONFIGURED || 0),
+    providers: getExternalProviderStatuses().providers,
+  });
+});
+
 router.post(
   '/communications/send',
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Deputy Headteacher', 'Bursar', 'Academic Administrator', 'Registrar', 'Teacher'),
@@ -88,6 +110,9 @@ router.post(
       }
       if (!messageBody || !String(messageBody).trim()) {
         return res.status(400).json({ success: false, error: 'messageBody is required.' });
+      }
+      if (['SMS', 'WHATSAPP', 'EMAIL'].includes(chan) && !recipientContact && !targetRef && !audienceScope) {
+        return res.status(400).json({ success: false, error: 'recipientContact, targetRef, or audienceScope is required for external messages.' });
       }
 
       const registry = getExternalProviderStatuses().providers;
@@ -132,6 +157,7 @@ router.post(
 
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
+      const now = new Date().toISOString();
       const record = {
         id: `comm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         schoolId,
@@ -141,11 +167,14 @@ router.post(
         deliveryStatus,
         audienceScope: audienceScope || 'INDIVIDUAL',
         targetRef: targetRef || null,
+        recipientContact: recipientContact ? String(recipientContact).trim() : null,
         subject: subject || null,
         messageBody: String(messageBody).trim(),
         consentVerified: Boolean(consentVerified),
+        retryCount: 0,
+        lastAttemptAt: now,
         createdByUserId: req.user?.id,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
       };
       if (!Array.isArray((db as any).communicationMessages)) (db as any).communicationMessages = [];
       (db as any).communicationMessages.unshift(record);
@@ -154,6 +183,39 @@ router.post(
     } catch (error: any) {
       res.status(500).json({ success: false, error: error.message });
     }
+  }
+);
+
+router.post(
+  '/communications/:id/retry',
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Deputy Headteacher', 'Bursar', 'Registrar'),
+  (req: AuthenticatedRequest, res) => {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const list = Array.isArray((db as any).communicationMessages) ? (db as any).communicationMessages : [];
+    const msg = list.find((m: any) => m.id === req.params.id && belongsToTenant(m.schoolId, schoolId));
+    if (!msg) return res.status(404).json({ success: false, error: 'Message record not found in your institution.' });
+    if (msg.channel === 'NOTICE') {
+      return res.status(400).json({ success: false, error: 'Internal notices do not require external delivery retry.' });
+    }
+
+    const registry = getExternalProviderStatuses().providers;
+    const providerKey =
+      msg.channel === 'SMS' ? 'SMS_PROVIDER' : msg.channel === 'WHATSAPP' ? 'WHATSAPP_BUSINESS' : msg.channel === 'USSD' ? 'USSD_GATEWAY' : 'EMAIL_PROVIDER';
+    const provider = registry.find((p) => p.id === providerKey);
+    const providerStatus = provider?.state || 'NOT_CONFIGURED';
+    msg.providerStatus = providerStatus;
+    msg.deliveryStatus = providerStatus === 'NOT_CONFIGURED' ? 'PROVIDER_NOT_CONFIGURED' : 'QUEUED_PENDING_GATEWAY';
+    msg.retryCount = Number(msg.retryCount || 0) + 1;
+    msg.lastAttemptAt = new Date().toISOString();
+    writeServerDB(db);
+    res.json({
+      success: true,
+      simulatedDelivery: false,
+      providerStatus,
+      deliveryStatus: msg.deliveryStatus,
+      message: msg,
+    });
   }
 );
 

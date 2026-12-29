@@ -13,6 +13,11 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 import { paymentRoutingService } from '../services/paymentRoutingService';
+import {
+  generateFeeClearancePdf,
+  generateFeeStatementPdf,
+  type FeeStatementPdfData,
+} from '../services/pdfDocumentService';
 
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
 import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
@@ -465,6 +470,128 @@ financeRouter.get('/accounts/:studentId/statement', requireFinanceReadOrScopedSe
 
   writeServerDB(db);
   res.json({ success: true, student, account, payments, receipts, scholarships, adjustments });
+});
+
+function buildFeePdfPayload(db: any, schoolId: string, student: any): FeeStatementPdfData {
+  const inst = (Array.isArray(db.v17Institutions) ? db.v17Institutions : []).find(
+    (i: any) => i.id === schoolId || i.schoolId === schoolId
+  );
+  const account = recalculateTenantStudentFeeAccount(db, schoolId, student.id);
+  const payments = (db.paymentRecords || []).filter(
+    (p: any) =>
+      belongsToTenant(p.schoolId, schoolId) &&
+      p.studentId === student.id &&
+      p.ledgerScope !== 'SAAS_SUBSCRIPTION' &&
+      p.ledgerScope !== 'SCHOOL_MARKET'
+  );
+  const scholarships = (db.scholarships || []).filter(
+    (sc: any) => belongsToTenant(sc.schoolId, schoolId) && sc.studentId === student.id
+  );
+  return {
+    institutionName: inst?.schoolName || inst?.name || db.schoolProfile?.schoolName || schoolId,
+    institutionAddress: inst?.physicalAddress || inst?.address || db.schoolProfile?.physicalAddress || '',
+    studentName: student.fullName || 'Unknown Student',
+    admissionNumber: student.admissionNumber || student.studentId || student.id,
+    classGrade: student.classGrade || '',
+    currency: account?.currency || inst?.currency || 'UGX',
+    totalBilled: Number(account?.totalBilledUGX || 0),
+    totalDiscounts: Number(account?.totalDiscountUGX || 0),
+    netBilled: Number(account?.netBilledUGX ?? account?.totalBilledUGX ?? 0),
+    totalPaid: Number(account?.totalPaidUGX || 0),
+    outstandingBalance: Number(account?.outstandingBalanceUGX || 0),
+    accountStatus: String(account?.status || (Number(account?.outstandingBalanceUGX || 0) === 0 ? 'Cleared' : 'Outstanding')),
+    payments: payments.map((p: any) => ({
+      date: p.paymentDate || p.createdAt || '',
+      receiptNumber: p.receiptNumber || '',
+      channel: p.channel || p.paymentMethod || '',
+      reference: p.transactionReference || p.reference || '',
+      amount: Number(p.amountUGX ?? p.amount ?? 0),
+      status: String(p.status || 'Pending'),
+    })),
+    scholarships: scholarships.map((sc: any) => ({
+      name: sc.name || sc.title || 'Scholarship',
+      amount: Number(sc.amountUGX ?? sc.discountAmount ?? 0),
+    })),
+  };
+}
+
+financeRouter.get('/accounts/:studentId/statement-pdf', requireFinanceReadOrScopedSelf('Fee Accounts'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const { studentId } = req.params;
+    const student = (db.students || []).find(
+      (s: any) => (s.id === studentId || s.studentId === studentId || s.admissionNumber === studentId) && belongsToTenant(s.schoolId, schoolId)
+    );
+    if (!student) return res.status(404).json({ error: 'Student not found in your institution.' });
+
+    const normRole = normalizeServerRoleName(req.user?.role || '');
+    if (normRole === 'parent' || normRole === 'student') {
+      const allowedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+      if (!allowedIds.has(String(student.id)) && (!student.studentId || !allowedIds.has(String(student.studentId)))) {
+        return res.status(403).json({ error: 'Access Denied: Cannot download another student fee statement.' });
+      }
+    }
+
+    const pdfBytes = await generateFeeStatementPdf(buildFeePdfPayload(db, schoolId, student));
+    const safeAdm = String(student.admissionNumber || student.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="fee-statement-${safeAdm}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to generate fee statement PDF.' });
+  }
+});
+
+financeRouter.get('/accounts/:studentId/clearance-pdf', requireFinanceReadOrScopedSelf('Fee Accounts'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const { studentId } = req.params;
+    const student = (db.students || []).find(
+      (s: any) => (s.id === studentId || s.studentId === studentId || s.admissionNumber === studentId) && belongsToTenant(s.schoolId, schoolId)
+    );
+    if (!student) return res.status(404).json({ error: 'Student not found in your institution.' });
+
+    const normRole = normalizeServerRoleName(req.user?.role || '');
+    if (normRole === 'parent' || normRole === 'student') {
+      const allowedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+      if (!allowedIds.has(String(student.id)) && (!student.studentId || !allowedIds.has(String(student.studentId)))) {
+        return res.status(403).json({ error: 'Access Denied: Cannot download another student clearance certificate.' });
+      }
+    }
+
+    const payload = buildFeePdfPayload(db, schoolId, student);
+    if (payload.outstandingBalance > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `Clearance blocked: student still has an outstanding fee balance of ${payload.currency} ${payload.outstandingBalance.toLocaleString()}.`,
+        outstandingBalance: payload.outstandingBalance,
+      });
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(`CLR:${schoolId}:${student.id}:${payload.netBilled}:${payload.totalPaid}`)
+      .digest('hex')
+      .slice(0, 10)
+      .toUpperCase();
+    const clearanceCode = `CLR-${digest}`;
+
+    const pdfBytes = await generateFeeClearancePdf({
+      ...payload,
+      clearedBy: req.user?.fullName || req.user?.username || 'Bursar Office',
+      clearanceCode,
+    });
+    const safeAdm = String(student.admissionNumber || student.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="fee-clearance-${safeAdm}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to generate clearance certificate PDF.' });
+  }
 });
 
 financeRouter.post('/accounts/:studentId/assign-fee', requirePermission('Fee Accounts', 'Edit'), (req: AuthenticatedRequest, res) => {

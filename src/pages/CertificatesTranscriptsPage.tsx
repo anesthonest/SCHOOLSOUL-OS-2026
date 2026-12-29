@@ -8,6 +8,7 @@ import {
   GraduationCap,
   FileText,
   ShieldCheck,
+  Download,
 } from 'lucide-react';
 import {
   generateAcademicCertificate,
@@ -21,6 +22,8 @@ import {
   fetchUnifiedDocuments,
   issueUnifiedDocument,
 } from '../services/higherEdApi';
+import { downloadAuthenticatedPdf } from '../services/pdfDownloadHelper';
+import { HigherEdTvetPanel } from '../components/operations/SectorOperationsPanels';
 import { useAuth } from '../context/AuthContext';
 import {
   getDefaultClassesForSector,
@@ -221,7 +224,26 @@ export const CertificatesTranscriptsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {activeTab === 'transcripts' && selectedStudentId && transcriptData && (
+            <button
+              onClick={async () => {
+                try {
+                  await downloadAuthenticatedPdf(
+                    `/api/higher-ed/transcript/${encodeURIComponent(selectedStudentId)}/pdf`,
+                    `transcript-${selectedStudentId}.pdf`
+                  );
+                  flashNotice('success', 'Official transcript PDF downloaded.');
+                } catch (err: any) {
+                  flashNotice('error', err?.message || 'Unable to download transcript PDF.');
+                }
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md flex items-center gap-2"
+            >
+              <Download className="w-4 h-4" /> Download PDF
+            </button>
+          )}
+
           {(activeCert || (activeTab === 'transcripts' && transcriptData)) && (
             <button
               onClick={() => window.print()}
@@ -606,6 +628,8 @@ export const CertificatesTranscriptsPage: React.FC = () => {
       )}
 
       {/* Modal: Issue Certificate */}
+      {terms.isHigherEd && !isStudentOrParent && <HigherEdTvetPanel students={students} />}
+
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs overflow-y-auto">
           <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl my-8">

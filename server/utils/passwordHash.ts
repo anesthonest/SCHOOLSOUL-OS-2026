@@ -1,10 +1,11 @@
+import crypto from 'crypto';
 import * as argon2 from 'argon2';
 import bcrypt from 'bcryptjs';
 
 /**
  * Universal Secure Password Hashing & Verification Engine
  * Enforces OWASP-recommended Argon2id with automatic backward-compatibility and migration
- * for legacy bcrypt hashes.
+ * for legacy bcrypt hashes. Plaintext fallback is strictly disabled in production.
  */
 
 export async function hashPassword(plainText: string): Promise<string> {
@@ -55,8 +56,14 @@ export async function verifyPassword(
     }
   }
 
-  // 3. Fallback direct match (only for initial unhashed mock seeds in test dev if any)
-  if (plainText === storedHash) {
+  // 3. Plaintext comparison is strictly forbidden in production environments.
+  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_PLAINTEXT_TEST_SEED === 'false') {
+    return { isValid: false, needsRehash: false };
+  }
+
+  const a = Buffer.from(plainText, 'utf8');
+  const b = Buffer.from(storedHash, 'utf8');
+  if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
     return { isValid: true, needsRehash: true };
   }
 

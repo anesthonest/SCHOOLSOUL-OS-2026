@@ -50,11 +50,73 @@ export interface SystemConfigReport {
   errors: string[];
 }
 
+export function resolveTrustedAppBaseUrl(env: NodeJS.ProcessEnv = process.env): {
+  url: string | null;
+  valid: boolean;
+  source: 'APP_URL' | 'API_URL' | 'RENDER_EXTERNAL_URL' | 'NONE';
+  reason?: string;
+} {
+  const isProduction = env.NODE_ENV === 'production';
+  const candidates: Array<{ source: 'APP_URL' | 'API_URL' | 'RENDER_EXTERNAL_URL'; raw?: string }> = [
+    { source: 'APP_URL', raw: env.APP_URL },
+    { source: 'API_URL', raw: env.API_URL },
+    { source: 'RENDER_EXTERNAL_URL', raw: env.RENDER_EXTERNAL_URL },
+  ];
+
+  for (const c of candidates) {
+    const trimmed = (c.raw || '').trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        return { url: null, valid: false, source: c.source, reason: 'Unsupported URL scheme.' };
+      }
+      if (isProduction) {
+        if (parsed.protocol !== 'https:') {
+          return { url: null, valid: false, source: c.source, reason: 'Production URL must use HTTPS.' };
+        }
+        if (
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host === '0.0.0.0' ||
+          host === '::1' ||
+          host.endsWith('.local') ||
+          /^ais-dev-/.test(host) ||
+          /\.run\.app$/.test(host)
+        ) {
+          return {
+            url: null,
+            valid: false,
+            source: c.source,
+            reason: 'Development or local preview host is rejected in production.',
+          };
+        }
+      }
+      return {
+        url: `${parsed.protocol}//${parsed.host}`,
+        valid: true,
+        source: c.source,
+      };
+    } catch {
+      return { url: null, valid: false, source: c.source, reason: 'Invalid URL format.' };
+    }
+  }
+
+  return {
+    url: null,
+    valid: !isProduction,
+    source: 'NONE',
+    reason: isProduction ? 'APP_URL / API_URL / RENDER_EXTERNAL_URL is not configured.' : undefined,
+  };
+}
+
 export function validateEnvironment(): SystemConfigReport {
   const nodeEnv = process.env.NODE_ENV || 'development';
   const isProduction = nodeEnv === 'production';
   const port = Number(process.env.PORT) || 3000;
-  const rawAppUrl = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000';
+  const resolvedBase = resolveTrustedAppBaseUrl();
+  const rawAppUrl = resolvedBase.url || (isProduction ? '' : 'http://localhost:3000');
   const isHttps = rawAppUrl.startsWith('https://');
 
   const databaseUrl = process.env.DATABASE_URL;

@@ -8,10 +8,24 @@
 
 import { Router, type Response } from 'express';
 import {
+  normalizeServerRoleName,
   requireAuth,
   requireRoles,
+  resolveAuthorizedStudentIdsForUser,
+  resolveTenantSchoolId,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
+import { mutateServerDB, readServerDB } from '../db/store';
+import {
+  findObjectRecordById,
+  getObjectStorageStatus,
+  listTenantObjects,
+  retrieveTenantObject,
+  softDeleteTenantObject,
+  storeObject,
+  type ObjectStorageCategory,
+} from '../services/objectStorageService';
+import { shouldBlockDownloadForScanStatus } from '../services/malwareScannerService';
 import { getPostgresPool } from '../db/postgresStore';
 import {
   ALL_V24_TENANT_SCOPED_TABLES,
@@ -183,6 +197,247 @@ router.get(
       auditBaseline: report.auditBaseline,
       liveSettlementEnabled: report.liveSettlementEnabled,
     });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// Durable Provider-Neutral Object & Media Storage Endpoints (Tenant Isolated)
+// ---------------------------------------------------------------------------
+
+router.get(
+  '/objects/status',
+  requireAuth,
+  requireRoles(...ALLOWED_STORAGE_ROLES),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.json({ success: true, ...getObjectStorageStatus() });
+  }
+);
+
+const ALLOWED_UPLOAD_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'text/plain',
+  'text/csv',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const MAX_OBJECT_BYTES = 10 * 1024 * 1024;
+const RESTRICTED_STAFF_CATEGORIES = new Set(['staff-document']);
+
+function canUserAccessObject(db: any, schoolId: string, req: AuthenticatedRequest, rec: any): boolean {
+  const normRole = normalizeServerRoleName(req.user?.role || '');
+  const roleStr = String(req.user?.role || '');
+  const isStorageAdmin = ALLOWED_STORAGE_ROLES.includes(roleStr);
+  if (isStorageAdmin) return true;
+
+  if (RESTRICTED_STAFF_CATEGORIES.has(String(rec.category || '').toLowerCase())) {
+    return rec.uploadedByUserId === req.user?.id;
+  }
+
+  if (normRole === 'parent' || normRole === 'student') {
+    if (rec.uploadedByUserId === req.user?.id) return true;
+    const stuId = rec.metadata?.studentId;
+    if (!stuId) return false;
+    const authorizedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+    return authorizedIds.has(String(stuId));
+  }
+
+  // Staff roles may access school/academic/student records within their tenant
+  return true;
+}
+
+function recordObjectAudit(schoolId: string, req: AuthenticatedRequest, action: string, details: string) {
+  try {
+    mutateServerDB((db: any) => {
+      if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+      db.auditLogs.unshift({
+        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        schoolId,
+        timestamp: new Date().toISOString(),
+        userId: req.user?.id || 'unknown',
+        username: req.user?.username || 'user',
+        userRole: req.user?.role || 'Unknown',
+        action,
+        details,
+      });
+    });
+  } catch {
+    // Non-fatal audit fallback
+  }
+}
+
+router.get(
+  '/objects',
+  requireAuth,
+  (req: AuthenticatedRequest, res: Response) => {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const includeDeleted = req.query.includeDeleted === 'true' && ALLOWED_STORAGE_ROLES.includes(String(req.user?.role || ''));
+    const objects = listTenantObjects(schoolId, { category, includeDeleted }).filter((obj) =>
+      canUserAccessObject(db, schoolId, req, obj)
+    );
+    res.json({ success: true, count: objects.length, objects });
+  }
+);
+
+router.post(
+  '/objects/upload',
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const { category, fileName, mimeType, base64Data, retentionDays, metadata } = req.body || {};
+      if (!category || !fileName || !mimeType || !base64Data) {
+        return res.status(400).json({
+          success: false,
+          error: 'category, fileName, mimeType, and base64Data are required.',
+        });
+      }
+
+      const normMime = String(mimeType).toLowerCase().trim();
+      if (!ALLOWED_UPLOAD_MIMES.has(normMime)) {
+        return res.status(400).json({
+          success: false,
+          error: `Unsupported or disallowed file type '${normMime}'. Allowed: PDF, JPEG, PNG, WEBP, TXT, CSV, DOC, DOCX.`,
+        });
+      }
+
+      const normCategory = String(category).toLowerCase().trim();
+      const normRole = normalizeServerRoleName(req.user?.role || '');
+      if (normRole === 'parent' || normRole === 'student') {
+        if (!['school-document', 'student-photo'].includes(normCategory)) {
+          return res.status(403).json({
+            success: false,
+            error: `Role '${req.user?.role}' cannot upload objects in category '${normCategory}'.`,
+          });
+        }
+        const targetStudentId = metadata?.studentId;
+        if (targetStudentId) {
+          const authorizedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+          if (!authorizedIds.has(String(targetStudentId))) {
+            return res.status(403).json({
+              success: false,
+              error: 'Cannot upload a document for an unauthorized student record.',
+            });
+          }
+        }
+      }
+
+      const rawBase64 = String(base64Data).includes(',')
+        ? String(base64Data).split(',')[1]
+        : String(base64Data);
+      const buffer = Buffer.from(rawBase64, 'base64');
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_OBJECT_BYTES) {
+        return res.status(413).json({
+          success: false,
+          error: 'Uploaded file must be between 1 byte and 10MB.',
+        });
+      }
+
+      const safeFileName = String(fileName).replace(/[\\/:*?"<>|]/g, '_').slice(0, 180);
+      const record = await storeObject({
+        schoolId,
+        category: normCategory as ObjectStorageCategory,
+        fileName: safeFileName,
+        mimeType: normMime,
+        buffer,
+        uploadedByUserId: String(req.user?.id || 'unknown'),
+        retentionDays: Number.isFinite(Number(retentionDays)) ? Number(retentionDays) : undefined,
+        metadata: metadata && typeof metadata === 'object' ? metadata : undefined,
+      });
+
+      recordObjectAudit(schoolId, req, 'OBJECT_UPLOAD', `Uploaded ${safeFileName} (${normCategory}, ${buffer.byteLength} bytes, id=${record.id})`);
+
+      res.status(201).json({
+        success: true,
+        object: record,
+        downloadUrl: `/api/v22/storage/objects/${record.id}`,
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || 'Object upload failed.');
+      const statusCode = msg.includes('malware security scan') ? 422 : 400;
+      res.status(statusCode).json({ success: false, error: msg });
+    }
+  }
+);
+
+router.get(
+  '/objects/:objectId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const objectId = String(req.params.objectId || '');
+      const existing = findObjectRecordById(objectId);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Object not found.' });
+      }
+      if (existing.schoolId !== schoolId) {
+        return res.status(403).json({ success: false, error: 'Cross-tenant object access is forbidden.' });
+      }
+      if (!canUserAccessObject(db, schoolId, req, existing)) {
+        return res.status(403).json({ success: false, error: 'You are not authorized to access this private document.' });
+      }
+
+      if (shouldBlockDownloadForScanStatus(existing.scanStatus)) {
+        return res.status(423).json({
+          success: false,
+          error: `Object is quarantined (${existing.scanStatus || 'UNSCANNED'}) and blocked from download by security policy.`,
+          scanStatus: existing.scanStatus || 'QUARANTINED_UNSCANNED',
+        });
+      }
+
+      const fetched = await retrieveTenantObject(schoolId, objectId);
+      if (!fetched) {
+        return res.status(404).json({ success: false, error: 'Object content unavailable or deleted.' });
+      }
+
+      recordObjectAudit(schoolId, req, 'OBJECT_DOWNLOAD', `Downloaded ${fetched.record.originalFileName} (id=${objectId})`);
+
+      const isInlineImage = fetched.record.contentType.startsWith('image/');
+      res.setHeader('Content-Type', fetched.record.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Object-SHA256', fetched.record.sha256Hex);
+      res.setHeader('X-Malware-Scan-Status', fetched.record.scanStatus || 'QUARANTINED_UNSCANNED');
+      res.setHeader(
+        'Content-Disposition',
+        `${isInlineImage ? 'inline' : 'attachment'}; filename="${fetched.record.originalFileName.replace(/"/g, '')}"`
+      );
+      res.send(fetched.buffer);
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve object.' });
+    }
+  }
+);
+
+router.delete(
+  '/objects/:objectId',
+  requireAuth,
+  requireRoles(...ALLOWED_STORAGE_ROLES),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const db = readServerDB();
+      const schoolId = resolveTenantSchoolId(req, db);
+      const objectId = String(req.params.objectId || '');
+      const result = await softDeleteTenantObject(schoolId, objectId, String(req.user?.id || 'unknown'));
+      if (!result.ok) {
+        if (result.reason === 'NOT_FOUND') return res.status(404).json({ success: false, error: 'Object not found.' });
+        if (result.reason === 'FORBIDDEN') return res.status(403).json({ success: false, error: 'Cross-tenant deletion forbidden.' });
+        if (result.reason === 'RETENTION_LOCKED') {
+          return res.status(409).json({ success: false, error: 'Object is under active retention lock.' });
+        }
+        return res.status(409).json({ success: false, error: 'Object already deleted.' });
+      }
+      recordObjectAudit(schoolId, req, 'OBJECT_DELETE', `Soft-deleted object ${objectId}`);
+      res.json({ success: true, object: result.record });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || 'Failed to delete object.' });
+    }
   }
 );
 

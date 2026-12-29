@@ -78,6 +78,7 @@ import v306CutoverRoutes from './server/routes/v306Cutover';
 import v306OperationsHubRoutes from './server/routes/v306OperationsHub';
 import v320PilotReadinessRoutes from './server/routes/v320PilotReadiness';
 import v330MigrationRoutes from './server/routes/v330Migration';
+import realDataImportRoutes from './server/routes/realDataImport';
 import v340PilotGateRoutes from './server/routes/v340PilotGate';
 import v350OperationsRoutes from './server/routes/v350Operations';
 import v360StagingRoutes from './server/routes/v360Staging';
@@ -88,6 +89,7 @@ import { setupLiveLearningWebSocket } from './server/services/liveLearningSocket
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   
   // Standard Container Port (3000)
   const PORT = 3000;
@@ -193,6 +195,7 @@ async function startServer() {
   app.use('/api/v360', v360StagingRoutes);
   app.use('/api/v370', v370InfrastructureRoutes);
   app.use('/api/v400', v400ReadinessRoutes);
+  app.use('/api/v43/import', realDataImportRoutes);
   app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 

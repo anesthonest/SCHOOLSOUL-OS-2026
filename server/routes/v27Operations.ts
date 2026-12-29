@@ -18,6 +18,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 import { evaluateV27Status, resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
+import { parseStrictSector } from '../services/sectorResolution';
 import { v27IntelligenceRepo } from '../db/relational/v27Repositories';
 import {
   getAiProviderHealth,
@@ -103,6 +104,23 @@ function defaultRules(schoolId: string) {
     gradeDeclineDeltaPct: 12,
     updatedAt: null,
   };
+}
+
+async function resolveTenantSectorPgFirst(exec: any, db: any, schoolId: string): Promise<'PRIMARY' | 'SECONDARY' | 'HIGHER_EDUCATION'> {
+  if (exec && schoolId) {
+    try {
+      const instRes = await exec.query(
+        `SELECT operating_sector FROM ss_institutions WHERE id = $1 LIMIT 1`,
+        [schoolId]
+      );
+      const rawPg = instRes.rows?.[0]?.operating_sector;
+      const parsed = rawPg ? parseStrictSector(rawPg) : null;
+      if (parsed) return parsed;
+    } catch {
+      // Fall through to strict legacy resolver if institution lookup is unavailable
+    }
+  }
+  return resolveAuthoritativeSector(db, schoolId);
 }
 
 async function recordAiAudit(exec: any, db: any, schoolId: string, entry: {
@@ -219,7 +237,7 @@ router.post('/early-warning/evaluate', requireRoles(...STAFF_ROLES), async (req:
     if (failed) return;
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
-    const sector = resolveAuthoritativeSector(db, schoolId);
+    const sector = await resolveTenantSectorPgFirst(exec, db, schoolId);
     const rules = exec
       ? await v27IntelligenceRepo.getOrDefaultRules(exec, schoolId)
       : ((db as any).v27EarlyWarningRules || []).find((r: any) => belongsToTenant(r.schoolId, schoolId)) || defaultRules(schoolId);
@@ -479,7 +497,7 @@ router.post('/finance/ask', requireRoles(...FIN_ROLES), async (req: Authenticate
     if (!question) return res.status(400).json({ success: false, error: 'question is required.' });
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
-    const sector = resolveAuthoritativeSector(db, schoolId);
+    const sector = await resolveTenantSectorPgFirst(exec, db, schoolId);
     const intel = computeFinanceIntelligence(db, schoolId);
 
     const contextText =
@@ -562,7 +580,7 @@ router.post('/assistant/query', async (req: AuthenticatedRequest, res) => {
 
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
-    const sector = resolveAuthoritativeSector(db, schoolId);
+    const sector = await resolveTenantSectorPgFirst(exec, db, schoolId);
     const roleNorm = normalizeServerRoleName(req.user?.role || '');
     const isRestricted = roleNorm === 'student' || roleNorm === 'parent';
     const isFinanceRole = ['bursar', 'accountant', 'finance officer', 'school owner', 'administrator', 'super administrator'].includes(roleNorm);

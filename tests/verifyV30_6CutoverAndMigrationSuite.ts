@@ -56,8 +56,8 @@ const EXPECTED_DB_SHA256 = '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1
 
 function loadPGlite(): any {
   const candidates = [
-    '/tmp/v22-pgtest/node_modules/@electric-sql/pglite',
     '@electric-sql/pglite',
+    '/tmp/v22-pgtest/node_modules/@electric-sql/pglite',
   ];
   for (const c of candidates) {
     try {
@@ -66,7 +66,7 @@ function loadPGlite(): any {
       // try next
     }
   }
-  throw new Error('PGlite not found. Install in /tmp/v22-pgtest.');
+  throw new Error('PGlite not found. Run npm install.');
 }
 
 function makeExec(pg: any): SqlExecutor {

@@ -882,11 +882,19 @@ rulesEngineRouter.put(
         return res.status(400).json({ success: false, error: 'Minimum credits per semester cannot exceed maximum credits per semester.' });
       }
 
+      const {
+        id: _ignoredId,
+        schoolId: _ignoredSchoolId,
+        educationSector: _ignoredSector,
+        ...safeRuleBody
+      } = body;
       const now = new Date().toISOString();
       const updated: AcademicRulesConfig = {
         ...current,
-        ...body,
+        ...safeRuleBody,
+        id: current.id,
         schoolId,
+        educationSector: current.educationSector,
         passMarkPercent: passMark,
         minimumAttendancePercentForExam: minAtt,
         promotionMinimumAveragePercent: promoAvg,
@@ -942,7 +950,7 @@ rulesEngineRouter.post('/evaluate-eligibility', (req: AuthenticatedRequest, res)
     );
     const totalAtt = attRecords.length;
     const presentAtt = attRecords.filter((a: any) => ['Present', 'Late', 'Authorised Absence', 'Excused', 'School Activity'].includes(a.status)).length;
-    const attendancePercent = totalAtt > 0 ? Math.round((presentAtt / totalAtt) * 100) : 100;
+    const attendancePercent = totalAtt > 0 ? Math.round((presentAtt / totalAtt) * 100) : null;
 
     const feeAcc = (db.studentFeeAccounts || []).find(
       (f: any) => belongsToTenant(f.schoolId, schoolId) && f.studentId === student.id
@@ -964,7 +972,7 @@ rulesEngineRouter.post('/evaluate-eligibility', (req: AuthenticatedRequest, res)
     );
 
     const flags: { rule: string; status: 'PASS' | 'REVIEW_REQUIRED'; detail: string }[] = [];
-    if (totalAtt > 0 && attendancePercent < rules.minimumAttendancePercentForExam) {
+    if (attendancePercent !== null && attendancePercent < rules.minimumAttendancePercentForExam) {
       flags.push({
         rule: 'ATTENDANCE_EXAM_THRESHOLD',
         status: 'REVIEW_REQUIRED',
@@ -974,7 +982,7 @@ rulesEngineRouter.post('/evaluate-eligibility', (req: AuthenticatedRequest, res)
       flags.push({
         rule: 'ATTENDANCE_EXAM_THRESHOLD',
         status: 'PASS',
-        detail: totalAtt > 0 ? `Attendance ${attendancePercent}% meets threshold.` : 'No absences recorded.',
+        detail: attendancePercent !== null ? `Attendance ${attendancePercent}% meets threshold.` : 'Attendance not yet recorded.',
       });
     }
 

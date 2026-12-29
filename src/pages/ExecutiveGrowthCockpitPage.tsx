@@ -34,11 +34,16 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
   const terms = getSectorTerminology(schoolProfile);
   const [loading, setLoading] = useState(true);
   const [workspace, setWorkspace] = useState<WorkspaceDashboardPayload | null>(null);
-  const [financeStats, setFinanceStats] = useState({
+  const [financeStats, setFinanceStats] = useState<{
+    expectedUGX: number;
+    collectedUGX: number;
+    outstandingUGX: number;
+    collectionRate: number | null;
+  }>({
     expectedUGX: 0,
     collectedUGX: 0,
     outstandingUGX: 0,
-    collectionRate: 0,
+    collectionRate: null,
   });
   const [academicStats, setAcademicStats] = useState({
     totalClasses: 0,
@@ -77,8 +82,11 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
         collectedUGX: collected,
         outstandingUGX: outstanding,
         collectionRate:
-          finSum?.collectionRatePercent ??
-          (expected > 0 ? Math.round((collected / expected) * 100) : 0),
+          expected > 0
+            ? (typeof finSum?.collectionRatePercent === 'number'
+                ? finSum.collectionRatePercent
+                : Math.round((collected / expected) * 100))
+            : null,
       });
 
       const totalReports =
@@ -118,7 +126,10 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
   const schoolName = workspace?.school?.schoolName || schoolProfile?.schoolName || 'SchoolSoul OS';
   const totalStudents = workspace?.executiveSummary?.totalStudents ?? classBreakdown.reduce((s, c) => s + c.count, 0);
   const totalStaff = workspace?.executiveSummary?.totalStaff ?? 0;
-  const attendanceRate = workspace?.executiveSummary?.attendanceRateToday ?? 0;
+  const attendanceRate =
+    typeof workspace?.executiveSummary?.attendanceRateToday === 'number'
+      ? workspace.executiveSummary.attendanceRateToday
+      : null;
   const pendingTasks = workspace?.pendingTasks || [];
 
   return (
@@ -162,19 +173,21 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
 
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Today&apos;s Attendance Rate</span>
-          <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-            {attendanceRate}%
+          <div className={`text-2xl font-bold font-mono tabular-nums ${attendanceRate === null ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {attendanceRate === null ? 'Not Recorded' : `${attendanceRate}%`}
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Based on today&apos;s marked registers</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {attendanceRate === null ? 'No attendance registers marked today' : 'Based on today\'s marked registers'}
+          </p>
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-[#0b1429] border border-slate-200 dark:border-slate-800 space-y-1">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Fees Collected</span>
-          <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-            {financeStats.collectionRate}%
+          <div className={`text-2xl font-bold font-mono tabular-nums ${financeStats.collectionRate === null ? 'text-slate-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {financeStats.collectionRate === null ? 'Not Recorded' : `${financeStats.collectionRate}%`}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-            {formatUGX(financeStats.collectedUGX)} received
+            {financeStats.collectionRate === null ? 'No fee invoices billed yet' : `${formatUGX(financeStats.collectedUGX)} received`}
           </p>
         </div>
       </div>
@@ -251,7 +264,9 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
             <div className="py-3 flex items-center justify-between">
               <span className="text-slate-500 dark:text-slate-400">Money Received</span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-                {formatUGX(financeStats.collectedUGX)} ({financeStats.collectionRate}%)
+                {financeStats.collectionRate === null
+                  ? formatUGX(financeStats.collectedUGX)
+                  : `${formatUGX(financeStats.collectedUGX)} (${financeStats.collectionRate}%)`}
               </span>
             </div>
             <div className="py-3 flex items-center justify-between">
@@ -264,7 +279,7 @@ export const ExecutiveGrowthCockpitPage: React.FC<ExecutiveGrowthCockpitPageProp
               <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                 <div
                   className="bg-emerald-500 h-full rounded-full"
-                  style={{ width: `${Math.min(100, financeStats.collectionRate)}%` }}
+                  style={{ width: `${Math.min(100, financeStats.collectionRate ?? 0)}%` }}
                 />
               </div>
             </div>

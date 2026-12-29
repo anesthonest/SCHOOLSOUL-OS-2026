@@ -53,7 +53,7 @@ function sha256File(p: string): string {
 
 async function loadPglite(): Promise<any> {
   const req = createRequire(import.meta.url);
-  const candidates = ['/tmp/v22-pgtest/node_modules/@electric-sql/pglite', '@electric-sql/pglite'];
+  const candidates = ['@electric-sql/pglite', '/tmp/v22-pgtest/node_modules/@electric-sql/pglite'];
   for (const c of candidates) {
     try {
       const mod = req(c);

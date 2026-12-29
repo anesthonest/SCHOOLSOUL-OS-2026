@@ -52,30 +52,7 @@ export const AuthorityInteropPage: React.FC = () => {
 
   // Interop import preview form
   const [selectedSchemaId, setSelectedSchemaId] = useState('');
-  const [rowsJson, setRowsJson] = useState(
-    JSON.stringify(
-      [
-        {
-          studentCode: 'EXT-2026-901',
-          fullName: 'Amara Kigozi',
-          classLevel: 'Senior 2',
-          academicYear: '2026',
-          attendanceRate: '96%',
-          subjects: ['Mathematics', 'English'],
-        },
-        {
-          studentCode: 'EXT-2026-902',
-          fullName: '',
-          classLevel: 'Senior 2',
-          academicYear: '2026',
-          attendanceRate: '91%',
-          subjects: ['Physics'],
-        },
-      ],
-      null,
-      2
-    )
-  );
+  const [rowsJson, setRowsJson] = useState('[]');
   const [latestPreview, setLatestPreview] = useState<any>(null);
 
   // Create interop schema form

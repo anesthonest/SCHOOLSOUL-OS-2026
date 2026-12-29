@@ -85,7 +85,9 @@ export const RoleFocusedPanels: React.FC<RoleFocusedPanelsProps> = ({ workspace,
                   <div>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Attendance</span>
                     <strong className="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                      {child.attendanceSummary?.attendanceRate ?? 100}%
+                      {typeof child.attendanceSummary?.attendanceRate === 'number'
+                        ? `${child.attendanceSummary.attendanceRate}%`
+                        : 'Not Recorded'}
                     </strong>
                   </div>
                   <div>

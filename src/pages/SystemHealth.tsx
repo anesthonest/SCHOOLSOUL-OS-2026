@@ -33,6 +33,11 @@ import {
   resolveAllConflicts,
   type TechnicalErrorItem,
 } from '../services/feedbackApi';
+import {
+  fetchObjectStorageStatus,
+  listStoredObjects,
+  type ObjectStorageStatus,
+} from '../services/objectStorageApi';
 
 export interface HealingEvent {
   healId: string;
@@ -98,6 +103,30 @@ export const SystemHealth: React.FC<SystemHealthProps> = ({ onNavigate }) => {
 
   const [testing, setTesting] = useState(false);
   const [selfHealing, setSelfHealing] = useState(false);
+  const [objectStorageStatus, setObjectStorageStatus] = useState<ObjectStorageStatus | null>(null);
+  const [storedObjectCount, setStoredObjectCount] = useState<number | null>(null);
+  const [objectStorageError, setObjectStorageError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'backups') return;
+    let active = true;
+    (async () => {
+      try {
+        setObjectStorageError(null);
+        const [st, objs] = await Promise.all([
+          fetchObjectStorageStatus(),
+          listStoredObjects(),
+        ]);
+        if (!active) return;
+        setObjectStorageStatus(st);
+        setStoredObjectCount(objs.length);
+      } catch (err: any) {
+        if (!active) return;
+        setObjectStorageError(err?.message || 'Unable to load object storage status.');
+      }
+    })();
+    return () => { active = false; };
+  }, [activeTab]);
   const [diagMessage, setDiagMessage] = useState<string | null>(null);
   const [resolvingConflictId, setResolvingConflictId] = useState<string | null>(null);
   const [resolvingErrorId, setResolvingErrorId] = useState<string | null>(null);
@@ -1096,6 +1125,57 @@ export const SystemHealth: React.FC<SystemHealthProps> = ({ onNavigate }) => {
               <p>• <strong>Tenant Boundary Enforcement:</strong> Restoring backups from a different school ID is blocked unless explicitly authorized.</p>
               <p>• <strong>Post-Restore Verification:</strong> Confirms complete student, financial, and user record counts match verified manifest.</p>
             </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Media &amp; Object Storage Engine
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Durable tenant-isolated storage for student photos, report cards, receipts, staff docs, QR media, and School Market uploads.
+                </p>
+              </div>
+              {objectStorageStatus && (
+                <Badge variant={objectStorageStatus.durableCloud ? 'success' : 'warning'}>
+                  {objectStorageStatus.backend === 'S3_COMPATIBLE' ? 'S3-Compatible Connected' : 'Local Disk Mode'}
+                </Badge>
+              )}
+            </div>
+
+            {objectStorageError && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">{objectStorageError}</p>
+            )}
+
+            {objectStorageStatus && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-slate-500">Active Backend</div>
+                  <div className="font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                    {objectStorageStatus.backend}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-slate-500">Stored Tenant Objects</div>
+                  <div className="font-bold font-mono text-slate-900 dark:text-slate-100 mt-0.5">
+                    {storedObjectCount !== null ? storedObjectCount : '—'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-slate-500">Off-Server Durability</div>
+                  <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                    {objectStorageStatus.durableCloud ? 'Configured (Verify on Staging)' : 'Local Only (S3 Unset)'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {objectStorageStatus && objectStorageStatus.missingVars.length > 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Missing S3 variables for off-server durability: <span className="font-mono">{objectStorageStatus.missingVars.join(', ')}</span>
+              </p>
+            )}
           </div>
         </div>
       )}

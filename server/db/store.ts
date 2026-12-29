@@ -8,10 +8,27 @@ import {
 } from './postgresStore';
 import { CURRENT_SCHEMA_VERSION, runServerMigrations } from './migrations';
 
-const DATA_DIR = process.env.SCHOOLSOUL_DATA_DIR
-  ? path.resolve(process.env.SCHOOLSOUL_DATA_DIR)
-  : path.join(process.cwd(), 'data');
+const LIVE_DATA_DIR = path.resolve(process.cwd(), 'data');
+const LIVE_DB_FILE = path.join(LIVE_DATA_DIR, 'schoolsoul_db.json');
+
+function getActiveDataDir(): string {
+  return process.env.SCHOOLSOUL_DATA_DIR
+    ? path.resolve(process.env.SCHOOLSOUL_DATA_DIR)
+    : LIVE_DATA_DIR;
+}
+
+const DATA_DIR = getActiveDataDir();
 const DB_FILE = path.join(DATA_DIR, 'schoolsoul_db.json');
+
+export function assertTestWriteIsolation(targetFilePath: string): void {
+  if (process.env.SCHOOLSOUL_TEST_MODE !== 'true') return;
+  const resolvedTarget = path.resolve(targetFilePath);
+  if (resolvedTarget === LIVE_DB_FILE || resolvedTarget.startsWith(LIVE_DATA_DIR + path.sep)) {
+    throw new Error(
+      `[TEST_ISOLATION_GUARD] Refusing write to live data path "${resolvedTarget}" while SCHOOLSOUL_TEST_MODE=true. Set SCHOOLSOUL_DATA_DIR to an isolated temporary directory.`
+    );
+  }
+}
 
 export interface ServerDBData {
   schoolProfile: any | null;
@@ -1044,6 +1061,7 @@ export function readServerDB(): ServerDBData {
 }
 
 export function writeAtomicFile(filePath: string, data: any): void {
+  assertTestWriteIsolation(filePath);
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -1065,6 +1083,9 @@ export function mutateServerDB<T>(mutator: (db: ServerDBData) => T): T {
 }
 
 export function writeServerDB(data: ServerDBData): void {
+  const targetDbFile = path.join(getActiveDataDir(), 'schoolsoul_db.json');
+  assertTestWriteIsolation(targetDbFile);
+
   // Memory bounded queues & audit logs to prevent RAM exhaustion
   if (data.auditLogs && data.auditLogs.length > 5000) {
     data.auditLogs = data.auditLogs.slice(0, 5000);
@@ -1080,11 +1101,14 @@ export function writeServerDB(data: ServerDBData): void {
 
   // Write atomically to local file system
   try {
-    writeAtomicFile(DB_FILE, data);
+    writeAtomicFile(targetDbFile, data);
     try {
-      lastDbMtime = fs.statSync(DB_FILE).mtimeMs;
+      lastDbMtime = fs.statSync(targetDbFile).mtimeMs;
     } catch {}
-  } catch (error) {
+  } catch (error: any) {
+    if (String(error?.message || '').includes('TEST_ISOLATION_GUARD')) {
+      throw error;
+    }
     console.error('Failed to write server DB locally atomically:', error);
   }
 

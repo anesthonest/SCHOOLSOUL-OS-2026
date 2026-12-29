@@ -3,9 +3,11 @@ import {
   GraduationCap,
   Sparkles,
   Printer,
+  Download,
   Lock,
   AlertTriangle,
 } from 'lucide-react';
+import { downloadAuthenticatedPdf } from '../services/pdfDownloadHelper';
 import {
   generateReportCardsForClass,
   getReportCards,
@@ -194,7 +196,47 @@ export const ReportCardEnginePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {activeCard && (
+            <button
+              onClick={async () => {
+                try {
+                  await downloadAuthenticatedPdf(
+                    `/api/academics/report-cards/${encodeURIComponent(activeCard.id)}/pdf`,
+                    `report-card-${activeCard.admissionNumber || activeCard.id}.pdf`
+                  );
+                } catch (err: any) {
+                  console.error('Report card PDF download failed:', err);
+                }
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Download PDF
+            </button>
+          )}
+
+          {reportCards.length > 0 && (
+            <button
+              onClick={async () => {
+                try {
+                  await downloadAuthenticatedPdf(
+                    '/api/academics/report-cards/bulk-pdf',
+                    `bulk-report-cards-${selectedClass.replace(/\s+/g, '_')}.pdf`,
+                    {
+                      method: 'POST',
+                      body: { classGrade: selectedClass, term: selectedTerm },
+                    }
+                  );
+                } catch (err: any) {
+                  console.error('Bulk PDF download failed:', err);
+                }
+              }}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Bulk PDF ({reportCards.length})
+            </button>
+          )}
+
           {activeCard && !activeCard.isFeeBlocked && (
             <button
               onClick={() => window.print()}

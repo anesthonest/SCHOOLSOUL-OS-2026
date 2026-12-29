@@ -12,6 +12,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
 import { computeSectorGrade, DEFAULT_ACADEMIC_RULES_BY_SECTOR } from '../../src/services/sectorConfig';
+import { generateOfficialTranscriptPdf } from '../services/pdfDocumentService';
 import type { GradingModelType } from '../../src/types';
 
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
@@ -712,6 +713,66 @@ higherEdRouter.get('/transcript/:studentId', (req: AuthenticatedRequest, res) =>
     verificationCode,
     generatedAt: new Date().toISOString(),
   });
+});
+
+higherEdRouter.get('/transcript/:studentId/pdf', async (req: AuthenticatedRequest, res) => {
+  try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const normRole = normalizeServerRoleName(req.user?.role || '');
+    if (normRole === 'student' || normRole === 'parent') {
+      const allowed = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+      if (!allowed.has(String(req.params.studentId))) {
+        return res.status(403).json({ success: false, error: 'Access denied.' });
+      }
+    }
+    const student = (db.students || []).find(
+      (s: any) => (s.id === req.params.studentId || s.studentId === req.params.studentId) && belongsToTenant(s.schoolId, schoolId)
+    );
+    if (!student) return res.status(404).json({ success: false, error: 'Student not found.' });
+
+    const inst = (Array.isArray((db as any).v17Institutions) ? (db as any).v17Institutions : []).find(
+      (i: any) => i.id === schoolId || i.schoolId === schoolId
+    );
+    const audit = computeStudentDegreeAudit(db, schoolId, student);
+    const courses = (db.courseRegistrations || []).filter(
+      (r: any) => belongsToTenant(r.schoolId, schoolId) && r.studentId === student.id && r.status !== 'Dropped'
+    );
+    const verificationCode = `TR-${schoolId.slice(-4).toUpperCase()}-${student.admissionNumber || student.id.slice(-6).toUpperCase()}-${audit.earnedCredits}CR`;
+
+    const pdfBytes = await generateOfficialTranscriptPdf({
+      institutionName: inst?.name || db.schoolProfile?.schoolName || schoolId,
+      institutionAddress: inst?.address || db.schoolProfile?.physicalAddress || '',
+      studentName: student.fullName || 'Unknown Student',
+      admissionNumber: student.admissionNumber || student.studentId || student.id,
+      programmeName: (audit as any).programmeName || student.programmeName || '',
+      earnedCredits: Number(audit.earnedCredits) || 0,
+      requiredCredits: Number((audit as any).requiredCredits || 120),
+      gpa: Number((audit as any).gpa || (audit as any).cgpa || 0),
+      cgpa: Number((audit as any).cgpa || (audit as any).gpa || 0),
+      maxScale: Number((audit as any).maxScale || 5.0),
+      academicStanding: String((audit as any).academicStanding || 'Pending'),
+      graduationEligible: Boolean((audit as any).graduationEligible ?? (audit as any).eligibleForGraduation),
+      verificationCode,
+      courses: courses.map((c: any) => ({
+        courseCode: c.courseCode || c.subjectCode || '-',
+        courseTitle: c.courseTitle || c.courseName || c.subjectName || 'Course',
+        semester: c.semester || c.term || '',
+        credits: Number(c.creditUnits ?? c.credits ?? 3),
+        grade: c.grade || '-',
+        gradePoints: typeof c.gradePoints === 'number' ? c.gradePoints : undefined,
+        status: c.status || 'Registered',
+      })),
+    });
+
+    const safeAdm = String(student.admissionNumber || student.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="official-transcript-${safeAdm}.pdf"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || 'Failed to generate transcript PDF.' });
+  }
 });
 
 higherEdRouter.get('/documents', (req: AuthenticatedRequest, res) => {

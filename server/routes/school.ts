@@ -463,6 +463,10 @@ router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner'
 
     const now = new Date().toISOString();
     const {
+      id: _ignoredId,
+      isDemo: _ignoredDemo,
+      registrationStatus: _ignoredRegStatus,
+      verificationStatus: _ignoredVerStatus,
       educationSector: _ignoredSector,
       supportedSectors: _ignoredSupported,
       sectorLocked: _ignoredLock,
@@ -516,8 +520,8 @@ router.put('/profile', requireAuth, requireRoles('Administrator', 'School Owner'
 // HEADTEACHER LEADERSHIP SUCCESSION & TENURE
 // ==========================================
 
-// 1. Get Headteacher Tenure History
-router.get('/headteacher-history', async (req: AuthenticatedRequest, res) => {
+// 1. Get Headteacher Tenure History (Auth + Tenant Scoped)
+router.get('/headteacher-history', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const { exec, failed } = getSchoolPgOrRespond503(res);
     if (failed) return;
@@ -530,44 +534,29 @@ router.get('/headteacher-history', async (req: AuthenticatedRequest, res) => {
     }
 
     const db = readServerDB();
-    if (!db.headteacherHistory || db.headteacherHistory.length === 0) {
-      // If empty, initialize with current headteacher from users or school setup
-      const currentHead = db.users.find((u) => u.role === 'Head Teacher' || u.role === 'Headteacher');
-      if (currentHead) {
-        db.headteacherHistory = [
-          {
-            id: 'hth-' + currentHead.id,
-            schoolId: db.schoolProfile?.id || 'school-ug-001',
-            headteacherUserId: currentHead.id,
-            fullName: currentHead.fullName,
-            username: currentHead.username,
-            email: currentHead.email,
-            phone: currentHead.phone,
-            startDate: currentHead.createdAt || new Date().toISOString(),
-            isCurrent: true,
-            transitionType: 'INITIAL_FOUNDING',
-            handoverNotes: 'Initial System Founder / Commissioned Headteacher',
-            createdAt: currentHead.createdAt || new Date().toISOString(),
-          },
-        ];
-        writeServerDB(db);
-      }
-    }
+    const schoolId = resolveTenantSchoolId(req, db);
+    const tenantHistory = (db.headteacherHistory || []).filter((h: any) => !h.schoolId || h.schoolId === schoolId);
+    const currentHead = (db.users || []).find(
+      (u: any) => (!u.schoolId || u.schoolId === schoolId) && (u.role === 'Head Teacher' || u.role === 'Headteacher')
+    );
+    const safeHead = currentHead ? (({ passwordHash: _ph, ...rest }) => rest)(currentHead) : null;
 
     res.json({
-      headteacherHistory: db.headteacherHistory || [],
-      currentHeadteacher: db.users.find((u) => u.role === 'Head Teacher' || u.role === 'Headteacher'),
+      headteacherHistory: tenantHistory,
+      currentHeadteacher: safeHead,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// 2. Get Succession Requests
-router.get('/headteacher-succession/requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req, res) => {
+// 2. Get Succession Requests (Tenant Scoped)
+router.get('/headteacher-succession/requests', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher'), (req: AuthenticatedRequest, res) => {
   try {
     const db = readServerDB();
-    res.json({ requests: db.headteacherSuccessionRequests || [] });
+    const schoolId = resolveTenantSchoolId(req, db);
+    const requests = (db.headteacherSuccessionRequests || []).filter((r: any) => !r.schoolId || r.schoolId === schoolId);
+    res.json({ requests });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -594,15 +583,17 @@ router.post('/headteacher-succession/request', requireAuth, requireRoles('Admini
     }
 
     const db = readServerDB();
-    const currentUser = (req as any).user;
+    const currentUser = (req as AuthenticatedRequest).user;
+    const schoolId = resolveTenantSchoolId(req as AuthenticatedRequest, db);
+    const inst = resolveAuthoritativeInstitution(db, schoolId);
 
     const hashedPassword = incomingPassword ? await hashPassword(incomingPassword) : await hashPassword('HeadTeacher@2026');
 
     const successionId = 'succ-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
     const newRequest = {
       id: successionId,
-      schoolId: db.schoolProfile?.id || 'school-ug-001',
-      schoolName: db.schoolProfile?.schoolName || 'SchoolSoul OS',
+      schoolId,
+      schoolName: inst?.schoolName || db.schoolProfile?.schoolName || 'SchoolSoul OS',
       currentHeadteacherUserId: currentUser?.id,
       currentHeadteacherName: currentUser?.username || 'Current Headteacher',
       incomingFullName: String(incomingFullName).trim(),
@@ -664,10 +655,13 @@ router.post('/headteacher-succession/approve', requireAuth, requireRoles('Admini
     if (!requestId) return res.status(400).json({ error: 'Request ID is required.' });
 
     const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req as AuthenticatedRequest, db);
     if (!db.headteacherSuccessionRequests) db.headteacherSuccessionRequests = [];
     if (!db.headteacherHistory) db.headteacherHistory = [];
 
-    const request = db.headteacherSuccessionRequests.find((r) => r.id === requestId);
+    const request = db.headteacherSuccessionRequests.find(
+      (r) => r.id === requestId && (!r.schoolId || r.schoolId === schoolId)
+    );
     if (!request) return res.status(404).json({ error: 'Succession request not found.' });
 
     const reviewer = (req as any).user;
@@ -786,7 +780,10 @@ router.post('/headteacher-succession/reject', requireAuth, requireRoles('Adminis
     if (!requestId) return res.status(400).json({ error: 'Request ID is required.' });
 
     const db = readServerDB();
-    const request = db.headteacherSuccessionRequests?.find((r) => r.id === requestId);
+    const schoolId = resolveTenantSchoolId(req as AuthenticatedRequest, db);
+    const request = db.headteacherSuccessionRequests?.find(
+      (r) => r.id === requestId && (!r.schoolId || r.schoolId === schoolId)
+    );
     if (!request) return res.status(404).json({ error: 'Succession request not found.' });
 
     const reviewer = (req as any).user;

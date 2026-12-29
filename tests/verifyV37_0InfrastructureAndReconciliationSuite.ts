@@ -63,7 +63,11 @@ async function run() {
 
   // V37-02: Isolated PGlite Staging Integrity Probe (non-superuser RLS + rollback + sector isolation)
   try {
-    const { PGlite } = require('/tmp/v22-pgtest/node_modules/@electric-sql/pglite');
+    let PGlite: any;
+    for (const c of ['@electric-sql/pglite', '/tmp/v22-pgtest/node_modules/@electric-sql/pglite']) {
+      try { PGlite = require(c).PGlite; if (PGlite) break; } catch {}
+    }
+    if (!PGlite) throw new Error('@electric-sql/pglite not found. Run npm install.');
     const pg = new PGlite();
     await pg.waitReady;
     const exec: SqlExecutor = {

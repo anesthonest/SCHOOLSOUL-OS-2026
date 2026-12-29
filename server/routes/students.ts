@@ -469,6 +469,7 @@ router.get('/:id', requireAuth, requireStudentReadOrSelf, async (req: Authentica
       .sort((a: any, b: any) => String(b.date || '').localeCompare(String(a.date || '')));
 
     const attendanceSummary = {
+      state: attendanceHistory.length > 0 ? 'AVAILABLE' : 'NOT_RECORDED',
       totalDays: attendanceHistory.length,
       present: attendanceHistory.filter((a: any) => a.status === 'Present').length,
       absent: attendanceHistory.filter((a: any) => a.status === 'Absent').length,
@@ -481,7 +482,7 @@ router.get('/:id', requireAuth, requireStudentReadOrSelf, async (req: Authentica
                 attendanceHistory.length) *
                 100
             )
-          : 100,
+          : null,
     };
 
     const examResults = (db.studentMarks || []).filter(
@@ -504,13 +505,17 @@ router.get('/:id', requireAuth, requireStudentReadOrSelf, async (req: Authentica
     const reportCards = (db.reportCards || []).filter(
       (rc: any) => belongsToTenant(rc.schoolId, schoolId) && (rc.studentId === student.id || rc.studentId === student.studentId)
     );
-    const documents = (db.studentDocuments || []).filter((d: any) => d.studentId === student.id);
+    const documents = (db.studentDocuments || []).filter(
+      (d: any) => (!d.schoolId || belongsToTenant(d.schoolId, schoolId)) && d.studentId === student.id
+    );
     const notes = (db.studentNotes || [])
-      .filter((n: any) => n.studentId === student.id && (!isRestrictedViewer || !n.isConfidential));
+      .filter((n: any) => (!n.schoolId || belongsToTenant(n.schoolId, schoolId)) && n.studentId === student.id && (!isRestrictedViewer || !n.isConfidential));
     const timeline = (db.studentTimeline || [])
-      .filter((t: any) => t.studentId === student.id)
+      .filter((t: any) => (!t.schoolId || belongsToTenant(t.schoolId, schoolId)) && t.studentId === student.id)
       .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-    const digitalId = (db.digitalIdCards || []).find((d: any) => d.studentId === student.id);
+    const digitalId = (db.digitalIdCards || []).find(
+      (d: any) => (!d.schoolId || belongsToTenant(d.schoolId, schoolId)) && d.studentId === student.id
+    );
 
     res.json({
       student,
@@ -1063,52 +1068,86 @@ router.post(
   }
 );
 
-// POST upload document attachment (Protected)
+// POST upload document attachment (Protected with RBAC/ownership + MIME/size validation)
+const ALLOWED_DOC_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'text/plain',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
 router.post('/:id/documents', requireAuth, (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    const { title, category, fileType, fileData, fileName, fileSize, operatorUserId, operatorUsername } = req.body;
+    const { title, category, fileType, fileData, fileName, fileSize, operatorUserId, operatorUsername } = req.body || {};
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
 
     const student = (db.students || []).find((s: any) => s.id === id && belongsToTenant(s.schoolId, schoolId));
     if (!student) return res.status(404).json({ error: 'Student not found in this school' });
 
+    const normRole = normalizeServerRoleName(req.user?.role || '');
+    if (normRole === 'parent' || normRole === 'student') {
+      const authorizedIds = resolveAuthorizedStudentIdsForUser(db, schoolId, req.user);
+      if (!authorizedIds.has(String(student.id)) && (!student.studentId || !authorizedIds.has(String(student.studentId)))) {
+        return res.status(403).json({ error: 'Access Denied: You can only upload documents for authorized linked student records.' });
+      }
+    }
+
+    const safeMime = String(fileType || 'application/pdf').toLowerCase().trim();
+    if (!ALLOWED_DOC_MIMES.has(safeMime)) {
+      return res.status(400).json({ error: `Unsupported or disallowed file type '${safeMime}'. Allowed: PDF, JPEG, PNG, WEBP, TXT, DOC, DOCX.` });
+    }
+    const maxBytes = 10 * 1024 * 1024;
+    if (Number(fileSize || 0) > maxBytes || (typeof fileData === 'string' && fileData.length > Math.ceil(maxBytes * 1.4))) {
+      return res.status(413).json({ error: 'File exceeds maximum permitted size of 10MB.' });
+    }
+
+    const safeFileName = String(fileName || 'document.pdf').replace(/[\\/:*?"<>|]/g, '_').slice(0, 180);
+    const now = new Date().toISOString();
     const newDoc = {
       id: 'doc-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
       schoolId,
       studentId: student.id,
-      title: title || fileName || 'Student Document',
-      category: category || 'Other',
-      fileType: fileType || 'application/pdf',
+      title: String(title || safeFileName || 'Student Document').slice(0, 160),
+      category: String(category || 'Other').slice(0, 60),
+      fileType: safeMime,
       fileData: fileData || '',
-      fileName: fileName || 'document.pdf',
-      fileSize: fileSize || 0,
+      fileName: safeFileName,
+      fileSize: Number(fileSize || 0),
       verificationStatus: 'Pending',
       uploadedBy: operatorUsername || req.user?.username || 'Registrar',
-      uploadedAt: new Date().toISOString(),
+      uploadedByUserId: req.user?.id || 'unknown',
+      uploadedAt: now,
     };
 
+    if (!Array.isArray(db.studentDocuments)) db.studentDocuments = [];
     db.studentDocuments.unshift(newDoc);
+    if (!Array.isArray(db.studentTimeline)) db.studentTimeline = [];
     db.studentTimeline.unshift({
       id: 'timeline-' + Date.now(),
+      schoolId,
       studentId: student.id,
       eventType: 'DOCUMENT_UPLOAD',
       title: `Document Uploaded: ${newDoc.category}`,
       description: `Uploaded file ${newDoc.fileName} (${newDoc.title})`,
-      performedBy: operatorUsername || req.user?.username || 'Registrar',
-      timestamp: new Date().toISOString(),
+      performedBy: newDoc.uploadedBy,
+      timestamp: now,
     });
 
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
     db.auditLogs.unshift({
       id: 'audit-' + Date.now(),
       schoolId,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       userId: operatorUserId || req.user?.id || 'registrar',
-      username: operatorUsername || req.user?.username || 'Registrar',
+      username: newDoc.uploadedBy,
       userRole: req.user?.role || 'Registrar',
       action: 'DOCUMENT_UPLOAD',
-      details: `Uploaded ${newDoc.category} for student ${student.fullName}`,
+      details: `Uploaded ${newDoc.category} (${newDoc.fileName}) for student ${student.fullName}`,
     });
 
     writeServerDB(db);
@@ -1126,14 +1165,20 @@ router.put(
   (req: AuthenticatedRequest, res) => {
     try {
       const { id, docId } = req.params;
-      const { verificationStatus, operatorUserId, operatorUsername } = req.body;
+      const { verificationStatus, operatorUserId, operatorUsername } = req.body || {};
+      const allowedStatuses = ['Pending', 'Verified', 'Rejected'];
+      if (!allowedStatuses.includes(String(verificationStatus || ''))) {
+        return res.status(400).json({ error: 'verificationStatus must be Pending, Verified, or Rejected.' });
+      }
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
 
       const student = (db.students || []).find((s: any) => s.id === id && belongsToTenant(s.schoolId, schoolId));
       if (!student) return res.status(404).json({ error: 'Student not found in this school' });
 
-      const doc = (db.studentDocuments || []).find((d: any) => d.id === docId && d.studentId === id);
+      const doc = (db.studentDocuments || []).find(
+        (d: any) => d.id === docId && d.studentId === id && (!d.schoolId || belongsToTenant(d.schoolId, schoolId))
+      );
       if (!doc) return res.status(404).json({ error: 'Document not found' });
 
       doc.verificationStatus = verificationStatus;
@@ -1142,6 +1187,7 @@ router.put(
 
       db.studentTimeline.unshift({
         id: 'timeline-' + Date.now(),
+        schoolId,
         studentId: id,
         eventType: 'DOCUMENT_VERIFIED',
         title: `Document ${verificationStatus}: ${doc.title}`,
@@ -1169,11 +1215,18 @@ router.put(
   }
 );
 
-// POST add confidential/general student note (Protected)
-router.post('/:id/notes', requireAuth, (req: AuthenticatedRequest, res) => {
+// POST add confidential/general student note (Protected — staff only)
+router.post(
+  '/:id/notes',
+  requireAuth,
+  requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Deputy Headteacher', 'Director of Studies (DOS)', 'Academic Administrator', 'Registrar', 'Teacher', 'Matron', 'Nurse', 'Counsellor', 'Discipline Master'),
+  (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    const { category, note, isConfidential, authorId, authorName } = req.body;
+    const { category, note, isConfidential, authorId, authorName } = req.body || {};
+    if (!note || !String(note).trim()) {
+      return res.status(400).json({ error: 'note text is required.' });
+    }
     const db = readServerDB();
     const schoolId = resolveTenantSchoolId(req, db);
 

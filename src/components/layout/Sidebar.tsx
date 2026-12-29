@@ -119,6 +119,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'staff-hr', label: 'Staff and Teachers', module: 'Staff HR Management', icon: Briefcase, level: 2, levelName: 'LEVEL 2: ADMISSIONS & PEOPLE' },
   { id: 'teacher-intelligence', label: 'Teacher Workload & Insights', module: 'Dashboard', icon: Users, level: 2, levelName: 'LEVEL 2: ADMISSIONS & PEOPLE' },
   { id: 'parent-portal', label: 'Parent and Guardian Portal', module: 'Parent Portal', icon: Users, level: 2, levelName: 'LEVEL 2: ADMISSIONS & PEOPLE' },
+  { id: 'student-portal', label: 'Student Self-Service Portal', module: 'Student Passport', icon: GraduationCap, level: 2, levelName: 'LEVEL 2: ADMISSIONS & PEOPLE' },
   { id: 'ptm-meetings', label: 'Parent-Teacher Meetings', module: 'Parent-Teacher Meetings', icon: Calendar, level: 2, levelName: 'LEVEL 2: ADMISSIONS & PEOPLE' },
 
   // ==========================================

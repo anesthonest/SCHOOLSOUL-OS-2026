@@ -350,55 +350,114 @@ export class FlutterwavePaymentProvider implements PaymentProvider {
       paymentOptions = 'card,banktransfer,ussd,account';
     }
 
-    let flutterwaveTxId = `flw_tx_${Date.now()}`;
-    let hostedLink = `${redirectUrl}&status=successful&transaction_id=${flutterwaveTxId}`;
+    if (!this.config.paymentsEnabled) {
+      return {
+        success: false,
+        transactionId: '',
+        merchantReference: txRef,
+        providerReference: '',
+        redirectUrl: '',
+        status: 'FAILED',
+        amount: req.amount,
+        currency: req.currency.toUpperCase(),
+        provider: 'FLUTTERWAVE',
+        instructions: 'Online payments are currently disabled pending merchant provisioning (PAYMENTS_ENABLED=false).',
+        errorMessage: 'PAYMENTS_DISABLED',
+        signatureSha256,
+      };
+    }
 
-    // If live keys are configured and payments enabled, attempt remote API call
-    if (this.config.secretKey && this.config.paymentsEnabled) {
-      try {
-        const payload = {
-          tx_ref: txRef,
+    if (!this.config.secretKey) {
+      return {
+        success: false,
+        transactionId: '',
+        merchantReference: txRef,
+        providerReference: '',
+        redirectUrl: '',
+        status: 'FAILED',
+        amount: req.amount,
+        currency: req.currency.toUpperCase(),
+        provider: 'FLUTTERWAVE',
+        instructions: 'Flutterwave credentials are not configured. No checkout session was created.',
+        errorMessage: 'PROVIDER_NOT_CONFIGURED',
+        signatureSha256,
+      };
+    }
+
+    let flutterwaveTxId = '';
+    let hostedLink = '';
+
+    try {
+      const payload = {
+        tx_ref: txRef,
+        amount: req.amount,
+        currency: req.currency.toUpperCase(),
+        redirect_url: redirectUrl,
+        payment_options: paymentOptions,
+        customer: {
+          email: req.customerEmail,
+          phonenumber: req.customerPhone || '',
+          name: req.customerName,
+        },
+        customizations: {
+          title: 'SchoolSoul Educational OS',
+          description: req.description || `SchoolSoul Tuition & Service Payment (${req.invoiceId})`,
+        },
+        meta: {
+          schoolId: req.schoolId,
+          invoiceId: req.invoiceId,
+          subscriptionId: req.subscriptionId,
+          ...req.metadata,
+        },
+      };
+
+      const response = await fetch(`${this.config.baseUrl}/payments`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.secretKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data: any = await response.json();
+      if (data.status === 'success' && data.data?.link) {
+        hostedLink = data.data.link;
+        flutterwaveTxId = String(data.data.id || `flw_tx_${Date.now()}`);
+      } else {
+        const msg = data?.message || 'Flutterwave did not return a hosted checkout link.';
+        this.lastError = msg;
+        return {
+          success: false,
+          transactionId: '',
+          merchantReference: txRef,
+          providerReference: '',
+          redirectUrl: '',
+          status: 'FAILED',
           amount: req.amount,
           currency: req.currency.toUpperCase(),
-          redirect_url: redirectUrl,
-          payment_options: paymentOptions,
-          customer: {
-            email: req.customerEmail,
-            phonenumber: req.customerPhone || '0700000000',
-            name: req.customerName,
-          },
-          customizations: {
-            title: 'SchoolSoul Educational OS',
-            description: req.description || `SchoolSoul Tuition & Service Payment (${req.invoiceId})`,
-            logo: 'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=100',
-          },
-          meta: {
-            schoolId: req.schoolId,
-            invoiceId: req.invoiceId,
-            subscriptionId: req.subscriptionId,
-            ...req.metadata,
-          },
+          provider: 'FLUTTERWAVE',
+          instructions: msg,
+          errorMessage: msg,
+          signatureSha256,
         };
-
-        const response = await fetch(`${this.config.baseUrl}/payments`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${this.config.secretKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        });
-
-        const data: any = await response.json();
-        if (data.status === 'success' && data.data?.link) {
-          hostedLink = data.data.link;
-        } else {
-          console.warn('[Flutterwave] API returned non-success response:', data.message);
-        }
-      } catch (err: any) {
-        console.warn('[Flutterwave] API Call failed, falling back to secure simulated checkout:', err.message);
-        this.lastError = err.message;
       }
+    } catch (err: any) {
+      this.lastError = err.message;
+      return {
+        success: false,
+        transactionId: '',
+        merchantReference: txRef,
+        providerReference: '',
+        redirectUrl: '',
+        status: 'FAILED',
+        amount: req.amount,
+        currency: req.currency.toUpperCase(),
+        provider: 'FLUTTERWAVE',
+        instructions: 'Unable to reach Flutterwave API. No simulated checkout was generated.',
+        errorMessage: err.message,
+        signatureSha256,
+      };
     }
 
     const internalRecord: FlutterwaveInternalRecord = {

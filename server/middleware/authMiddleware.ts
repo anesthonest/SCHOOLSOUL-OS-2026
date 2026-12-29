@@ -19,7 +19,12 @@ import {
   SectorResolutionError,
 } from '../services/sectorResolution';
 
-const SECRET_FILE = path.join(process.cwd(), 'data', '.runtime_secrets.json');
+const SECRET_FILE = path.join(
+  process.env.SCHOOLSOUL_DATA_DIR
+    ? path.resolve(process.env.SCHOOLSOUL_DATA_DIR)
+    : path.join(process.cwd(), 'data'),
+  '.runtime_secrets.json'
+);
 
 function getOrCreateRuntimeSecret(key: 'jwtSecret' | 'refreshSecret'): string {
   try {
@@ -132,13 +137,38 @@ export function rateLimiter(maxRequests = 60, windowMs = 60000) {
   };
 }
 
-// Security Headers Middleware
+// Security Headers Middleware (preserves QR camera, uploads, PWA, fonts, and WebSockets)
+export const SCHOOLSOUL_CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' https: wss: ws:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 export function applySecurityHeaders(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=*, microphone=*, geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+  res.setHeader('Content-Security-Policy', SCHOOLSOUL_CSP_POLICY);
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  if (
+    process.env.NODE_ENV === 'production' ||
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https'
+  ) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 }
 

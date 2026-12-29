@@ -6,6 +6,12 @@
  */
 
 import crypto from 'crypto';
+import {
+  deleteRawLocalOrS3Object,
+  getObjectStorageStatus,
+  getRawLocalOrS3Object,
+  putRawLocalOrS3Object,
+} from './objectStorageService';
 
 export interface CloudStorageMetadata {
   key: string;
@@ -99,14 +105,14 @@ class ResilientCloudStorageProvider implements ICloudStorageProvider, ICloudData
 
     try {
       const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf-8');
-      const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+      const stored = await putRawLocalOrS3Object(key, buffer, contentType);
       const metadata: CloudStorageMetadata = {
         key,
         sizeBytes: buffer.length,
         contentType,
-        sha256Checksum: hash,
+        sha256Checksum: stored.sha256Hex,
         uploadedAt: new Date().toISOString(),
-        provider: 'render-object',
+        provider: stored.backend === 'S3_COMPATIBLE' ? 's3' : 'local-replica',
         versionId: `v-${Date.now()}`,
       };
 
@@ -124,20 +130,38 @@ class ResilientCloudStorageProvider implements ICloudStorageProvider, ICloudData
       return { success: false, error: 'Cloud storage unreachable', status: 'OFFLINE', latencyMs: Date.now() - start };
     }
 
-    const item = this.objectStore.get(key);
-    if (!item) {
-      return { success: false, error: `Object not found: ${key}`, status: 'ONLINE', latencyMs: Date.now() - start };
+    try {
+      const persisted = await getRawLocalOrS3Object(key);
+      if (persisted) {
+        return { success: true, data: persisted, status: 'ONLINE', latencyMs: Date.now() - start };
+      }
+      const item = this.objectStore.get(key);
+      if (!item) {
+        return { success: false, error: `Object not found: ${key}`, status: 'ONLINE', latencyMs: Date.now() - start };
+      }
+      return { success: true, data: item.data, status: 'ONLINE', latencyMs: Date.now() - start };
+    } catch (err: any) {
+      this.recordFailure();
+      return { success: false, error: err.message, status: 'DEGRADED', latencyMs: Date.now() - start };
     }
-
-    return { success: true, data: item.data, status: 'ONLINE', latencyMs: Date.now() - start };
   }
 
   public async deleteObject(key: string): Promise<CloudOperationResult<boolean>> {
     if (!(await this.isAvailable())) {
       return { success: false, error: 'Cloud storage unreachable', status: 'OFFLINE' };
     }
-    const existed = this.objectStore.delete(key);
-    return { success: true, data: existed, status: 'ONLINE' };
+    try {
+      const existedDisk = await deleteRawLocalOrS3Object(key);
+      const existedMem = this.objectStore.delete(key);
+      return { success: true, data: existedDisk || existedMem, status: 'ONLINE' };
+    } catch (err: any) {
+      this.recordFailure();
+      return { success: false, error: err.message, status: 'DEGRADED' };
+    }
+  }
+
+  public getStorageBackendStatus() {
+    return getObjectStorageStatus();
   }
 
   public async listObjects(prefix?: string): Promise<CloudOperationResult<CloudStorageMetadata[]>> {

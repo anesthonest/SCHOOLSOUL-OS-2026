@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SyncProvider, useSync } from './context/SyncContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -9,155 +9,156 @@ import { SchoolSetupWizard } from './pages/SchoolSetupWizard';
 import { Login } from './pages/Login';
 import { AppLayout } from './components/layout/AppLayout';
 import { Dashboard } from './pages/Dashboard';
-import { UserManagement } from './pages/UserManagement';
-import { RolesAndPermissions } from './pages/RolesAndPermissions';
-import { AuditLogs } from './pages/AuditLogs';
-import { SchoolSettings } from './pages/SchoolSettings';
-import { BackupRestore } from './pages/BackupRestore';
-import { SystemHealth } from './pages/SystemHealth';
-import { ProfileSettings } from './pages/ProfileSettings';
-import { AdmissionsPage } from './pages/AdmissionsPage';
-import { StudentPassportListPage } from './pages/StudentPassportListPage';
-import { StudentPassportDetailPage } from './pages/StudentPassportDetailPage';
-import { DailyOperationsCentrePage } from './pages/DailyOperationsCentrePage';
-import { StudentAttendancePage } from './pages/StudentAttendancePage';
-import { StaffAttendanceAndLeavePage } from './pages/StaffAttendanceAndLeavePage';
-import { DailySchoolRegisterPage } from './pages/DailySchoolRegisterPage';
-import { VisitorManagementPage } from './pages/VisitorManagementPage';
-import { AttendanceAnalyticsPage } from './pages/AttendanceAnalyticsPage';
-import { AcademicCalendarPage } from './pages/AcademicCalendarPage';
-import { FinanceOperationsHubPage } from './pages/FinanceOperationsHubPage';
-import { FeeStructureManagementPage } from './pages/FeeStructureManagementPage';
-import { StudentFeeAccountsPage } from './pages/StudentFeeAccountsPage';
-import { PaymentProcessingPage } from './pages/PaymentProcessingPage';
-import { ScholarshipsDiscountsPage } from './pages/ScholarshipsDiscountsPage';
-import { BudgetManagementPage } from './pages/BudgetManagementPage';
-import { IncomeExpenditurePage } from './pages/IncomeExpenditurePage';
-import { FinancialReportingPage } from './pages/FinancialReportingPage';
-import { FinancialDashboardsPage } from './pages/FinancialDashboardsPage';
-import { PaymentRemindersPage } from './pages/PaymentRemindersPage';
-import { AcademicsHubPage } from './pages/AcademicsHubPage';
-import { AcademicStructurePage } from './pages/AcademicStructurePage';
-import { SubjectManagementPage } from './pages/SubjectManagementPage';
-import { TimetableEnginePage } from './pages/TimetableEnginePage';
-import { LessonPlannerPage } from './pages/LessonPlannerPage';
-import { HomeworkAssignmentsPage } from './pages/HomeworkAssignmentsPage';
-import { AssessmentExamsPage } from './pages/AssessmentExamsPage';
-import { TeacherGradebookPage } from './pages/TeacherGradebookPage';
-import { ReportCardEnginePage } from './pages/ReportCardEnginePage';
-import { AcademicAnalyticsPage } from './pages/AcademicAnalyticsPage';
-import { CertificatesTranscriptsPage } from './pages/CertificatesTranscriptsPage';
-import { ALevelCombinationsPage } from './pages/ALevelCombinationsPage';
-import { ClassListsAndMarkSheetsPage } from './pages/ClassListsAndMarkSheetsPage';
-import { ReceiptsManagementPage } from './pages/ReceiptsManagementPage';
-import { ReportingDesignerPage } from './pages/ReportingDesignerPage';
-import { ParentPortalPage } from './pages/ParentPortalPage';
-import { DirectMessagingPage } from './pages/DirectMessagingPage';
-import { SmsEnginePage } from './pages/SmsEnginePage';
-import { WhatsAppIntegrationPage } from './pages/WhatsAppIntegrationPage';
-import { AnnouncementsPage } from './pages/AnnouncementsPage';
-import { SchoolNewsPage } from './pages/SchoolNewsPage';
-import { EventsManagementPage } from './pages/EventsManagementPage';
-import { ParentTeacherMeetingsPage } from './pages/ParentTeacherMeetingsPage';
-import { DigitalConsentFormsPage } from './pages/DigitalConsentFormsPage';
-import { FeedbackSurveysPage } from './pages/FeedbackSurveysPage';
-import { AdminFeedbackCentrePage } from './pages/AdminFeedbackCentrePage';
-import { SchoolHelpCentrePage } from './pages/SchoolHelpCentrePage';
-import { DigitalCommunityPage } from './pages/DigitalCommunityPage';
-import { CommunityGroupsPage } from './pages/CommunityGroupsPage';
-import { EmergencyAlertPage } from './pages/EmergencyAlertPage';
-import { CommunicationDashboardsPage } from './pages/CommunicationDashboardsPage';
-import { CommunicationAnalyticsPage } from './pages/CommunicationAnalyticsPage';
-import { SafeguardingCentrePage } from './pages/SafeguardingCentrePage';
-import { StudentWelfarePage } from './pages/StudentWelfarePage';
-import { BehaviourDisciplinePage } from './pages/BehaviourDisciplinePage';
-import { CounsellingServicesPage } from './pages/CounsellingServicesPage';
-import { SchoolHealthCentrePage } from './pages/SchoolHealthCentrePage';
-import { IncidentManagementPage } from './pages/IncidentManagementPage';
-import { StaffHrManagementPage } from './pages/StaffHrManagementPage';
-import { StaffLeaveManagementPage } from './pages/StaffLeaveManagementPage';
-import { StaffPerformanceAppraisalPage } from './pages/StaffPerformanceAppraisalPage';
-import { StaffCpdPage } from './pages/StaffCpdPage';
-import { AssetManagementPage } from './pages/AssetManagementPage';
-import { InventoryManagementPage } from './pages/InventoryManagementPage';
-import { PolicyDocumentCentrePage } from './pages/PolicyDocumentCentrePage';
-import { SchoolAdministrationPage } from './pages/SchoolAdministrationPage';
-import { ComplianceAuditPage } from './pages/ComplianceAuditPage';
-import { AdministrationDashboardsPage } from './pages/AdministrationDashboardsPage';
-import { SchoolIntelligenceHubPage } from './pages/SchoolIntelligenceHubPage';
-import { ExecutiveGrowthCockpitPage } from './pages/ExecutiveGrowthCockpitPage';
-import { AiAssistantPage } from './pages/AiAssistantPage';
-import { StudentSuccessIntelligencePage } from './pages/StudentSuccessIntelligencePage';
-import { TeacherIntelligencePage } from './pages/TeacherIntelligencePage';
-import { FinancialIntelligencePage } from './pages/FinancialIntelligencePage';
-import { SchoolPerformanceAnalyticsPage } from './pages/SchoolPerformanceAnalyticsPage';
-import { SchoolImprovementTrackerPage } from './pages/SchoolImprovementTrackerPage';
-import { BoardReportingCentrePage } from './pages/BoardReportingCentrePage';
-import { KnowledgeCentrePage } from './pages/KnowledgeCentrePage';
-import { UserGuidePage } from './pages/UserGuidePage';
-import { AiGovernancePage } from './pages/AiGovernancePage';
+const UserManagement = React.lazy(() => import('./pages/UserManagement').then((m) => ({ default: m.UserManagement })));
+const RolesAndPermissions = React.lazy(() => import('./pages/RolesAndPermissions').then((m) => ({ default: m.RolesAndPermissions })));
+const AuditLogs = React.lazy(() => import('./pages/AuditLogs').then((m) => ({ default: m.AuditLogs })));
+const SchoolSettings = React.lazy(() => import('./pages/SchoolSettings').then((m) => ({ default: m.SchoolSettings })));
+const BackupRestore = React.lazy(() => import('./pages/BackupRestore').then((m) => ({ default: m.BackupRestore })));
+const SystemHealth = React.lazy(() => import('./pages/SystemHealth').then((m) => ({ default: m.SystemHealth })));
+const ProfileSettings = React.lazy(() => import('./pages/ProfileSettings').then((m) => ({ default: m.ProfileSettings })));
+const AdmissionsPage = React.lazy(() => import('./pages/AdmissionsPage').then((m) => ({ default: m.AdmissionsPage })));
+const StudentPassportListPage = React.lazy(() => import('./pages/StudentPassportListPage').then((m) => ({ default: m.StudentPassportListPage })));
+const StudentPassportDetailPage = React.lazy(() => import('./pages/StudentPassportDetailPage').then((m) => ({ default: m.StudentPassportDetailPage })));
+const DailyOperationsCentrePage = React.lazy(() => import('./pages/DailyOperationsCentrePage').then((m) => ({ default: m.DailyOperationsCentrePage })));
+const StudentAttendancePage = React.lazy(() => import('./pages/StudentAttendancePage').then((m) => ({ default: m.StudentAttendancePage })));
+const StaffAttendanceAndLeavePage = React.lazy(() => import('./pages/StaffAttendanceAndLeavePage').then((m) => ({ default: m.StaffAttendanceAndLeavePage })));
+const DailySchoolRegisterPage = React.lazy(() => import('./pages/DailySchoolRegisterPage').then((m) => ({ default: m.DailySchoolRegisterPage })));
+const VisitorManagementPage = React.lazy(() => import('./pages/VisitorManagementPage').then((m) => ({ default: m.VisitorManagementPage })));
+const AttendanceAnalyticsPage = React.lazy(() => import('./pages/AttendanceAnalyticsPage').then((m) => ({ default: m.AttendanceAnalyticsPage })));
+const AcademicCalendarPage = React.lazy(() => import('./pages/AcademicCalendarPage').then((m) => ({ default: m.AcademicCalendarPage })));
+const FinanceOperationsHubPage = React.lazy(() => import('./pages/FinanceOperationsHubPage').then((m) => ({ default: m.FinanceOperationsHubPage })));
+const FeeStructureManagementPage = React.lazy(() => import('./pages/FeeStructureManagementPage').then((m) => ({ default: m.FeeStructureManagementPage })));
+const StudentFeeAccountsPage = React.lazy(() => import('./pages/StudentFeeAccountsPage').then((m) => ({ default: m.StudentFeeAccountsPage })));
+const PaymentProcessingPage = React.lazy(() => import('./pages/PaymentProcessingPage').then((m) => ({ default: m.PaymentProcessingPage })));
+const ScholarshipsDiscountsPage = React.lazy(() => import('./pages/ScholarshipsDiscountsPage').then((m) => ({ default: m.ScholarshipsDiscountsPage })));
+const BudgetManagementPage = React.lazy(() => import('./pages/BudgetManagementPage').then((m) => ({ default: m.BudgetManagementPage })));
+const IncomeExpenditurePage = React.lazy(() => import('./pages/IncomeExpenditurePage').then((m) => ({ default: m.IncomeExpenditurePage })));
+const FinancialReportingPage = React.lazy(() => import('./pages/FinancialReportingPage').then((m) => ({ default: m.FinancialReportingPage })));
+const FinancialDashboardsPage = React.lazy(() => import('./pages/FinancialDashboardsPage').then((m) => ({ default: m.FinancialDashboardsPage })));
+const PaymentRemindersPage = React.lazy(() => import('./pages/PaymentRemindersPage').then((m) => ({ default: m.PaymentRemindersPage })));
+const AcademicsHubPage = React.lazy(() => import('./pages/AcademicsHubPage').then((m) => ({ default: m.AcademicsHubPage })));
+const AcademicStructurePage = React.lazy(() => import('./pages/AcademicStructurePage').then((m) => ({ default: m.AcademicStructurePage })));
+const SubjectManagementPage = React.lazy(() => import('./pages/SubjectManagementPage').then((m) => ({ default: m.SubjectManagementPage })));
+const TimetableEnginePage = React.lazy(() => import('./pages/TimetableEnginePage').then((m) => ({ default: m.TimetableEnginePage })));
+const LessonPlannerPage = React.lazy(() => import('./pages/LessonPlannerPage').then((m) => ({ default: m.LessonPlannerPage })));
+const HomeworkAssignmentsPage = React.lazy(() => import('./pages/HomeworkAssignmentsPage').then((m) => ({ default: m.HomeworkAssignmentsPage })));
+const AssessmentExamsPage = React.lazy(() => import('./pages/AssessmentExamsPage').then((m) => ({ default: m.AssessmentExamsPage })));
+const TeacherGradebookPage = React.lazy(() => import('./pages/TeacherGradebookPage').then((m) => ({ default: m.TeacherGradebookPage })));
+const ReportCardEnginePage = React.lazy(() => import('./pages/ReportCardEnginePage').then((m) => ({ default: m.ReportCardEnginePage })));
+const AcademicAnalyticsPage = React.lazy(() => import('./pages/AcademicAnalyticsPage').then((m) => ({ default: m.AcademicAnalyticsPage })));
+const CertificatesTranscriptsPage = React.lazy(() => import('./pages/CertificatesTranscriptsPage').then((m) => ({ default: m.CertificatesTranscriptsPage })));
+const ALevelCombinationsPage = React.lazy(() => import('./pages/ALevelCombinationsPage').then((m) => ({ default: m.ALevelCombinationsPage })));
+const ClassListsAndMarkSheetsPage = React.lazy(() => import('./pages/ClassListsAndMarkSheetsPage').then((m) => ({ default: m.ClassListsAndMarkSheetsPage })));
+const ReceiptsManagementPage = React.lazy(() => import('./pages/ReceiptsManagementPage').then((m) => ({ default: m.ReceiptsManagementPage })));
+const ReportingDesignerPage = React.lazy(() => import('./pages/ReportingDesignerPage').then((m) => ({ default: m.ReportingDesignerPage })));
+const ParentPortalPage = React.lazy(() => import('./pages/ParentPortalPage').then((m) => ({ default: m.ParentPortalPage })));
+const StudentPortalPage = React.lazy(() => import('./pages/StudentPortalPage').then((m) => ({ default: m.StudentPortalPage })));
+const DirectMessagingPage = React.lazy(() => import('./pages/DirectMessagingPage').then((m) => ({ default: m.DirectMessagingPage })));
+const SmsEnginePage = React.lazy(() => import('./pages/SmsEnginePage').then((m) => ({ default: m.SmsEnginePage })));
+const WhatsAppIntegrationPage = React.lazy(() => import('./pages/WhatsAppIntegrationPage').then((m) => ({ default: m.WhatsAppIntegrationPage })));
+const AnnouncementsPage = React.lazy(() => import('./pages/AnnouncementsPage').then((m) => ({ default: m.AnnouncementsPage })));
+const SchoolNewsPage = React.lazy(() => import('./pages/SchoolNewsPage').then((m) => ({ default: m.SchoolNewsPage })));
+const EventsManagementPage = React.lazy(() => import('./pages/EventsManagementPage').then((m) => ({ default: m.EventsManagementPage })));
+const ParentTeacherMeetingsPage = React.lazy(() => import('./pages/ParentTeacherMeetingsPage').then((m) => ({ default: m.ParentTeacherMeetingsPage })));
+const DigitalConsentFormsPage = React.lazy(() => import('./pages/DigitalConsentFormsPage').then((m) => ({ default: m.DigitalConsentFormsPage })));
+const FeedbackSurveysPage = React.lazy(() => import('./pages/FeedbackSurveysPage').then((m) => ({ default: m.FeedbackSurveysPage })));
+const AdminFeedbackCentrePage = React.lazy(() => import('./pages/AdminFeedbackCentrePage').then((m) => ({ default: m.AdminFeedbackCentrePage })));
+const SchoolHelpCentrePage = React.lazy(() => import('./pages/SchoolHelpCentrePage').then((m) => ({ default: m.SchoolHelpCentrePage })));
+const DigitalCommunityPage = React.lazy(() => import('./pages/DigitalCommunityPage').then((m) => ({ default: m.DigitalCommunityPage })));
+const CommunityGroupsPage = React.lazy(() => import('./pages/CommunityGroupsPage').then((m) => ({ default: m.CommunityGroupsPage })));
+const EmergencyAlertPage = React.lazy(() => import('./pages/EmergencyAlertPage').then((m) => ({ default: m.EmergencyAlertPage })));
+const CommunicationDashboardsPage = React.lazy(() => import('./pages/CommunicationDashboardsPage').then((m) => ({ default: m.CommunicationDashboardsPage })));
+const CommunicationAnalyticsPage = React.lazy(() => import('./pages/CommunicationAnalyticsPage').then((m) => ({ default: m.CommunicationAnalyticsPage })));
+const SafeguardingCentrePage = React.lazy(() => import('./pages/SafeguardingCentrePage').then((m) => ({ default: m.SafeguardingCentrePage })));
+const StudentWelfarePage = React.lazy(() => import('./pages/StudentWelfarePage').then((m) => ({ default: m.StudentWelfarePage })));
+const BehaviourDisciplinePage = React.lazy(() => import('./pages/BehaviourDisciplinePage').then((m) => ({ default: m.BehaviourDisciplinePage })));
+const CounsellingServicesPage = React.lazy(() => import('./pages/CounsellingServicesPage').then((m) => ({ default: m.CounsellingServicesPage })));
+const SchoolHealthCentrePage = React.lazy(() => import('./pages/SchoolHealthCentrePage').then((m) => ({ default: m.SchoolHealthCentrePage })));
+const IncidentManagementPage = React.lazy(() => import('./pages/IncidentManagementPage').then((m) => ({ default: m.IncidentManagementPage })));
+const StaffHrManagementPage = React.lazy(() => import('./pages/StaffHrManagementPage').then((m) => ({ default: m.StaffHrManagementPage })));
+const StaffLeaveManagementPage = React.lazy(() => import('./pages/StaffLeaveManagementPage').then((m) => ({ default: m.StaffLeaveManagementPage })));
+const StaffPerformanceAppraisalPage = React.lazy(() => import('./pages/StaffPerformanceAppraisalPage').then((m) => ({ default: m.StaffPerformanceAppraisalPage })));
+const StaffCpdPage = React.lazy(() => import('./pages/StaffCpdPage').then((m) => ({ default: m.StaffCpdPage })));
+const AssetManagementPage = React.lazy(() => import('./pages/AssetManagementPage').then((m) => ({ default: m.AssetManagementPage })));
+const InventoryManagementPage = React.lazy(() => import('./pages/InventoryManagementPage').then((m) => ({ default: m.InventoryManagementPage })));
+const PolicyDocumentCentrePage = React.lazy(() => import('./pages/PolicyDocumentCentrePage').then((m) => ({ default: m.PolicyDocumentCentrePage })));
+const SchoolAdministrationPage = React.lazy(() => import('./pages/SchoolAdministrationPage').then((m) => ({ default: m.SchoolAdministrationPage })));
+const ComplianceAuditPage = React.lazy(() => import('./pages/ComplianceAuditPage').then((m) => ({ default: m.ComplianceAuditPage })));
+const AdministrationDashboardsPage = React.lazy(() => import('./pages/AdministrationDashboardsPage').then((m) => ({ default: m.AdministrationDashboardsPage })));
+const SchoolIntelligenceHubPage = React.lazy(() => import('./pages/SchoolIntelligenceHubPage').then((m) => ({ default: m.SchoolIntelligenceHubPage })));
+const ExecutiveGrowthCockpitPage = React.lazy(() => import('./pages/ExecutiveGrowthCockpitPage').then((m) => ({ default: m.ExecutiveGrowthCockpitPage })));
+const AiAssistantPage = React.lazy(() => import('./pages/AiAssistantPage').then((m) => ({ default: m.AiAssistantPage })));
+const StudentSuccessIntelligencePage = React.lazy(() => import('./pages/StudentSuccessIntelligencePage').then((m) => ({ default: m.StudentSuccessIntelligencePage })));
+const TeacherIntelligencePage = React.lazy(() => import('./pages/TeacherIntelligencePage').then((m) => ({ default: m.TeacherIntelligencePage })));
+const FinancialIntelligencePage = React.lazy(() => import('./pages/FinancialIntelligencePage').then((m) => ({ default: m.FinancialIntelligencePage })));
+const SchoolPerformanceAnalyticsPage = React.lazy(() => import('./pages/SchoolPerformanceAnalyticsPage').then((m) => ({ default: m.SchoolPerformanceAnalyticsPage })));
+const SchoolImprovementTrackerPage = React.lazy(() => import('./pages/SchoolImprovementTrackerPage').then((m) => ({ default: m.SchoolImprovementTrackerPage })));
+const BoardReportingCentrePage = React.lazy(() => import('./pages/BoardReportingCentrePage').then((m) => ({ default: m.BoardReportingCentrePage })));
+const KnowledgeCentrePage = React.lazy(() => import('./pages/KnowledgeCentrePage').then((m) => ({ default: m.KnowledgeCentrePage })));
+const UserGuidePage = React.lazy(() => import('./pages/UserGuidePage').then((m) => ({ default: m.UserGuidePage })));
+const AiGovernancePage = React.lazy(() => import('./pages/AiGovernancePage').then((m) => ({ default: m.AiGovernancePage })));
 
 // Vision 9 Imports
-import { V9PublicEngagementHubPage } from './pages/v9/V9PublicEngagementHubPage';
-import { StudentVoicePage } from './pages/v9/StudentVoicePage';
-import { StudentPortfolioPage } from './pages/v9/StudentPortfolioPage';
-import { InnovationHubPage } from './pages/v9/InnovationHubPage';
-import { SchoolClubsPage } from './pages/v9/SchoolClubsPage';
-import { StudentMarketplacePage } from './pages/v9/StudentMarketplacePage';
-import { PublicWebsiteManagerPage } from './pages/v9/PublicWebsiteManagerPage';
-import { NewsMediaCentrePage } from './pages/v9/NewsMediaCentrePage';
-import { SchoolGalleryPage } from './pages/v9/SchoolGalleryPage';
-import { AlumniNetworkPage } from './pages/v9/AlumniNetworkPage';
-import { PartnershipsPage } from './pages/v9/PartnershipsPage';
-import { CommunityEngagementPage } from './pages/v9/CommunityEngagementPage';
-import { DonationsFundraisingPage } from './pages/v9/DonationsFundraisingPage';
-import { BrandManagementPage } from './pages/v9/BrandManagementPage';
-import { RecognitionAwardsPage } from './pages/v9/RecognitionAwardsPage';
-import { PublicAnalyticsPage } from './pages/v9/PublicAnalyticsPage';
-import { Vision11StudentInnovationHubPage } from './pages/v11/Vision11StudentInnovationHubPage';
-import { SchoolSoulConnectPage } from './pages/v13/SchoolSoulConnectPage';
-import { EnterpriseCommunicationSuitePage } from './pages/v14/EnterpriseCommunicationSuitePage';
-import { EnterpriseLicenseManagementPage } from './pages/v15/EnterpriseLicenseManagementPage';
-import { MarketReadinessLaunchPage } from './pages/v16/MarketReadinessLaunchPage';
-import { MobileLicenseIntegrationPage } from './pages/v18/MobileLicenseIntegrationPage';
-import { DeploymentCustomerSuccessPage } from './pages/v19/DeploymentCustomerSuccessPage';
-import { VinexsahControlCenterPage } from './pages/v20/VinexsahControlCenterPage';
-import { FinalProductionReleasePage } from './pages/v21/FinalProductionReleasePage';
-import { LegacyQuarantineReconciliationPage } from './pages/admin/LegacyQuarantineReconciliationPage';
-import { V40StagingPilotReadinessPage } from './pages/admin/V40StagingPilotReadinessPage';
-import { UnifiedSubscriptionPage } from './pages/subscription/UnifiedSubscriptionPage';
-import { SchoolCommercialValueCenterPage } from './pages/subscription/SchoolCommercialValueCenterPage';
-import { UnifiedEducationOSPage } from './pages/v23/UnifiedEducationOSPage';
-import { FinalPreDeploymentPilotPage } from './pages/v24/FinalPreDeploymentPilotPage';
-import { SchoolSoulLearnGuardPage } from './pages/v25/SchoolSoulLearnGuardPage';
-import { FinalSystemIntegrityHardeningPage } from './pages/v26/FinalSystemIntegrityHardeningPage';
-import { PilotReleaseCenterPage } from './pages/pilot/PilotReleaseCenterPage';
-import { RealWorldActivationPage } from './pages/pilot/RealWorldActivationPage';
-import { PesapalCallbackPage } from './pages/billing/PesapalCallbackPage';
-import { LiveLearningPage } from './pages/LiveLearningPage';
-import { OpportunityHubPage } from './pages/opportunity/OpportunityHubPage';
-import { SchoolSponsorshipPage } from './pages/sponsorship/SchoolSponsorshipPage';
-import { GlobalEducationFrameworkPage } from './pages/GlobalEducationFrameworkPage';
-import { ProcurementSuppliersPage } from './pages/v15/ProcurementSuppliersPage';
-import { FacilitiesMaintenancePage } from './pages/v15/FacilitiesMaintenancePage';
-import { ServiceDeskPage } from './pages/v15/ServiceDeskPage';
-import { GovernanceRiskPage } from './pages/v15/GovernanceRiskPage';
-import { EcosystemIntegrationsPage } from './pages/v15/EcosystemIntegrationsPage';
-import { CurriculumIntelligencePage } from './pages/CurriculumIntelligencePage';
-import { QuestionBankModerationPage } from './pages/QuestionBankModerationPage';
-import { AcademicProgressionResearchPage } from './pages/AcademicProgressionResearchPage';
-import { GraduationClearancePage } from './pages/GraduationClearancePage';
-import { CredentialVerifyPage } from './pages/CredentialVerifyPage';
-import { EducationNetworkPage } from './pages/v18Ecosystem/EducationNetworkPage';
-import { GroupHeadquartersPage } from './pages/v18Ecosystem/GroupHeadquartersPage';
-import { OpportunitiesExchangePage } from './pages/v18Ecosystem/OpportunitiesExchangePage';
-import { StudentMobilityPage } from './pages/v18Ecosystem/StudentMobilityPage';
-import { AuthorityInteropPage } from './pages/v18Ecosystem/AuthorityInteropPage';
-import { EcosystemBenchmarkingPage } from './pages/v18Ecosystem/EcosystemBenchmarkingPage';
-import { GlobalCountryConfigPage } from './pages/v19Global/GlobalCountryConfigPage';
-import { QualificationMappingPage } from './pages/v19Global/QualificationMappingPage';
-import { InstitutionVerificationPage } from './pages/v19Global/InstitutionVerificationPage';
-import { GlobalFinanceConfigPage } from './pages/v19Global/GlobalFinanceConfigPage';
+const V9PublicEngagementHubPage = React.lazy(() => import('./pages/v9/V9PublicEngagementHubPage').then((m) => ({ default: m.V9PublicEngagementHubPage })));
+const StudentVoicePage = React.lazy(() => import('./pages/v9/StudentVoicePage').then((m) => ({ default: m.StudentVoicePage })));
+const StudentPortfolioPage = React.lazy(() => import('./pages/v9/StudentPortfolioPage').then((m) => ({ default: m.StudentPortfolioPage })));
+const InnovationHubPage = React.lazy(() => import('./pages/v9/InnovationHubPage').then((m) => ({ default: m.InnovationHubPage })));
+const SchoolClubsPage = React.lazy(() => import('./pages/v9/SchoolClubsPage').then((m) => ({ default: m.SchoolClubsPage })));
+const StudentMarketplacePage = React.lazy(() => import('./pages/v9/StudentMarketplacePage').then((m) => ({ default: m.StudentMarketplacePage })));
+const PublicWebsiteManagerPage = React.lazy(() => import('./pages/v9/PublicWebsiteManagerPage').then((m) => ({ default: m.PublicWebsiteManagerPage })));
+const NewsMediaCentrePage = React.lazy(() => import('./pages/v9/NewsMediaCentrePage').then((m) => ({ default: m.NewsMediaCentrePage })));
+const SchoolGalleryPage = React.lazy(() => import('./pages/v9/SchoolGalleryPage').then((m) => ({ default: m.SchoolGalleryPage })));
+const AlumniNetworkPage = React.lazy(() => import('./pages/v9/AlumniNetworkPage').then((m) => ({ default: m.AlumniNetworkPage })));
+const PartnershipsPage = React.lazy(() => import('./pages/v9/PartnershipsPage').then((m) => ({ default: m.PartnershipsPage })));
+const CommunityEngagementPage = React.lazy(() => import('./pages/v9/CommunityEngagementPage').then((m) => ({ default: m.CommunityEngagementPage })));
+const DonationsFundraisingPage = React.lazy(() => import('./pages/v9/DonationsFundraisingPage').then((m) => ({ default: m.DonationsFundraisingPage })));
+const BrandManagementPage = React.lazy(() => import('./pages/v9/BrandManagementPage').then((m) => ({ default: m.BrandManagementPage })));
+const RecognitionAwardsPage = React.lazy(() => import('./pages/v9/RecognitionAwardsPage').then((m) => ({ default: m.RecognitionAwardsPage })));
+const PublicAnalyticsPage = React.lazy(() => import('./pages/v9/PublicAnalyticsPage').then((m) => ({ default: m.PublicAnalyticsPage })));
+const Vision11StudentInnovationHubPage = React.lazy(() => import('./pages/v11/Vision11StudentInnovationHubPage').then((m) => ({ default: m.Vision11StudentInnovationHubPage })));
+const SchoolSoulConnectPage = React.lazy(() => import('./pages/v13/SchoolSoulConnectPage').then((m) => ({ default: m.SchoolSoulConnectPage })));
+const EnterpriseCommunicationSuitePage = React.lazy(() => import('./pages/v14/EnterpriseCommunicationSuitePage').then((m) => ({ default: m.EnterpriseCommunicationSuitePage })));
+const EnterpriseLicenseManagementPage = React.lazy(() => import('./pages/v15/EnterpriseLicenseManagementPage').then((m) => ({ default: m.EnterpriseLicenseManagementPage })));
+const MarketReadinessLaunchPage = React.lazy(() => import('./pages/v16/MarketReadinessLaunchPage').then((m) => ({ default: m.MarketReadinessLaunchPage })));
+const MobileLicenseIntegrationPage = React.lazy(() => import('./pages/v18/MobileLicenseIntegrationPage').then((m) => ({ default: m.MobileLicenseIntegrationPage })));
+const DeploymentCustomerSuccessPage = React.lazy(() => import('./pages/v19/DeploymentCustomerSuccessPage').then((m) => ({ default: m.DeploymentCustomerSuccessPage })));
+const VinexsahControlCenterPage = React.lazy(() => import('./pages/v20/VinexsahControlCenterPage').then((m) => ({ default: m.VinexsahControlCenterPage })));
+const FinalProductionReleasePage = React.lazy(() => import('./pages/v21/FinalProductionReleasePage').then((m) => ({ default: m.FinalProductionReleasePage })));
+const LegacyQuarantineReconciliationPage = React.lazy(() => import('./pages/admin/LegacyQuarantineReconciliationPage').then((m) => ({ default: m.LegacyQuarantineReconciliationPage })));
+const V40StagingPilotReadinessPage = React.lazy(() => import('./pages/admin/V40StagingPilotReadinessPage').then((m) => ({ default: m.V40StagingPilotReadinessPage })));
+const UnifiedSubscriptionPage = React.lazy(() => import('./pages/subscription/UnifiedSubscriptionPage').then((m) => ({ default: m.UnifiedSubscriptionPage })));
+const SchoolCommercialValueCenterPage = React.lazy(() => import('./pages/subscription/SchoolCommercialValueCenterPage').then((m) => ({ default: m.SchoolCommercialValueCenterPage })));
+const UnifiedEducationOSPage = React.lazy(() => import('./pages/v23/UnifiedEducationOSPage').then((m) => ({ default: m.UnifiedEducationOSPage })));
+const FinalPreDeploymentPilotPage = React.lazy(() => import('./pages/v24/FinalPreDeploymentPilotPage').then((m) => ({ default: m.FinalPreDeploymentPilotPage })));
+const SchoolSoulLearnGuardPage = React.lazy(() => import('./pages/v25/SchoolSoulLearnGuardPage').then((m) => ({ default: m.SchoolSoulLearnGuardPage })));
+const FinalSystemIntegrityHardeningPage = React.lazy(() => import('./pages/v26/FinalSystemIntegrityHardeningPage').then((m) => ({ default: m.FinalSystemIntegrityHardeningPage })));
+const PilotReleaseCenterPage = React.lazy(() => import('./pages/pilot/PilotReleaseCenterPage').then((m) => ({ default: m.PilotReleaseCenterPage })));
+const RealWorldActivationPage = React.lazy(() => import('./pages/pilot/RealWorldActivationPage').then((m) => ({ default: m.RealWorldActivationPage })));
+const PesapalCallbackPage = React.lazy(() => import('./pages/billing/PesapalCallbackPage').then((m) => ({ default: m.PesapalCallbackPage })));
+const LiveLearningPage = React.lazy(() => import('./pages/LiveLearningPage').then((m) => ({ default: m.LiveLearningPage })));
+const OpportunityHubPage = React.lazy(() => import('./pages/opportunity/OpportunityHubPage').then((m) => ({ default: m.OpportunityHubPage })));
+const SchoolSponsorshipPage = React.lazy(() => import('./pages/sponsorship/SchoolSponsorshipPage').then((m) => ({ default: m.SchoolSponsorshipPage })));
+const GlobalEducationFrameworkPage = React.lazy(() => import('./pages/GlobalEducationFrameworkPage').then((m) => ({ default: m.GlobalEducationFrameworkPage })));
+const ProcurementSuppliersPage = React.lazy(() => import('./pages/v15/ProcurementSuppliersPage').then((m) => ({ default: m.ProcurementSuppliersPage })));
+const FacilitiesMaintenancePage = React.lazy(() => import('./pages/v15/FacilitiesMaintenancePage').then((m) => ({ default: m.FacilitiesMaintenancePage })));
+const ServiceDeskPage = React.lazy(() => import('./pages/v15/ServiceDeskPage').then((m) => ({ default: m.ServiceDeskPage })));
+const GovernanceRiskPage = React.lazy(() => import('./pages/v15/GovernanceRiskPage').then((m) => ({ default: m.GovernanceRiskPage })));
+const EcosystemIntegrationsPage = React.lazy(() => import('./pages/v15/EcosystemIntegrationsPage').then((m) => ({ default: m.EcosystemIntegrationsPage })));
+const CurriculumIntelligencePage = React.lazy(() => import('./pages/CurriculumIntelligencePage').then((m) => ({ default: m.CurriculumIntelligencePage })));
+const QuestionBankModerationPage = React.lazy(() => import('./pages/QuestionBankModerationPage').then((m) => ({ default: m.QuestionBankModerationPage })));
+const AcademicProgressionResearchPage = React.lazy(() => import('./pages/AcademicProgressionResearchPage').then((m) => ({ default: m.AcademicProgressionResearchPage })));
+const GraduationClearancePage = React.lazy(() => import('./pages/GraduationClearancePage').then((m) => ({ default: m.GraduationClearancePage })));
+const CredentialVerifyPage = React.lazy(() => import('./pages/CredentialVerifyPage').then((m) => ({ default: m.CredentialVerifyPage })));
+const EducationNetworkPage = React.lazy(() => import('./pages/v18Ecosystem/EducationNetworkPage').then((m) => ({ default: m.EducationNetworkPage })));
+const GroupHeadquartersPage = React.lazy(() => import('./pages/v18Ecosystem/GroupHeadquartersPage').then((m) => ({ default: m.GroupHeadquartersPage })));
+const OpportunitiesExchangePage = React.lazy(() => import('./pages/v18Ecosystem/OpportunitiesExchangePage').then((m) => ({ default: m.OpportunitiesExchangePage })));
+const StudentMobilityPage = React.lazy(() => import('./pages/v18Ecosystem/StudentMobilityPage').then((m) => ({ default: m.StudentMobilityPage })));
+const AuthorityInteropPage = React.lazy(() => import('./pages/v18Ecosystem/AuthorityInteropPage').then((m) => ({ default: m.AuthorityInteropPage })));
+const EcosystemBenchmarkingPage = React.lazy(() => import('./pages/v18Ecosystem/EcosystemBenchmarkingPage').then((m) => ({ default: m.EcosystemBenchmarkingPage })));
+const GlobalCountryConfigPage = React.lazy(() => import('./pages/v19Global/GlobalCountryConfigPage').then((m) => ({ default: m.GlobalCountryConfigPage })));
+const QualificationMappingPage = React.lazy(() => import('./pages/v19Global/QualificationMappingPage').then((m) => ({ default: m.QualificationMappingPage })));
+const InstitutionVerificationPage = React.lazy(() => import('./pages/v19Global/InstitutionVerificationPage').then((m) => ({ default: m.InstitutionVerificationPage })));
+const GlobalFinanceConfigPage = React.lazy(() => import('./pages/v19Global/GlobalFinanceConfigPage').then((m) => ({ default: m.GlobalFinanceConfigPage })));
 
 import { InactivityLockModal } from './components/common/InactivityLockModal';
 import { NavigationDebugOverlay } from './components/common/NavigationDebugOverlay';
@@ -185,7 +186,7 @@ export const KNOWN_VIEWS = new Set([
   'behaviour-discipline', 'counselling-services', 'school-health-centre', 'incident-management',
   'staff-hr', 'staff-leave', 'staff-appraisals', 'staff-cpd', 'asset-management',
   'inventory-management', 'policy-centre', 'school-regulations', 'school-administration', 'compliance-audit',
-  'administration-dashboards', 'parent-portal', 'direct-messaging', 'sms-engine',
+  'administration-dashboards', 'parent-portal', 'student-portal', 'direct-messaging', 'sms-engine',
   'whatsapp-integration', 'announcements', 'school-news', 'events-management', 'ptm-meetings',
   'consent-forms', 'feedback-surveys', 'help-centre', 'digital-community', 'community-groups', 'emergency-alerts',
   'communication-dashboards', 'communication-analytics', 'academics-hub', 'academic-structure',
@@ -301,7 +302,11 @@ const AppContent: React.FC = () => {
                                window.location.search.includes('OrderTrackingId') ||
                                window.location.hash.includes('pesapal-callback');
   if (isPesapalCallbackUrl) {
-    return <PesapalCallbackPage />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-10 h-10 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" /></div>}>
+        <PesapalCallbackPage />
+      </Suspense>
+    );
   }
 
   // 1. Unauthenticated Visitor Routing: Public Credential Verify or Auth Gateway
@@ -309,7 +314,9 @@ const AppContent: React.FC = () => {
     if (window.location.hash === '#credential-verify' || window.location.hash.startsWith('#/verify')) {
       return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-8">
-          <CredentialVerifyPage />
+          <Suspense fallback={<div className="min-h-[40vh] flex items-center justify-center"><div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" /></div>}>
+            <CredentialVerifyPage />
+          </Suspense>
         </div>
       );
     }
@@ -338,7 +345,12 @@ const AppContent: React.FC = () => {
               customReason={routeAccess.reason}
             />
           ) : (
-            <>
+            <Suspense fallback={
+              <div className="min-h-[40vh] flex flex-col items-center justify-center gap-3 p-8">
+                <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+                <p className="text-xs font-medium tracking-wider text-slate-400">Loading module...</p>
+              </div>
+            }>
               {currentView === 'dashboard' && <Dashboard onNavigate={setCurrentView} />}
 
               {/* SchoolSoul Live Learning & Virtual Classroom Suite */}
@@ -502,6 +514,7 @@ const AppContent: React.FC = () => {
 
         {/* Vision 6: Parent Communication & Engagement */}
         {currentView === 'parent-portal' && <ParentPortalPage />}
+        {currentView === 'student-portal' && <StudentPortalPage />}
         {currentView === 'direct-messaging' && <DirectMessagingPage />}
         {currentView === 'sms-engine' && <SmsEnginePage />}
         {currentView === 'whatsapp-integration' && <WhatsAppIntegrationPage />}
@@ -620,7 +633,7 @@ const AppContent: React.FC = () => {
             </button>
           </div>
         )}
-            </>
+            </Suspense>
           )}
         </ErrorBoundary>
       </AppLayout>

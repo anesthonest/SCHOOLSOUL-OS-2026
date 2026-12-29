@@ -13,6 +13,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
+import { PrimaryMealsPlePanel } from '../components/operations/SectorOperationsPanels';
 import {
   fetchStudentAttendance,
   saveStudentAttendanceBatch,
@@ -1195,6 +1196,8 @@ export const StudentAttendancePage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {terms.isPrimary && <PrimaryMealsPlePanel students={students} />}
 
       {showPickupModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">

@@ -93,7 +93,11 @@ async function main() {
 
     // 2. Initialize isolated PGlite PostgreSQL 19.0 & V26 DDL (73 tables, 68 FORCE RLS)
     const req = createRequire(import.meta.url);
-    const { PGlite } = req('/tmp/v22-pgtest/node_modules/@electric-sql/pglite');
+    let PGlite: any;
+    for (const c of ['@electric-sql/pglite', '/tmp/v22-pgtest/node_modules/@electric-sql/pglite']) {
+      try { PGlite = req(c).PGlite; if (PGlite) break; } catch {}
+    }
+    if (!PGlite) throw new Error('@electric-sql/pglite not found. Run npm install.');
     pg = new PGlite();
     const exec = {
       async query<T = any>(sql: string, params?: any[]): Promise<{ rows: T[]; rowCount: number }> {
