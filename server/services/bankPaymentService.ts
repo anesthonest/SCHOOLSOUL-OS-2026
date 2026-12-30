@@ -21,11 +21,18 @@ import type {
   PaymentLifecycleStatus,
 } from './paymentTypes';
 import { readServerDB, writeServerDB } from '../db/store';
+import {
+  PaymentContractError,
+  parseExplicitLedgerScope,
+  resolveTrustedLedgerScope,
+  type PaymentLedgerScope,
+} from './paymentErrorContract';
 
 export interface BankPaymentRecord {
   id: string;
   schoolId: string;
   invoiceId: string;
+  ledgerScope?: PaymentLedgerScope;
   merchantReference: string;
   providerReference: string;
   amount: number;
@@ -51,6 +58,7 @@ export class BankPaymentProvider implements PaymentProvider {
 
   private paymentRecords: Map<string, BankPaymentRecord> = new Map();
   private idempotencyRegistry: Set<string> = new Set();
+  private idempotencyIndex: Map<string, BankPaymentRecord> = new Map();
 
   constructor() {
     this.initializeFromStore();
@@ -66,6 +74,7 @@ export class BankPaymentProvider implements PaymentProvider {
             id: rec.id,
             schoolId: rec.schoolId || 'sch-default',
             invoiceId: rec.invoiceId || 'inv-unknown',
+            ledgerScope: parseExplicitLedgerScope(rec.ledgerScope) || undefined,
             merchantReference: rec.merchantReference,
             providerReference: rec.providerReference || rec.merchantReference,
             amount: rec.amount,
@@ -102,6 +111,7 @@ export class BankPaymentProvider implements PaymentProvider {
         id: record.id,
         schoolId: record.schoolId,
         invoiceId: record.invoiceId,
+        ...(record.ledgerScope ? { ledgerScope: record.ledgerScope } : {}),
         merchantReference: record.merchantReference,
         providerReference: record.providerReference,
         amount: record.amount,
@@ -191,14 +201,66 @@ export class BankPaymentProvider implements PaymentProvider {
       customerEmail,
       description,
       idempotencyKey,
+      ledgerScope: reqLedgerScope,
+      metadata,
     } = request;
 
+    const dbSnap = readServerDB();
+    const resolvedScope = resolveTrustedLedgerScope(dbSnap, {
+      schoolId,
+      invoiceId,
+      ledgerScope: reqLedgerScope ?? metadata?.ledgerScope,
+      paymentType: metadata?.paymentType,
+      marketOrderId: metadata?.marketOrderId,
+      subscriptionId: request.subscriptionId,
+      studentId: metadata?.studentId,
+      metadata,
+    });
+    if (!resolvedScope.ok || !resolvedScope.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        resolvedScope.reason || 'Valid explicit ledgerScope is required for bank payment.',
+        'BANK_TRANSFER',
+        400,
+        false
+      );
+    }
+
     if (!this.validateAmount(amount)) {
-      throw new Error(`Invalid payment amount: ${amount} ${currency}. Amount must be greater than zero.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Invalid payment amount: ${amount} ${currency}. Amount must be greater than zero.`,
+        'BANK_TRANSFER',
+        400,
+        false
+      );
     }
 
     if (!this.validateCurrency(currency)) {
-      throw new Error(`Currency '${currency}' is not supported for bank payment.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Currency '${currency}' is not supported for bank payment.`,
+        'BANK_TRANSFER',
+        400,
+        false
+      );
+    }
+
+    if (idempotencyKey && this.idempotencyIndex.has(idempotencyKey)) {
+      const existing = this.idempotencyIndex.get(idempotencyKey)!;
+      return {
+        success: true,
+        transactionId: existing.id,
+        merchantReference: existing.merchantReference,
+        providerReference: existing.providerReference,
+        status: existing.status,
+        amount: existing.amount,
+        currency: existing.currency,
+        provider: 'BANK_TRANSFER',
+        instructions: existing.instructions,
+        isIdempotentReplay: true,
+        signatureSha256: existing.signatureSha256,
+      };
     }
 
     const merchantReference = `SS-BANK-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -214,6 +276,7 @@ export class BankPaymentProvider implements PaymentProvider {
       id: transactionId,
       schoolId,
       invoiceId,
+      ledgerScope: resolvedScope.ledgerScope,
       merchantReference,
       providerReference: merchantReference,
       amount,
@@ -231,7 +294,10 @@ export class BankPaymentProvider implements PaymentProvider {
 
     this.paymentRecords.set(merchantReference, bankRecord);
     this.paymentRecords.set(transactionId, bankRecord);
-    if (idempotencyKey) this.idempotencyRegistry.add(idempotencyKey);
+    if (idempotencyKey) {
+      this.idempotencyRegistry.add(idempotencyKey);
+      this.idempotencyIndex.set(idempotencyKey, bankRecord);
+    }
     this.persistToStore(bankRecord);
 
     return {

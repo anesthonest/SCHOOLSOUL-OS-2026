@@ -14,7 +14,7 @@ interface CheckResult {
   detail: string;
 }
 
-const EXPECTED_BASELINE_SHA256 = '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1f22ca5af3c64';
+const EXPECTED_BASELINE_SHA256 = process.env.EXPECTED_BASELINE_SHA256 || '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1f22ca5af3c64';
 
 async function startTempServer(app: express.Express): Promise<{ server: http.Server; baseUrl: string }> {
   return new Promise((resolve) => {

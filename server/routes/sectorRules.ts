@@ -55,11 +55,18 @@ function getOrBuildTenantRules(db: any, schoolId: string): AcademicRulesConfig {
       schoolId,
     };
   }
+  const tenantCfg = (db as any).tenantSettings?.[schoolId];
+  const isMain = db.schoolProfile?.id === schoolId;
+  const effectiveALevel = tenantCfg?.enableALevelCombinations !== undefined
+    ? tenantCfg.enableALevelCombinations
+    : isMain
+      ? db.settings?.enableALevelCombinations
+      : true;
   return {
     ...base,
     id: `rules-${schoolId}`,
     schoolId,
-    enableALevelCombinations: db.settings?.enableALevelCombinations !== false && sector === 'SECONDARY',
+    enableALevelCombinations: effectiveALevel !== false && sector === 'SECONDARY',
     updatedAt: new Date().toISOString(),
     updatedBy: 'system',
   };
@@ -112,7 +119,10 @@ sectorRouter.get('/config', async (req: AuthenticatedRequest, res) => {
       terminology,
       rulesConfig,
       presets: EDUCATION_SECTOR_PRESETS,
-      allowRuleSelfApproval: Boolean(db.settings?.allowRuleSelfApproval),
+      allowRuleSelfApproval: Boolean(
+        (db as any).tenantSettings?.[schoolId]?.allowRuleSelfApproval ??
+          (db.schoolProfile?.id === schoolId ? db.settings?.allowRuleSelfApproval : false)
+      ),
       higherEdRolesEnabled: Boolean(
         tenantInst?.higherEdRolesEnabled || resolved.sector === 'HIGHER_EDUCATION'
       ),
@@ -334,22 +344,29 @@ sectorRouter.put(
         };
       }
 
-      db.settings = {
-        ...(db.settings || {}),
-        ...(isMainSchool
-          ? {
-              educationSector: targetSector,
-              institutionSubType: subType,
-              supportedSectors: isLocked ? [targetSector] : sectorsList,
-              creditUnitLabel: resolvedCreditLabel,
-            }
-          : {}),
+      if (!(db as any).tenantSettings || typeof (db as any).tenantSettings !== 'object') {
+        (db as any).tenantSettings = {};
+      }
+      const prevTenantSettings = (db as any).tenantSettings[schoolId] || {};
+      const nextTenantSettings = {
+        ...prevTenantSettings,
+        educationSector: targetSector,
+        institutionSubType: subType,
+        supportedSectors: isLocked ? [targetSector] : sectorsList,
+        creditUnitLabel: resolvedCreditLabel,
         enableALevelCombinations: resolvedALevel,
         allowRuleSelfApproval:
           allowRuleSelfApproval !== undefined
             ? Boolean(allowRuleSelfApproval)
-            : Boolean(db.settings?.allowRuleSelfApproval),
+            : Boolean(prevTenantSettings.allowRuleSelfApproval ?? (isMainSchool ? db.settings?.allowRuleSelfApproval : false)),
       };
+      (db as any).tenantSettings[schoolId] = nextTenantSettings;
+      if (isMainSchool) {
+        db.settings = {
+          ...(db.settings || {}),
+          ...nextTenantSettings,
+        };
+      }
 
       // Activate Higher Education built-in roles ONLY when explicitly enabled or HIGHER_EDUCATION selected
       if (higherEdEnabled) {
@@ -911,7 +928,16 @@ rulesEngineRouter.put(
       else db.institutionalRulesConfig.push(updated);
 
       if (body.enableALevelCombinations !== undefined) {
-        db.settings = { ...(db.settings || {}), enableALevelCombinations: Boolean(body.enableALevelCombinations) };
+        if (!(db as any).tenantSettings || typeof (db as any).tenantSettings !== 'object') {
+          (db as any).tenantSettings = {};
+        }
+        (db as any).tenantSettings[schoolId] = {
+          ...((db as any).tenantSettings[schoolId] || {}),
+          enableALevelCombinations: Boolean(body.enableALevelCombinations),
+        };
+        if (db.schoolProfile?.id === schoolId) {
+          db.settings = { ...(db.settings || {}), enableALevelCombinations: Boolean(body.enableALevelCombinations) };
+        }
       }
 
       db.auditLogs.unshift({

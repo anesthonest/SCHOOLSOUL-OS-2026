@@ -231,17 +231,21 @@ function filterCoreOperationsForRole(
 
 function buildSchoolServicesStatus(db: any, schoolId: string) {
   const tenantFilter = (arr: any[]) => (arr || []).filter((x: any) => belongsToTenant(x.schoolId, schoolId));
+  const tenantSettings =
+    (db as any).tenantSettings?.[schoolId] ??
+    (db.schoolProfile?.id === schoolId ? db.settings : undefined) ??
+    {};
   const marketCount = tenantFilter(db.marketListings || []).length;
   const clubsCount = tenantFilter(db.schoolClubs || []).length;
   const liveCount = tenantFilter(db.liveClasses || []).length;
-  const transportConfigured = Boolean(db.settings?.enableTransport || (db as any).transportRoutes?.length);
-  const clinicConfigured = Boolean(db.settings?.enableClinic || (db as any).clinicVisits?.length || tenantFilter(db.staff || []).some((s: any) => /nurse|clinic|health/i.test(String(s.designation || ''))));
-  const libraryConfigured = Boolean(db.settings?.enableLibrary || (db as any).libraryBooks?.length || tenantFilter(db.staff || []).some((s: any) => /librar|store/i.test(String(s.designation || ''))));
+  const transportConfigured = Boolean(tenantSettings.enableTransport || tenantFilter((db as any).transportRoutes || []).length);
+  const clinicConfigured = Boolean(tenantSettings.enableClinic || tenantFilter((db as any).clinicVisits || []).length || tenantFilter(db.staff || []).some((s: any) => /nurse|clinic|health/i.test(String(s.designation || ''))));
+  const libraryConfigured = Boolean(tenantSettings.enableLibrary || tenantFilter((db as any).libraryBooks || []).length || tenantFilter(db.staff || []).some((s: any) => /librar|store/i.test(String(s.designation || ''))));
 
   return [
     { id: 'digital-library', label: 'Library & Stores', status: libraryConfigured ? 'AVAILABLE' : 'NOT_CONFIGURED', note: libraryConfigured ? 'Available' : 'Not configured yet' },
     { id: 'health-welfare', label: 'School Clinic / Health Centre', status: clinicConfigured ? 'AVAILABLE' : 'NOT_CONFIGURED', note: clinicConfigured ? 'Available' : 'Not configured yet' },
-    { id: 'school-market', label: 'School Market / Canteen', status: marketCount > 0 || db.settings?.enableMarket !== false ? 'AVAILABLE' : 'NOT_CONFIGURED', note: marketCount > 0 ? `${marketCount} items listed` : 'Available' },
+    { id: 'school-market', label: 'School Market / Canteen', status: marketCount > 0 || tenantSettings.enableMarket !== false ? 'AVAILABLE' : 'NOT_CONFIGURED', note: marketCount > 0 ? `${marketCount} items listed` : 'Available' },
     { id: 'clubs-societies', label: 'School Clubs & Activities', status: clubsCount > 0 ? 'AVAILABLE' : 'AVAILABLE', note: clubsCount > 0 ? `${clubsCount} active clubs` : 'Available' },
     { id: 'student-safety-welfare', label: 'Student Safety & Welfare', status: 'AVAILABLE', note: 'Available' },
     { id: 'live-learning', label: 'Student Learning Mode', status: liveCount > 0 ? 'AVAILABLE' : 'AVAILABLE', note: liveCount > 0 ? `${liveCount} active sessions` : 'Available' },
@@ -284,7 +288,11 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
     const academicTerm = effectiveProfile?.academicTerm || db.schoolProfile?.academicTerm || 'Term I';
 
     const preset = EDUCATION_SECTOR_PRESETS[sector];
-    const terminology = getSectorTerminology({ ...(effectiveProfile || {}), educationSector: sector, institutionSubType: subType, sectorLocked: true } as any, db.settings);
+    const tenantSettings =
+      (db as any).tenantSettings?.[schoolId] ??
+      (db.schoolProfile?.id === schoolId ? db.settings : undefined) ??
+      {};
+    const terminology = getSectorTerminology({ ...(effectiveProfile || {}), educationSector: sector, institutionSubType: subType, sectorLocked: true } as any, tenantSettings);
     const storedRules = Array.isArray((db as any).institutionalRulesConfig)
       ? (db as any).institutionalRulesConfig.find((r: any) => belongsToTenant(r.schoolId, schoolId))
       : null;
@@ -292,7 +300,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
     const aLevelEnabled =
       sector === 'SECONDARY' &&
       subType !== 'O_LEVEL' &&
-      db.settings?.enableALevelCombinations !== false &&
+      tenantSettings.enableALevelCombinations !== false &&
       (storedRules ? storedRules.enableALevelCombinations !== false : true);
 
     const roleBadges: string[] = [...allUserRoles];
@@ -370,7 +378,7 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
     );
     const reportCardsAll = (db.reportCards || []).filter((rc: any) => belongsToTenant(rc.schoolId, schoolId));
     const presentTodayAll = attendanceTodayAll.filter((a: any) => a.status === 'Present' || a.status === 'Late').length;
-    const rollCallRateAll = attendanceTodayAll.length > 0 ? Math.round((presentTodayAll / attendanceTodayAll.length) * 100) : 100;
+    const rollCallRateAll = attendanceTodayAll.length > 0 ? Math.round((presentTodayAll / attendanceTodayAll.length) * 100) : null;
 
     const higherEdSummary =
       sector === 'HIGHER_EDUCATION'
@@ -389,16 +397,16 @@ workspaceRouter.get('/dashboard', async (req: AuthenticatedRequest, res) => {
 
     const campusServices = {
       enableALevelCombinations: aLevelEnabled,
-      enableLibrary: db.settings?.enableLibrary !== false,
-      enableClinic: db.settings?.enableClinic !== false,
-      enableTransport: Boolean(db.settings?.enableTransport),
-      enableMarket: db.settings?.enableMarket !== false,
-      enableHostels: Boolean(db.settings?.enableHostels),
-      enableCafeteria: db.settings?.enableCafeteria !== false,
-      enableClubs: db.settings?.enableClubs !== false,
-      enableResearch: db.settings?.enableResearch !== false,
-      enableInternships: db.settings?.enableInternships !== false,
-      enableWorkshops: db.settings?.enableWorkshops !== false,
+      enableLibrary: tenantSettings.enableLibrary !== false,
+      enableClinic: tenantSettings.enableClinic !== false,
+      enableTransport: Boolean(tenantSettings.enableTransport),
+      enableMarket: tenantSettings.enableMarket !== false,
+      enableHostels: Boolean(tenantSettings.enableHostels),
+      enableCafeteria: tenantSettings.enableCafeteria !== false,
+      enableClubs: tenantSettings.enableClubs !== false,
+      enableResearch: tenantSettings.enableResearch !== false,
+      enableInternships: tenantSettings.enableInternships !== false,
+      enableWorkshops: tenantSettings.enableWorkshops !== false,
     };
 
     const tenantPickups = ((db as any).guardianPickups || []).filter((p: any) => belongsToTenant(p.schoolId, schoolId));

@@ -688,10 +688,26 @@ let lastDbMtime: number = 0;
 let isPostgresSynced = false;
 
 export async function initServerDatabase(): Promise<void> {
+  const storageMode = String(process.env.STORAGE_ENGINE || 'auto').trim().toLowerCase();
+  const requirePg =
+    storageMode === 'postgres' ||
+    storageMode === 'postgresql' ||
+    (process.env.NODE_ENV === 'production' && Boolean(process.env.DATABASE_URL?.startsWith('postgres')));
+
   const hasPg = process.env.SCHOOLSOUL_DISABLE_PG !== 'true' && Boolean(getPostgresPool());
-  if (hasPg) {
+
+  if (requirePg && !hasPg) {
+    throw new Error(
+      'DATABASE_STARTUP_FAILED: STORAGE_ENGINE=postgres requires a valid DATABASE_URL. Silent fallback to JSON is disabled.'
+    );
+  }
+
+  if (hasPg && storageMode !== 'json') {
     try {
-      await initializePostgresSchema();
+      const schemaOk = await initializePostgresSchema();
+      if (!schemaOk && requirePg) {
+        throw new Error('DATABASE_STARTUP_FAILED: PostgreSQL schema initialization failed. Silent fallback to JSON is disabled.');
+      }
       const pgData = await loadStateFromPostgres('schoolsoul_main_state');
       if (pgData) {
         inMemoryCache = {
@@ -700,18 +716,26 @@ export async function initServerDatabase(): Promise<void> {
         };
         const { migrated } = runServerMigrations(inMemoryCache);
         if (migrated) {
-          saveStateToPostgres('schoolsoul_main_state', inMemoryCache).catch(() => {});
+          await saveStateToPostgres('schoolsoul_main_state', inMemoryCache);
         }
         isPostgresSynced = true;
-        console.log('✅ Synchronized state from Render PostgreSQL production database.');
+        console.log('✅ Synchronized state from PostgreSQL database.');
+        return;
+      }
+      if (requirePg) {
+        isPostgresSynced = true;
+        console.log('✅ PostgreSQL authoritative engine connected (relational repositories active).');
         return;
       }
     } catch (err) {
-      console.warn('Could not load initial state from PostgreSQL, fallback to local store:', err);
+      if (requirePg) {
+        throw err;
+      }
+      console.warn('Could not load initial state from PostgreSQL, falling back to local dev store:', err);
     }
   }
 
-  // Fallback to local storage if PostgreSQL has no state yet or is not configured
+  // Explicitly authorized local JSON storage (development / migration source only)
   readServerDB();
 }
 
@@ -1112,8 +1136,16 @@ export function writeServerDB(data: ServerDBData): void {
     console.error('Failed to write server DB locally atomically:', error);
   }
 
-  // Asynchronously flush to PostgreSQL if configured
-  if (getPostgresPool()) {
+  // Only mirror to PostgreSQL blob state in explicit 'auto' compatibility mode.
+  // In STORAGE_ENGINE=json (isolated dev/tests) or STORAGE_ENGINE=postgres (relational authoritative),
+  // prevent mixed-authority shadow writes.
+  const storageMode = String(process.env.STORAGE_ENGINE || 'auto').trim().toLowerCase();
+  if (
+    storageMode === 'auto' &&
+    process.env.SCHOOLSOUL_DISABLE_PG !== 'true' &&
+    process.env.SCHOOLSOUL_TEST_MODE !== 'true' &&
+    getPostgresPool()
+  ) {
     saveStateToPostgres('schoolsoul_main_state', data).catch((err) => {
       console.error('Asynchronous PostgreSQL save failed:', err);
     });

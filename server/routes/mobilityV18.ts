@@ -120,7 +120,7 @@ router.post('/transfers', requirePermission('Student Mobility', 'Create'), (req:
   const marks = (db.studentMarks || []).filter((m: any) => m.studentId === student.id && (!m.schoolId || m.schoolId === schoolId));
   const attendance = (db.studentAttendance || []).filter((a: any) => a.studentId === student.id && (!a.schoolId || a.schoolId === schoolId));
   const presentCount = attendance.filter((a: any) => a.status === 'Present' || a.status === 'PRESENT').length;
-  const attendanceRatePercent = attendance.length > 0 ? Number(((presentCount / attendance.length) * 100).toFixed(1)) : 100;
+  const attendanceRatePercent = attendance.length > 0 ? Number(((presentCount / attendance.length) * 100).toFixed(1)) : null;
   const credsCount = (db.v16Credentials || []).filter((c: any) => c.studentId === student.id && c.schoolId === schoolId).length;
 
   const compatibilityEvaluation = evaluateSectorCompatibility(sourceSector, resolvedDestSector, sourceClass);

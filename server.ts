@@ -91,8 +91,8 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   
-  // Standard Container Port (3000)
-  const PORT = 3000;
+  // Respect hosting-assigned PORT (Render/staging containers), defaulting to 3000 locally
+  const PORT = Number(process.env.PORT || 3000);
 
   // Validate Production Environment Configuration & Refuse Production Startup on Missing/Weak Secrets
   const configReport = validateEnvironment();
@@ -107,9 +107,25 @@ async function startServer() {
     backgroundWorker.start(60000);
   }
 
-  // Security headers & body parsers with size limits
+  // Request correlation ID for structured observability & audit tracing
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const incoming = String(req.headers['x-correlation-id'] || req.headers['x-request-id'] || '').trim();
+    const correlationId = incoming || `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    (req as any).correlationId = correlationId;
+    res.setHeader('X-Correlation-Id', correlationId);
+    next();
+  });
+
+  // Security headers & body parsers with size limits (preserve rawBody for HMAC webhook verification)
   app.use(applySecurityHeaders);
-  app.use(express.json({ limit: '50mb' }));
+  app.use(
+    express.json({
+      limit: '50mb',
+      verify: (req: any, _res, buf) => {
+        if (buf && buf.length > 0) req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
   app.use(authenticateJWT);
 
@@ -130,13 +146,13 @@ async function startServer() {
   app.use('/api/admissions', admissionsRoutes);
   app.use('/api/students', studentsRoutes);
   app.use('/api/attendance', attendanceRoutes);
-  app.use('/api/ai', aiIntelligenceRoutes);
+  app.use('/api/ai', requirePgOrAllowDevJson('ai-intelligence'), aiIntelligenceRoutes);
   app.use('/api/billing', billingRoutes);
   // Alias for Payment Gateway & Pesapal webhooks
   app.use('/api/payments/pesapal', billingRoutes);
   app.use('/api/payments', billingRoutes);
   app.use('/api/community', communityRouter);
-  app.use('/api/opportunity', opportunityRouter);
+  app.use('/api/opportunity', requirePgOrAllowDevJson('opportunity-engine'), opportunityRouter);
   app.use('/api/sponsorship', sponsorshipRouter);
   app.use('/api/framework', globalFrameworkRouter);
   app.use('/api/market', marketRouter);
@@ -149,8 +165,8 @@ async function startServer() {
   app.use('/api/staff', staffRouter);
   app.use('/api/regulations', regulationsRouter);
   app.use('/api/reports', reportsRouter);
-  app.use('/api/workspace', workspaceRouter);
-  app.use('/api/search', searchRouter);
+  app.use('/api/workspace', requirePgOrAllowDevJson('workspace'), workspaceRouter);
+  app.use('/api/search', requirePgOrAllowDevJson('search'), searchRouter);
   app.use('/api/sector', sectorRouter);
   app.use('/api/rules-engine', rulesEngineRouter);
   app.use('/api/higher-ed', higherEdRouter);
@@ -181,11 +197,11 @@ async function startServer() {
   app.use('/api/v25', v25OperationsRoutes);
   app.use('/api/v26', v26OperationsRoutes);
   app.use('/api/v27', v27OperationsRoutes);
-  app.use('/api/v28', v28ReadinessRoutes);
-  app.use('/api/v29', v29ReadinessRoutes);
-  app.use('/api/core', unifiedCoreV303Routes);
-  app.use('/api/v304', v304ProductionRoutes);
-  app.use('/api/v305', v305OperationsRoutes);
+  app.use('/api/v28', requirePgOrAllowDevJson('v28-readiness'), v28ReadinessRoutes);
+  app.use('/api/v29', requirePgOrAllowDevJson('v29-readiness'), v29ReadinessRoutes);
+  app.use('/api/core', requirePgOrAllowDevJson('unified-core-v303'), unifiedCoreV303Routes);
+  app.use('/api/v304', requirePgOrAllowDevJson('v304-production'), v304ProductionRoutes);
+  app.use('/api/v305', requirePgOrAllowDevJson('v305-operations'), v305OperationsRoutes);
   app.use('/api/v306/ops', v306OperationsHubRoutes);
   app.use('/api/v306', v306CutoverRoutes);
   app.use('/api/v320', v320PilotReadinessRoutes);
@@ -195,7 +211,7 @@ async function startServer() {
   app.use('/api/v360', v360StagingRoutes);
   app.use('/api/v370', v370InfrastructureRoutes);
   app.use('/api/v400', v400ReadinessRoutes);
-  app.use('/api/v43/import', realDataImportRoutes);
+  app.use('/api/v43/import', requirePgOrAllowDevJson('real-data-import'), realDataImportRoutes);
   app.use('/api', authorityBenchmarkV18Routes);
   app.use('/api', liveLearningRouter);
 
@@ -236,7 +252,8 @@ async function startServer() {
 
   // Production Safe Error Handler (Never expose raw stack traces or internal secrets to client)
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-    console.error(`[Server Error] ${req.method} ${req.path}:`, err);
+    const correlationId = (req as any).correlationId || 'unknown';
+    console.error(JSON.stringify({ level: 'error', correlationId, method: req.method, path: req.path, code: err.code || 'SERVER_ERROR', message: err.message }));
     if (res.headersSent) {
       return next(err);
     }
@@ -244,6 +261,7 @@ async function startServer() {
     res.status(err.status || 500).json({
       error: isProd ? 'An internal server error occurred. Please contact School Administrator.' : err.message,
       code: err.code || 'SERVER_ERROR',
+      correlationId,
       timestamp: new Date().toISOString(),
     });
   });
@@ -255,15 +273,28 @@ async function startServer() {
   // Attach Real-Time Live Learning & Virtual Classroom WebSocket Engine
   setupLiveLearningWebSocket(server);
 
-  // Graceful shutdown handling for Render deployments
+  // Graceful shutdown handling for Render/container deployments (drain HTTP before closing PG pool)
+  let shuttingDown = false;
   const handleShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`Received ${signal}. Gracefully terminating SchoolSoul server...`);
+    const forceTimer = setTimeout(() => {
+      console.error('Forced shutdown after 10s drain timeout.');
+      process.exit(1);
+    }, 10_000);
+    if (typeof (forceTimer as any).unref === 'function') (forceTimer as any).unref();
+
     backgroundWorker.stop();
-    await closePostgresPool();
-    server.close(() => {
-      console.log('HTTP server closed cleanly.');
-      process.exit(0);
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        console.log('HTTP server closed cleanly.');
+        resolve();
+      });
     });
+    await closePostgresPool();
+    clearTimeout(forceTimer);
+    process.exit(0);
   };
 
   process.on('SIGTERM', () => handleShutdown('SIGTERM'));

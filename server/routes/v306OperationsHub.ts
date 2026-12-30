@@ -17,7 +17,7 @@ import {
   resolveAuthorizedStudentIdsForUser,
   type AuthenticatedRequest,
 } from '../middleware/authMiddleware';
-import { readServerDB } from '../db/store';
+import { mutateServerDB, readServerDB } from '../db/store';
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
 import {
   v306AcademicExtRepo,
@@ -260,9 +260,58 @@ router.get('/exports/:entity', requireRoles(...STAFF_EXPORT_ROLES), (req: Authen
       .filter((m: any) => belongsToTenant(m.schoolId, schoolId))
       .slice(0, 5000)
       .map((m: any) => [m.studentId || '', m.subjectName || m.subject || '', String(m.score ?? m.rawScore ?? ''), String(m.maxScore ?? 100), m.grade || '', m.term || term]);
+  } else if (entity === 'guardians') {
+    headers = ['GuardianId', 'FullName', 'Relationship', 'Phone', 'Email', 'LinkedStudentIds'];
+    rows = (db.guardians || [])
+      .filter((g: any) => belongsToTenant(g.schoolId, schoolId))
+      .slice(0, 5000)
+      .map((g: any) => [g.id || '', g.fullName || '', g.relationship || '', g.phone || '', g.email || '', Array.isArray(g.linkedStudentIds) ? g.linkedStudentIds.join(';') : (g.studentId || '')]);
+  } else if (entity === 'payment-reconciliation') {
+    headers = ['PaymentId', 'MerchantRef', 'LedgerScope', 'Amount', 'Currency', 'Status', 'ReceiptNumber', 'CreatedAt'];
+    rows = (db.paymentRecords || [])
+      .filter((p: any) => belongsToTenant(p.schoolId, schoolId))
+      .slice(0, 5000)
+      .map((p: any) => [p.id || '', p.merchantReference || '', p.ledgerScope || 'UNCLASSIFIED_EXCEPTION', String(p.amount ?? 0), p.currency || 'UGX', p.status || '', p.receiptNumber || '', p.createdAt || '']);
+  } else if (entity === 'higher-ed-programmes') {
+    headers = ['ProgrammeId', 'Code', 'Name', 'Department', 'AwardLevel', 'DurationYears'];
+    rows = ((db as any).programmes || [])
+      .filter((pr: any) => belongsToTenant(pr.schoolId, schoolId))
+      .slice(0, 2000)
+      .map((pr: any) => [pr.id || '', pr.code || '', pr.name || '', pr.department || '', pr.awardLevel || pr.level || '', String(pr.durationYears ?? '')]);
+  } else if (entity === 'documents-metadata') {
+    headers = ['DocumentId', 'Title', 'Category', 'MimeType', 'ScanStatus', 'UploadedAt'];
+    rows = ((db as any).documents || (db as any).studentDocuments || [])
+      .filter((d: any) => belongsToTenant(d.schoolId, schoolId))
+      .slice(0, 5000)
+      .map((d: any) => [d.id || '', d.title || d.fileName || '', d.category || '', d.mimeType || '', d.scanStatus || 'QUARANTINED_UNSCANNED', d.uploadedAt || d.createdAt || '']);
+  } else if (entity === 'audit-history') {
+    const allowedAuditRoles = new Set(['administrator', 'school owner', 'head teacher', 'headteacher', 'ict administrator', 'super administrator']);
+    if (!allowedAuditRoles.has(normalizeServerRoleName(req.user?.role || ''))) {
+      return res.status(403).json({ success: false, error: 'Insufficient permissions to export audit history.' });
+    }
+    headers = ['AuditId', 'Timestamp', 'Actor', 'Role', 'Action', 'Details'];
+    rows = (db.auditLogs || [])
+      .filter((l: any) => l.schoolId && belongsToTenant(l.schoolId, schoolId))
+      .slice(0, 5000)
+      .map((l: any) => [l.id || '', l.timestamp || '', l.username || l.userId || '', l.userRole || '', l.action || '', l.details || '']);
   } else {
     return res.status(400).json({ success: false, error: `Unsupported export entity: ${entity}` });
   }
+
+  // Record export audit log
+  mutateServerDB((mutDb: any) => {
+    if (!Array.isArray(mutDb.auditLogs)) mutDb.auditLogs = [];
+    mutDb.auditLogs.unshift({
+      id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      schoolId,
+      timestamp: new Date().toISOString(),
+      userId: req.user?.id || 'unknown',
+      username: req.user?.username || 'Staff',
+      userRole: req.user?.role || 'Staff',
+      action: 'INSTITUTION_DATA_EXPORTED',
+      details: `Exported ${entity} (${rows.length} rows, format=${req.query.format === 'json' ? 'json' : 'csv'}).`,
+    });
+  });
 
   const brandingHeader = `# ${schoolName} | ${academicYear} | ${term} | Records: ${rows.length}`;
   const csv = [
@@ -272,7 +321,7 @@ router.get('/exports/:entity', requireRoles(...STAFF_EXPORT_ROLES), (req: Authen
   ].join('\n');
 
   if (req.query.format === 'json') {
-    return res.json({ success: true, entity, schoolName, academicYear, term, rowCount: rows.length, headers, rows });
+    return res.json({ success: true, entity, schoolId, schoolName, academicYear, term, exportedAt: new Date().toISOString(), rowCount: rows.length, headers, rows });
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${entity}-${academicYear}.csv"`);
@@ -850,6 +899,365 @@ export const GUIDED_SCHOOL_WORKFLOWS = [
 
 router.get('/guided-workflows', (_req: AuthenticatedRequest, res: Response) => {
   res.json({ success: true, total: GUIDED_SCHOOL_WORKFLOWS.length, workflows: GUIDED_SCHOOL_WORKFLOWS });
+});
+
+// ---------------------------------------------------------------------------
+// 12. V50 Institution Data Ownership & Full Portability Export Package
+// ---------------------------------------------------------------------------
+const PORTABILITY_ROLES = [
+  'Administrator',
+  'Admin',
+  'School Owner',
+  'Head Teacher',
+  'Headteacher',
+  'Principal',
+  'Vice Chancellor',
+  'Academic Registrar',
+  'ICT Administrator',
+  'Super Administrator',
+];
+
+const SECRET_KEYS = new Set([
+  'password',
+  'passwordHash',
+  'salt',
+  'passwordSalt',
+  'accessToken',
+  'refreshToken',
+  'token',
+  'secret',
+  'apiKey',
+  'webhookSecret',
+  'privateKey',
+  'resetToken',
+]);
+
+function scrubSecrets(value: any): any {
+  if (Array.isArray(value)) return value.map(scrubSecrets);
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SECRET_KEYS.has(k) || /password|secret|apikey|token/i.test(k) && k !== 'tokenCount' && k !== 'hasToken') {
+        continue;
+      }
+      out[k] = scrubSecrets(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+router.get(
+  '/portability/export',
+  requireRoles(...PORTABILITY_ROLES),
+  (req: AuthenticatedRequest, res: Response) => {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const scopeFilter = (arr: any[]) =>
+      (Array.isArray(arr) ? arr : []).filter((item: any) => item && item.schoolId && belongsToTenant(item.schoolId, schoolId));
+
+    const students = scrubSecrets(scopeFilter(db.students || []));
+    const guardians = scrubSecrets(scopeFilter(db.guardians || []));
+    const staff = scrubSecrets(scopeFilter(db.staff || []));
+    const studentMarks = scrubSecrets(scopeFilter(db.studentMarks || []));
+    const studentAttendance = scrubSecrets(scopeFilter(db.studentAttendance || []));
+    const feeStructures = scrubSecrets(scopeFilter((db as any).feeStructures || []));
+    const paymentRecords = scrubSecrets(scopeFilter(db.paymentRecords || []));
+    const reconciliationAudit = scrubSecrets(scopeFilter((db as any).paymentReconciliationAudit || []));
+    const documentsMetadata = scrubSecrets(scopeFilter((db as any).documents || (db as any).studentDocuments || []));
+    const higherEdProgrammes = scrubSecrets(scopeFilter((db as any).programmes || []));
+    const transcripts = scrubSecrets(scopeFilter((db as any).v26Transcripts || []));
+    const competencyAssessments = scrubSecrets(scopeFilter((db as any).tvetCompetencies || (db as any).heCompetencies || []));
+    const auditHistory = scrubSecrets(scopeFilter(db.auditLogs || []));
+
+    const exportedAt = new Date().toISOString();
+    const manifest = {
+      format: 'SCHOOLSOUL_PORTABILITY_PACKAGE_V1',
+      schoolId,
+      exportedAt,
+      exportedBy: { id: req.user?.id || 'unknown', role: req.user?.role || 'Authorized Officer' },
+      provenanceNote: 'All records retain their original dataProvenance tags where present; secrets/credentials are strictly excluded.',
+      counts: {
+        students: students.length,
+        guardians: guardians.length,
+        staff: staff.length,
+        studentMarks: studentMarks.length,
+        studentAttendance: studentAttendance.length,
+        feeStructures: feeStructures.length,
+        paymentRecords: paymentRecords.length,
+        reconciliationAudit: reconciliationAudit.length,
+        documentsMetadata: documentsMetadata.length,
+        higherEdProgrammes: higherEdProgrammes.length,
+        transcripts: transcripts.length,
+        competencyAssessments: competencyAssessments.length,
+        auditHistory: auditHistory.length,
+      },
+      excludedByPolicy: [
+        'User passwords, salts, and session tokens',
+        'Platform API keys and webhook signing secrets',
+        'Binary file blobs (documents metadata included; binaries require authenticated storage download)',
+        'Records belonging to other institutions',
+      ],
+    };
+
+    const payload = {
+      manifest,
+      data: {
+        students,
+        guardians,
+        staff,
+        studentMarks,
+        studentAttendance,
+        feeStructures,
+        paymentRecords,
+        reconciliationAudit,
+        documentsMetadata,
+        higherEdProgrammes,
+        transcripts,
+        competencyAssessments,
+        auditHistory,
+      },
+    };
+    const sha256Checksum = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+
+    mutateServerDB((mutDb: any) => {
+      if (!Array.isArray(mutDb.auditLogs)) mutDb.auditLogs = [];
+      mutDb.auditLogs.unshift({
+        id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        schoolId,
+        timestamp: exportedAt,
+        userId: req.user?.id || 'unknown',
+        username: req.user?.username || 'Admin',
+        userRole: req.user?.role || 'Administrator',
+        action: 'INSTITUTION_PORTABILITY_EXPORT',
+        details: `Full portability package exported for ${schoolId} (students=${students.length}, payments=${paymentRecords.length}, sha256=${sha256Checksum.slice(0, 12)}...).`,
+      });
+    });
+
+    res.json({ success: true, sha256Checksum, ...payload });
+  }
+);
+
+// ---------------------------------------------------------------------------
+// 13. V50 Privacy, Retention Policies & Record Lifecycle Controls
+// ---------------------------------------------------------------------------
+const DEFAULT_RETENTION_POLICY = {
+  archivedStudentsRetentionYears: 7,
+  graduatedStudentsRetentionYears: 25,
+  withdrawnStudentsRetentionYears: 7,
+  formerStaffRetentionYears: 7,
+  financialRecordsMinYears: 7,
+  expiredTempDocumentsDays: 30,
+  communicationLogsRetentionDays: 365,
+  autoDeleteFinancialRecords: false,
+  autoDeleteEnabled: false,
+};
+
+router.get('/lifecycle/policies', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const all = (db as any).retentionPoliciesByTenant || {};
+  res.json({
+    success: true,
+    schoolId,
+    policy: { ...DEFAULT_RETENTION_POLICY, ...(all[schoolId] || {}) },
+  });
+});
+
+router.put('/lifecycle/policies', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const financialRecordsMinYears = Math.max(7, Math.round(Number(req.body?.financialRecordsMinYears ?? 7)));
+  const policy = {
+    archivedStudentsRetentionYears: Math.max(1, Math.min(50, Math.round(Number(req.body?.archivedStudentsRetentionYears ?? 7)))),
+    graduatedStudentsRetentionYears: Math.max(5, Math.min(100, Math.round(Number(req.body?.graduatedStudentsRetentionYears ?? 25)))),
+    withdrawnStudentsRetentionYears: Math.max(1, Math.min(50, Math.round(Number(req.body?.withdrawnStudentsRetentionYears ?? 7)))),
+    formerStaffRetentionYears: Math.max(1, Math.min(50, Math.round(Number(req.body?.formerStaffRetentionYears ?? 7)))),
+    financialRecordsMinYears,
+    expiredTempDocumentsDays: Math.max(7, Math.min(365, Math.round(Number(req.body?.expiredTempDocumentsDays ?? 30)))),
+    communicationLogsRetentionDays: Math.max(30, Math.min(3650, Math.round(Number(req.body?.communicationLogsRetentionDays ?? 365)))),
+    autoDeleteFinancialRecords: false, // Hard lock: financial records cannot be auto-deleted
+    autoDeleteEnabled: false,
+    updatedAt: new Date().toISOString(),
+    updatedBy: req.user?.id || 'admin',
+  };
+
+  mutateServerDB((mutDb: any) => {
+    if (!mutDb.retentionPoliciesByTenant) mutDb.retentionPoliciesByTenant = {};
+    mutDb.retentionPoliciesByTenant[schoolId] = policy;
+    if (!Array.isArray(mutDb.auditLogs)) mutDb.auditLogs = [];
+    mutDb.auditLogs.unshift({
+      id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      schoolId,
+      timestamp: policy.updatedAt,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'RETENTION_POLICY_UPDATED',
+      details: `Updated retention policy (financial min=${financialRecordsMinYears}y, autoDelete=false).`,
+    });
+  });
+
+  res.json({ success: true, schoolId, policy });
+});
+
+router.post('/lifecycle/students/:studentId/transition', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const dbCheck = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, dbCheck);
+  const studentId = String(req.params.studentId || '').trim();
+  const targetStatus = String(req.body?.status || '').toUpperCase();
+  const reason = String(req.body?.reason || '').trim();
+  const allowed = new Set(['ACTIVE', 'ARCHIVED', 'GRADUATED', 'WITHDRAWN']);
+
+  if (!allowed.has(targetStatus)) {
+    return res.status(400).json({ success: false, error: 'status must be ACTIVE, ARCHIVED, GRADUATED, or WITHDRAWN.' });
+  }
+  if (!reason) {
+    return res.status(400).json({ success: false, error: 'A lifecycle transition reason is required.' });
+  }
+
+  let out: { status: number; body: Record<string, any> } = {
+    status: 404,
+    body: { success: false, error: 'Student not found in this institution.' },
+  };
+  mutateServerDB((db: any) => {
+    const idx = (db.students || []).findIndex((s: any) => s.id === studentId && belongsToTenant(s.schoolId, schoolId));
+    if (idx < 0) return;
+    const stu = db.students[idx];
+    const now = new Date().toISOString();
+    const prevStatus = stu.status || 'ACTIVE';
+    stu.status = targetStatus;
+    stu.lifecycleHistory = Array.isArray(stu.lifecycleHistory) ? stu.lifecycleHistory : [];
+    stu.lifecycleHistory.unshift({ from: prevStatus, to: targetStatus, reason, by: req.user?.id || 'admin', at: now });
+    if (targetStatus === 'ARCHIVED') stu.archivedAt = now;
+    if (targetStatus === 'GRADUATED') stu.graduatedAt = now;
+    if (targetStatus === 'WITHDRAWN') stu.withdrawnAt = now;
+    stu.updatedAt = now;
+    db.students[idx] = stu;
+
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'STUDENT_LIFECYCLE_TRANSITION',
+      details: `Student ${studentId} transitioned ${prevStatus} -> ${targetStatus} (history preserved). Reason: ${reason}`,
+    });
+    out = { status: 200, body: { success: true, student: { id: stu.id, status: stu.status, lifecycleHistory: stu.lifecycleHistory } } };
+  });
+  res.status(out.status).json(out.body);
+});
+
+router.post('/lifecycle/staff/:staffId/transition', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const dbCheck = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, dbCheck);
+  const staffId = String(req.params.staffId || '').trim();
+  const targetStatus = String(req.body?.status || '').toUpperCase();
+  const reason = String(req.body?.reason || '').trim();
+  const allowed = new Set(['ACTIVE', 'FORMER', 'ARCHIVED']);
+
+  if (!allowed.has(targetStatus) || !reason) {
+    return res.status(400).json({ success: false, error: 'Valid status (ACTIVE/FORMER/ARCHIVED) and reason are required.' });
+  }
+
+  let out: { status: number; body: Record<string, any> } = {
+    status: 404,
+    body: { success: false, error: 'Staff record not found in this institution.' },
+  };
+  mutateServerDB((db: any) => {
+    const idx = (db.staff || []).findIndex((s: any) => s.id === staffId && belongsToTenant(s.schoolId, schoolId));
+    if (idx < 0) return;
+    const st = db.staff[idx];
+    const now = new Date().toISOString();
+    const prev = st.employmentStatus || 'ACTIVE';
+    st.employmentStatus = targetStatus;
+    st.lifecycleHistory = Array.isArray(st.lifecycleHistory) ? st.lifecycleHistory : [];
+    st.lifecycleHistory.unshift({ from: prev, to: targetStatus, reason, by: req.user?.id || 'admin', at: now });
+    st.updatedAt = now;
+    db.staff[idx] = st;
+
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'STAFF_LIFECYCLE_TRANSITION',
+      details: `Staff ${staffId} transitioned ${prev} -> ${targetStatus}. Reason: ${reason}`,
+    });
+    out = { status: 200, body: { success: true, staff: { id: st.id, employmentStatus: st.employmentStatus } } };
+  });
+  res.status(out.status).json(out.body);
+});
+
+router.post('/lifecycle/requests', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const dbCheck = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, dbCheck);
+  const entityType = String(req.body?.entityType || '').toUpperCase();
+  const entityId = String(req.body?.entityId || '').trim();
+  const requestType = String(req.body?.requestType || 'ARCHIVE').toUpperCase();
+  const reason = String(req.body?.reason || '').trim();
+
+  if (!entityType || !entityId || !reason) {
+    return res.status(400).json({ success: false, error: 'entityType, entityId, and reason are required.' });
+  }
+
+  // Hard legal retention lock on deleting financial/payment records
+  if (
+    requestType === 'DELETE' &&
+    ['PAYMENT', 'FINANCIAL_TRANSACTION', 'INVOICE', 'RECEIPT', 'RECONCILIATION', 'AUDIT_LOG'].includes(entityType)
+  ) {
+    return res.status(409).json({
+      success: false,
+      code: 'LEGAL_RETENTION_REQUIRED',
+      error: `${entityType} records cannot be deleted directly due to mandatory financial/audit retention policy (minimum 7 years). Use archival instead.`,
+    });
+  }
+
+  const now = new Date().toISOString();
+  const requestRecord = {
+    id: `lcreq-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    schoolId,
+    entityType,
+    entityId,
+    requestType,
+    reason,
+    status: 'PENDING_LEGAL_REVIEW',
+    requestedBy: req.user?.id || 'admin',
+    requestedByRole: req.user?.role || 'Administrator',
+    createdAt: now,
+  };
+
+  mutateServerDB((db: any) => {
+    if (!Array.isArray(db.retentionRequests)) db.retentionRequests = [];
+    db.retentionRequests.unshift(requestRecord);
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'RETENTION_REQUEST_CREATED',
+      details: `${requestType} request queued for ${entityType}:${entityId}. Status=PENDING_LEGAL_REVIEW.`,
+    });
+  });
+
+  res.status(201).json({ success: true, request: requestRecord });
+});
+
+router.get('/lifecycle/requests', requireRoles(...PORTABILITY_ROLES), (req: AuthenticatedRequest, res: Response) => {
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const requests = (Array.isArray((db as any).retentionRequests) ? (db as any).retentionRequests : [])
+    .filter((r: any) => r.schoolId === schoolId);
+  res.json({ success: true, schoolId, count: requests.length, requests });
 });
 
 export default router;

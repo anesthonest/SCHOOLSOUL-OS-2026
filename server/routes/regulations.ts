@@ -41,6 +41,18 @@ const RULE_APPROVER_ROLES = [
   'Dean',
 ];
 
+function isTenantSelfApprovalAllowed(db: any, schoolId: string): boolean {
+  const tenantCfg = db?.tenantSettings?.[schoolId];
+  if (typeof tenantCfg?.allowRuleSelfApproval === 'boolean') {
+    return tenantCfg.allowRuleSelfApproval;
+  }
+  const primaryId = db?.schoolProfile?.id;
+  if (primaryId && schoolId === primaryId) {
+    return db?.settings?.allowRuleSelfApproval === true;
+  }
+  return false;
+}
+
 // GET /api/regulations — Filtered by audience visibility for non-admin roles (V23 PostgreSQL-first)
 regulationsRouter.get('/', requirePermission('School Regulations', 'View'), async (req: AuthenticatedRequest, res) => {
   try {
@@ -180,7 +192,7 @@ regulationsRouter.get('/compliance-report', requirePermission('School Regulation
         acknowledgedCount: ruleAcks.length,
         pendingCount: pendingUsers.length,
         pendingUsers: pendingUsers.slice(0, 25),
-        complianceRatePercent: targetUsers.length > 0 ? Math.min(100, Math.round((ruleAcks.length / targetUsers.length) * 100)) : 100,
+        complianceRatePercent: targetUsers.length > 0 ? Math.min(100, Math.round((ruleAcks.length / targetUsers.length) * 100)) : null,
         isExpired,
         expiryDate: r.expiryDate || null,
         reviewDate: r.reviewDate || null,
@@ -383,7 +395,7 @@ regulationsRouter.post(
     if (!reg) return res.status(404).json({ success: false, error: 'Regulation not found.' });
 
     const actorId = req.user?.id;
-    const allowSelfApproval = db.settings?.allowRuleSelfApproval === true || reg.allowSelfApproval === true;
+    const allowSelfApproval = isTenantSelfApprovalAllowed(db, schoolId) || reg.allowSelfApproval === true;
     const isSelfOrigin = Boolean(actorId && (reg.createdByUserId === actorId || reg.submittedByUserId === actorId));
     if (isSelfOrigin && !allowSelfApproval) {
       return res.status(403).json({
@@ -464,7 +476,7 @@ regulationsRouter.post(
     const reg = (db.schoolRegulations || []).find((r: any) => r.id === req.params.id && belongsToTenant(r.schoolId, schoolId));
     if (!reg) return res.status(404).json({ success: false, error: 'Regulation not found.' });
     const actorId = req.user?.id;
-    const allowSelfApproval = db.settings?.allowRuleSelfApproval === true || reg.allowSelfApproval === true;
+    const allowSelfApproval = isTenantSelfApprovalAllowed(db, schoolId) || reg.allowSelfApproval === true;
     const isSelfOrigin = Boolean(actorId && (reg.createdByUserId === actorId || reg.submittedByUserId === actorId));
     const approvedByDifferentUser = Boolean(reg.approvedByUserId && reg.approvedByUserId !== actorId);
     if (isSelfOrigin && !approvedByDifferentUser && !allowSelfApproval) {

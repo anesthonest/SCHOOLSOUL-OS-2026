@@ -24,6 +24,7 @@ import type {
   UnifiedPaymentMethod,
   PaymentGatewayType,
 } from './paymentTypes';
+import { PaymentContractError } from './paymentErrorContract';
 
 export type PesapalEnvironment = 'sandbox' | 'production';
 
@@ -242,7 +243,7 @@ export class PesapalPaymentProvider implements PaymentProvider {
 
     if (!this.config.consumerKey || !this.config.consumerSecret) {
       this.lastError = 'Pesapal consumer key or secret is not configured in environment.';
-      throw new Error(this.lastError);
+      throw new PaymentContractError('PROVIDER_NOT_CONFIGURED', this.lastError, 'PESAPAL', 503, false);
     }
 
     try {
@@ -366,15 +367,36 @@ export class PesapalPaymentProvider implements PaymentProvider {
     redirectUrl: string;
     paymentRecord: InternalPaymentRecord;
   }> {
+    if (!this.config.paymentsEnabled) {
+      throw new PaymentContractError(
+        'PAYMENTS_DISABLED',
+        'Live payment processing is currently disabled (PAYMENTS_ENABLED=false). No charge or checkout order was created.',
+        'PESAPAL',
+        403,
+        false
+      );
+    }
     const token = await this.authenticate();
     const ipnId = this.config.ipnId;
 
     if (!ipnId) {
-      throw new Error('Pesapal IPN ID is not configured. Please register an IPN first via the Platform Diagnostic Center.');
+      throw new PaymentContractError(
+        'PROVIDER_NOT_CONFIGURED',
+        'Pesapal IPN ID is not configured. Register an IPN before initiating live checkout.',
+        'PESAPAL',
+        503,
+        false
+      );
     }
 
     if (!this.config.callbackUrl) {
-      throw new Error('Trusted APP_URL is not configured for Pesapal callback_url. Set a valid HTTPS APP_URL before initiating payments.');
+      throw new PaymentContractError(
+        'PROVIDER_NOT_CONFIGURED',
+        'Trusted APP_URL is not configured for Pesapal callback_url. Set a valid HTTPS APP_URL before initiating payments.',
+        'PESAPAL',
+        503,
+        false
+      );
     }
 
     // Phone number validation & normalization to E.164 without dashes or spaces

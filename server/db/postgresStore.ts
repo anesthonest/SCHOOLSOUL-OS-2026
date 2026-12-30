@@ -91,8 +91,86 @@ export function resolvePgSslConfig(
   };
 }
 
+export function redactDatabaseError(err: unknown): string {
+  const raw = String((err as any)?.message || err || 'Database error');
+  return raw
+    .replace(/postgres(?:ql)?:\/\/[^\s@]+@[^\s/]+/gi, 'postgresql://[REDACTED]')
+    .replace(/\b(password|passwd|secret|token)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]')
+    .slice(0, 200);
+}
+
+let pgMigrationPool: Pool | null = null;
+
+export function getMigrationPostgresPool(): Pool | null {
+  const url = (process.env.DATABASE_MIGRATION_URL || '').trim();
+  if (!url || !url.startsWith('postgres')) {
+    return getPostgresPool();
+  }
+  if (!pgMigrationPool) {
+    try {
+      const { sslOption } = resolvePgSslConfig(url);
+      pgMigrationPool = new Pool({
+        connectionString: url,
+        max: 4,
+        idleTimeoutMillis: 15000,
+        connectionTimeoutMillis: 10000,
+        ...(sslOption !== undefined ? { ssl: sslOption } : {}),
+      });
+    } catch (e: any) {
+      lastDbError = redactDatabaseError(e);
+      lastDbErrorAt = new Date().toISOString();
+      return null;
+    }
+  }
+  return pgMigrationPool;
+}
+
+export async function verifyRuntimeRoleSecurity(exec: {
+  query: <T = any>(sql: string, params?: any[]) => Promise<{ rows: T[] }>;
+}): Promise<{
+  roleName: string;
+  isSuperuser: boolean;
+  hasBypassRls: boolean;
+  canCreateRole: boolean;
+  canCreateDb: boolean;
+  leastPrivilegeOk: boolean;
+}> {
+  const res = await exec.query<{
+    rolname: string;
+    rolsuper: boolean;
+    rolbypassrls: boolean;
+    rolcreaterole: boolean;
+    rolcreatedb: boolean;
+  }>(`
+    SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb
+    FROM pg_roles
+    WHERE rolname = current_user
+    LIMIT 1
+  `);
+  const row = res.rows?.[0];
+  if (!row) {
+    return {
+      roleName: 'unknown',
+      isSuperuser: true,
+      hasBypassRls: true,
+      canCreateRole: false,
+      canCreateDb: false,
+      leastPrivilegeOk: false,
+    };
+  }
+  return {
+    roleName: row.rolname,
+    isSuperuser: Boolean(row.rolsuper),
+    hasBypassRls: Boolean(row.rolbypassrls),
+    canCreateRole: Boolean(row.rolcreaterole),
+    canCreateDb: Boolean(row.rolcreatedb),
+    leastPrivilegeOk: !row.rolsuper && !row.rolbypassrls,
+  };
+}
+
 export function getPostgresPoolDiagnostics(env: NodeJS.ProcessEnv = process.env) {
   const rawUrl = (env.DATABASE_URL || '').trim();
+  const migrationUrl = (env.DATABASE_MIGRATION_URL || '').trim();
   const urlConfigured = rawUrl.startsWith('postgres');
   const ssl = resolvePgSslConfig(rawUrl, env).meta;
   let targetHostRedacted = 'UNCONFIGURED';
@@ -106,6 +184,7 @@ export function getPostgresPoolDiagnostics(env: NodeJS.ProcessEnv = process.env)
   }
   return {
     databaseUrlConfigured: urlConfigured,
+    migrationUrlSeparate: Boolean(migrationUrl && migrationUrl.startsWith('postgres') && migrationUrl !== rawUrl),
     storageEngineRequested: (env.STORAGE_ENGINE || 'auto').trim().toLowerCase(),
     targetHost: targetHostRedacted,
     ssl,
@@ -115,7 +194,7 @@ export function getPostgresPoolDiagnostics(env: NodeJS.ProcessEnv = process.env)
       ? { total: pgPool.totalCount, idle: pgPool.idleCount, waiting: pgPool.waitingCount }
       : { total: 0, idle: 0, waiting: 0 },
     schemaInitialized: isInitialized,
-    lastDbError: lastDbError ? String(lastDbError).slice(0, 160) : null,
+    lastDbError: lastDbError ? redactDatabaseError(lastDbError) : null,
     lastDbErrorAt,
   };
 }
@@ -140,13 +219,13 @@ export function getPostgresPool(): Pool | null {
       pgPool = new Pool(config);
 
       pgPool.on('error', (err) => {
-        console.error('Unexpected PostgreSQL Pool Error:', err);
-        lastDbError = err.message;
+        console.error('Unexpected PostgreSQL Pool Error:', redactDatabaseError(err));
+        lastDbError = redactDatabaseError(err);
         lastDbErrorAt = new Date().toISOString();
       });
     } catch (e: any) {
-      console.error('Failed to initialize PostgreSQL Pool:', e);
-      lastDbError = e.message;
+      console.error('Failed to initialize PostgreSQL Pool:', redactDatabaseError(e));
+      lastDbError = redactDatabaseError(e);
       lastDbErrorAt = new Date().toISOString();
       return null;
     }
@@ -354,12 +433,20 @@ export async function checkPostgresHealth(): Promise<{
 }
 
 export async function closePostgresPool(): Promise<void> {
+  if (pgMigrationPool) {
+    try {
+      await pgMigrationPool.end();
+      pgMigrationPool = null;
+    } catch (err) {
+      console.error('Error closing PostgreSQL migration pool during shutdown:', redactDatabaseError(err));
+    }
+  }
   if (pgPool) {
     try {
       await pgPool.end();
       pgPool = null;
     } catch (err) {
-      console.error('Error closing PostgreSQL pool during shutdown:', err);
+      console.error('Error closing PostgreSQL pool during shutdown:', redactDatabaseError(err));
     }
   }
 }

@@ -49,13 +49,17 @@ router.get('/', requirePermission('Partnerships & Ecosystem', 'View'), async (re
   );
   const campuses = (db.campuses || []).filter((c: any) => belongsToTenant(c.schoolId, schoolId));
 
+  const tenantGov =
+    (db as any).tenantSettings?.[schoolId]?.multiCampusGovernance ??
+    (db.schoolProfile?.id === schoolId ? db.settings?.multiCampusGovernance : undefined);
+
   res.json({
     success: true,
     partnerships,
     employerPlacements,
     sponsorCommitments,
     campuses,
-    multiCampusGovernance: db.settings?.multiCampusGovernance || {
+    multiCampusGovernance: tenantGov || {
       mode: campuses.length > 1 ? 'MULTI_CAMPUS' : 'SINGLE_INSTITUTION',
       centralizedFinance: true,
       centralizedPolicy: true,
@@ -202,17 +206,24 @@ router.put('/multi-campus-governance', requirePermission('Campus Control', 'Edit
       error: 'Campus-bound accounts cannot modify central multi-campus governance policy.',
     });
   }
+  const schoolId = resolveTenantSchoolId(req, db);
   const { mode, centralizedFinance, centralizedPolicy, campusLocalAssetControl } = req.body || {};
-  db.settings = db.settings || {};
-  db.settings.multiCampusGovernance = {
+  const governance = {
     mode: mode === 'MULTI_CAMPUS' ? 'MULTI_CAMPUS' : 'SINGLE_INSTITUTION',
     centralizedFinance: centralizedFinance !== undefined ? Boolean(centralizedFinance) : true,
     centralizedPolicy: centralizedPolicy !== undefined ? Boolean(centralizedPolicy) : true,
     campusLocalAssetControl: campusLocalAssetControl !== undefined ? Boolean(campusLocalAssetControl) : true,
     updatedAt: new Date().toISOString(),
   };
+  (db as any).tenantSettings = (db as any).tenantSettings || {};
+  (db as any).tenantSettings[schoolId] = (db as any).tenantSettings[schoolId] || {};
+  (db as any).tenantSettings[schoolId].multiCampusGovernance = governance;
+  if (db.schoolProfile?.id === schoolId) {
+    db.settings = db.settings || {};
+    db.settings.multiCampusGovernance = governance;
+  }
   writeServerDB(db);
-  res.json({ success: true, multiCampusGovernance: db.settings.multiCampusGovernance });
+  res.json({ success: true, multiCampusGovernance: governance });
 });
 
 export default router;

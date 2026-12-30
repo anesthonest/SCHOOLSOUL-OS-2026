@@ -6,7 +6,10 @@ import { getRoomTokenSecret } from '../services/liveLearningSocket';
 
 const uuidv4 = () => crypto.randomUUID();
 
+import { requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 export const liveLearningRouter = Router();
+liveLearningRouter.use(['/live-classes', '/media'], requirePgOrAllowDevJson('live-learning'));
 
 function getSchoolId(req: Request): string {
   const user = (req as any).user;

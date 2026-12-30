@@ -872,7 +872,10 @@ financeRouter.post('/payments/:id/verify-settle', requirePermission('Payment Eng
 });
 
 function issueFeeReceiptRecord(db: any, schoolId: string, payment: any, user: any, prevBal: number, newBal: number) {
-  const receiptSettings = db.settings?.receiptSettings || {};
+  const receiptSettings =
+    (db as any).tenantSettings?.[schoolId]?.receiptSettings ??
+    (db.schoolProfile?.id === schoolId ? db.settings?.receiptSettings : undefined) ??
+    {};
   const receiptNumber = payment.receiptNumber || generateNextReceiptNumber(db, schoolId);
   const verificationCode = generateReceiptVerificationCode(schoolId, receiptNumber, payment.amountPaidUGX, payment.studentId);
   const now = new Date().toISOString();

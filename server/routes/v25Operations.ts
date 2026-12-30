@@ -1,5 +1,6 @@
+import crypto from 'crypto';
 import { Router } from 'express';
-import { readServerDB, writeServerDB } from '../db/store';
+import { readServerDB, writeServerDB, mutateServerDB } from '../db/store';
 import {
   requireAuth,
   requireRoles,
@@ -17,7 +18,203 @@ import { v25OpsRepo } from '../db/relational/v25Repositories';
 import { getExternalProviderStatuses } from '../services/providerRegistry';
 
 const router = Router();
+
+const COMM_CALLBACK_RANK: Record<string, number> = {
+  PROVIDER_NOT_CONFIGURED: 0,
+  QUEUED: 1,
+  RETRY_PENDING: 2,
+  SUBMITTED: 3,
+  DELIVERED: 4,
+  FAILED: 4,
+  UNKNOWN: 1,
+};
+
+function resolveCommWebhookSecret(provider: string): string {
+  const key = String(provider || '').toUpperCase();
+  if (key.includes('SMS') && process.env.SMS_WEBHOOK_SECRET) return process.env.SMS_WEBHOOK_SECRET.trim();
+  if (key.includes('WHATSAPP') && process.env.WHATSAPP_WEBHOOK_SECRET) return process.env.WHATSAPP_WEBHOOK_SECRET.trim();
+  if (key.includes('EMAIL') && process.env.EMAIL_WEBHOOK_SECRET) return process.env.EMAIL_WEBHOOK_SECRET.trim();
+  if (key.includes('USSD') && process.env.USSD_WEBHOOK_SECRET) return process.env.USSD_WEBHOOK_SECRET.trim();
+  return (process.env.COMM_WEBHOOK_SECRET || '').trim();
+}
+
+function verifyHmacSignature(rawPayload: string, signatureHeader: string, secret: string): boolean {
+  if (!signatureHeader || !secret) return false;
+  const cleaned = signatureHeader.replace(/^sha256=/i, '').trim();
+  if (!cleaned || cleaned.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(cleaned)) return false;
+  const expected = crypto.createHmac('sha256', secret).update(rawPayload).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(cleaned, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+// HMAC-verified provider delivery-receipt callback (public webhook, strictly signature-gated)
+router.post('/communications/callback/:provider', (req, res) => {
+  const provider = String(req.params.provider || '').toUpperCase();
+  if (!['SMS', 'WHATSAPP', 'EMAIL', 'USSD', 'SMS_PROVIDER', 'WHATSAPP_BUSINESS', 'EMAIL_PROVIDER', 'USSD_GATEWAY'].includes(provider)) {
+    return res.status(400).json({ success: false, code: 'INVALID_PROVIDER', error: 'Unsupported communication callback provider.' });
+  }
+
+  const secret = resolveCommWebhookSecret(provider);
+  if (!secret || secret.length < 16) {
+    return res.status(503).json({
+      success: false,
+      code: 'WEBHOOK_SECRET_NOT_CONFIGURED',
+      error: 'Communication webhook secret is not configured. Callback rejected (fail closed).',
+    });
+  }
+
+  const sigHeader = String(
+    req.headers['x-schoolsoul-signature'] ||
+      req.headers['x-webhook-signature'] ||
+      req.headers['x-hub-signature-256'] ||
+      ''
+  );
+  const rawBody =
+    typeof (req as any).rawBody === 'string'
+      ? (req as any).rawBody
+      : Buffer.isBuffer((req as any).rawBody)
+        ? (req as any).rawBody.toString('utf8')
+        : JSON.stringify(req.body || {});
+
+  if (!verifyHmacSignature(rawBody, sigHeader, secret)) {
+    return res.status(401).json({
+      success: false,
+      code: 'INVALID_SIGNATURE',
+      error: 'Invalid or missing HMAC-SHA256 webhook signature.',
+    });
+  }
+
+  const { messageId, providerMessageId, eventId, status, failureCode } = req.body || {};
+  const nextStatus = String(status || '').toUpperCase();
+  const allowedStatuses = new Set(['QUEUED', 'SUBMITTED', 'DELIVERED', 'FAILED', 'RETRY_PENDING', 'UNKNOWN']);
+  if (!messageId && !providerMessageId) {
+    return res.status(400).json({ success: false, error: 'messageId or providerMessageId is required.' });
+  }
+  if (!allowedStatuses.has(nextStatus)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Invalid delivery status. Use QUEUED, SUBMITTED, DELIVERED, FAILED, RETRY_PENDING, or UNKNOWN.',
+    });
+  }
+
+  const dedupKey = eventId ? `evt:${String(eventId)}` : `st:${String(messageId || providerMessageId)}:${nextStatus}`;
+
+  const result = mutateServerDB((db) => {
+    const msgs: any[] = Array.isArray((db as any).communicationMessages) ? (db as any).communicationMessages : [];
+    const msg = msgs.find(
+      (m: any) => (messageId && m.id === String(messageId)) || (providerMessageId && m.providerMessageId === String(providerMessageId))
+    );
+    if (!msg) return { found: false as const };
+
+    if (!Array.isArray(msg.receiptEvents)) msg.receiptEvents = [];
+    if (msg.receiptEvents.some((e: any) => e.dedupKey === dedupKey)) {
+      return {
+        found: true as const,
+        isDuplicate: true,
+        deliveryStatus: msg.deliveryStatus,
+        messageId: msg.id,
+        schoolId: msg.schoolId,
+      };
+    }
+
+    const currentRank = COMM_CALLBACK_RANK[String(msg.deliveryStatus || 'UNKNOWN')] ?? 0;
+    const nextRank = COMM_CALLBACK_RANK[nextStatus] ?? 0;
+    const now = new Date().toISOString();
+
+    msg.receiptEvents.unshift({
+      dedupKey,
+      provider,
+      status: nextStatus,
+      failureCode: failureCode ? String(failureCode).slice(0, 64) : null,
+      receivedAt: now,
+    });
+    if (msg.receiptEvents.length > 20) msg.receiptEvents.length = 20;
+
+    let transitioned = false;
+    if (msg.deliveryStatus !== 'DELIVERED' && nextRank >= currentRank) {
+      msg.deliveryStatus = nextStatus;
+      msg.lastCallbackAt = now;
+      if (providerMessageId && !msg.providerMessageId) {
+        msg.providerMessageId = String(providerMessageId).slice(0, 128);
+      }
+      if (failureCode) {
+        msg.lastFailureCode = String(failureCode).slice(0, 64);
+      }
+      if (nextStatus === 'DELIVERED') {
+        msg.deliveredAt = now;
+      }
+      transitioned = true;
+    }
+
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    // Never log sensitive message body content in webhook audits
+    db.auditLogs.unshift({
+      id: `audit-commcb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId: msg.schoolId,
+      timestamp: now,
+      userId: `webhook:${provider}`,
+      username: `Webhook:${provider}`,
+      userRole: 'ExternalProvider',
+      action: 'COMM_DELIVERY_RECEIPT',
+      target: msg.id,
+      details: `Delivery callback from ${provider} for ${msg.id}: status=${nextStatus}, transitioned=${transitioned}.`,
+    });
+
+    return {
+      found: true as const,
+      isDuplicate: false,
+      transitioned,
+      deliveryStatus: msg.deliveryStatus,
+      messageId: msg.id,
+      schoolId: msg.schoolId,
+    };
+  });
+
+  if (!result.found) {
+    return res.status(404).json({ success: false, error: 'Referenced message record not found.' });
+  }
+  return res.status(200).json({
+    success: true,
+    isDuplicate: Boolean(result.isDuplicate),
+    transitioned: Boolean((result as any).transitioned),
+    messageId: result.messageId,
+    deliveryStatus: result.deliveryStatus,
+  });
+});
+
 router.use(requireAuth);
+
+const COMM_RATE_LIMIT = new Map<string, number[]>();
+const COMM_MAX_PER_MIN = 30;
+const COMM_MAX_RETRIES = 3;
+
+function checkCommRateLimit(key: string): boolean {
+  const now = Date.now();
+  const recent = (COMM_RATE_LIMIT.get(key) || []).filter((ts) => now - ts < 60_000);
+  if (recent.length >= COMM_MAX_PER_MIN) {
+    COMM_RATE_LIMIT.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  COMM_RATE_LIMIT.set(key, recent);
+  return true;
+}
+
+function validateRecipientContact(channel: string, contact?: string): string | null {
+  if (!contact) return null;
+  const trimmed = String(contact).trim();
+  if (channel === 'EMAIL') {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) ? null : 'Invalid email recipient format.';
+  }
+  if (channel === 'SMS' || channel === 'WHATSAPP') {
+    const digits = trimmed.replace(/\D/g, '');
+    return digits.length >= 9 && digits.length <= 15 ? null : 'Invalid phone recipient format (expected 9-15 digits).';
+  }
+  return null;
+}
 
 function pgOr503(res: any) {
   try {
@@ -103,7 +300,7 @@ router.post(
   requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'Deputy Headteacher', 'Bursar', 'Academic Administrator', 'Registrar', 'Teacher'),
   async (req: AuthenticatedRequest, res) => {
     try {
-      const { channel, recipientContact, audienceScope, targetRef, subject, messageBody, consentVerified } = req.body || {};
+      const { channel, recipientContact, audienceScope, targetRef, subject, messageBody, consentVerified, idempotencyKey } = req.body || {};
       const chan = String(channel || 'SMS').toUpperCase();
       if (!['SMS', 'WHATSAPP', 'USSD', 'NOTICE', 'EMAIL'].includes(chan)) {
         return res.status(400).json({ success: false, error: 'Invalid channel. Use SMS, WHATSAPP, USSD, NOTICE, or EMAIL.' });
@@ -113,6 +310,15 @@ router.post(
       }
       if (['SMS', 'WHATSAPP', 'EMAIL'].includes(chan) && !recipientContact && !targetRef && !audienceScope) {
         return res.status(400).json({ success: false, error: 'recipientContact, targetRef, or audienceScope is required for external messages.' });
+      }
+      if (recipientContact) {
+        const formatErr = validateRecipientContact(chan, recipientContact);
+        if (formatErr) return res.status(400).json({ success: false, error: formatErr });
+      }
+
+      const rateKey = `${req.user?.schoolId || 'anon'}:${req.user?.id || 'anon'}`;
+      if (!checkCommRateLimit(rateKey)) {
+        return res.status(429).json({ success: false, error: 'Communication rate limit exceeded. Please retry shortly.' });
       }
 
       const registry = getExternalProviderStatuses().providers;
@@ -126,7 +332,7 @@ router.post(
         ? 'RECORDED_NOTICE'
         : providerStatus === 'NOT_CONFIGURED'
           ? 'PROVIDER_NOT_CONFIGURED'
-          : 'QUEUED_PENDING_GATEWAY';
+          : 'QUEUED';
 
       const { exec, failed } = pgOr503(res);
       if (failed) return;
@@ -157,10 +363,49 @@ router.post(
 
       const db = readServerDB();
       const schoolId = resolveTenantSchoolId(req, db);
+      // Enforce recipient opt-out / do-not-disturb preferences for external channels
+      if (!isInternalNotice && recipientContact) {
+        const contactNorm = String(recipientContact).trim().toLowerCase();
+        const prefs: any[] = Array.isArray((db as any).communicationPreferences)
+          ? (db as any).communicationPreferences
+          : [];
+        const optedOutPref = prefs.find(
+          (p: any) =>
+            belongsToTenant(p.schoolId, schoolId) &&
+            String(p.contact || '').trim().toLowerCase() === contactNorm &&
+            (p.optOut === true ||
+              p.doNotDisturb === true ||
+              (Array.isArray(p.blockedChannels) && p.blockedChannels.map((c: any) => String(c).toUpperCase()).includes(chan)))
+        );
+        if (optedOutPref) {
+          return res.status(403).json({
+            success: false,
+            code: 'RECIPIENT_OPTED_OUT',
+            error: `Recipient has opted out of ${chan} communications.`,
+          });
+        }
+      }
+      if (!Array.isArray((db as any).communicationMessages)) (db as any).communicationMessages = [];
+      if (idempotencyKey) {
+        const existing = (db as any).communicationMessages.find(
+          (m: any) => belongsToTenant(m.schoolId, schoolId) && m.idempotencyKey === String(idempotencyKey)
+        );
+        if (existing) {
+          return res.status(200).json({
+            success: true,
+            isIdempotentReplay: true,
+            simulatedDelivery: false,
+            providerStatus: existing.providerStatus,
+            deliveryStatus: existing.deliveryStatus,
+            message: existing,
+          });
+        }
+      }
       const now = new Date().toISOString();
       const record = {
         id: `comm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         schoolId,
+        idempotencyKey: idempotencyKey ? String(idempotencyKey) : null,
         channel: chan,
         providerName: provider?.id || 'INTERNAL',
         providerStatus,
@@ -172,11 +417,11 @@ router.post(
         messageBody: String(messageBody).trim(),
         consentVerified: Boolean(consentVerified),
         retryCount: 0,
+        maxRetries: COMM_MAX_RETRIES,
         lastAttemptAt: now,
         createdByUserId: req.user?.id,
         createdAt: now,
       };
-      if (!Array.isArray((db as any).communicationMessages)) (db as any).communicationMessages = [];
       (db as any).communicationMessages.unshift(record);
       writeServerDB(db);
       res.status(201).json({ success: true, simulatedDelivery: false, providerStatus, deliveryStatus, message: record });
@@ -204,8 +449,16 @@ router.post(
       msg.channel === 'SMS' ? 'SMS_PROVIDER' : msg.channel === 'WHATSAPP' ? 'WHATSAPP_BUSINESS' : msg.channel === 'USSD' ? 'USSD_GATEWAY' : 'EMAIL_PROVIDER';
     const provider = registry.find((p) => p.id === providerKey);
     const providerStatus = provider?.state || 'NOT_CONFIGURED';
+    const maxRetries = Number(msg.maxRetries || COMM_MAX_RETRIES);
+    if (Number(msg.retryCount || 0) >= maxRetries) {
+      return res.status(409).json({
+        success: false,
+        error: `Maximum retry limit (${maxRetries}) reached for this message.`,
+        deliveryStatus: 'FAILED',
+      });
+    }
     msg.providerStatus = providerStatus;
-    msg.deliveryStatus = providerStatus === 'NOT_CONFIGURED' ? 'PROVIDER_NOT_CONFIGURED' : 'QUEUED_PENDING_GATEWAY';
+    msg.deliveryStatus = providerStatus === 'NOT_CONFIGURED' ? 'PROVIDER_NOT_CONFIGURED' : 'RETRY_PENDING';
     msg.retryCount = Number(msg.retryCount || 0) + 1;
     msg.lastAttemptAt = new Date().toISOString();
     writeServerDB(db);
@@ -214,6 +467,7 @@ router.post(
       simulatedDelivery: false,
       providerStatus,
       deliveryStatus: msg.deliveryStatus,
+      retryPolicy: { retryCount: msg.retryCount, maxRetries },
       message: msg,
     });
   }

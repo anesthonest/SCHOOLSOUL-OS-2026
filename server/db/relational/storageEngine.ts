@@ -29,6 +29,7 @@ export interface QueryResult<T = any> {
 
 export interface SqlExecutor {
   query<T = any>(sql: string, params?: any[]): Promise<QueryResult<T>>;
+  runInTransaction?<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T>;
 }
 
 export interface StorageControlConfig {
@@ -132,6 +133,30 @@ export function createPgPoolExecutor(): SqlExecutor {
       const res = await pool.query(sql, params);
       return { rows: res.rows as T[], rowCount: res.rowCount };
     },
+    async runInTransaction<T>(fn: (tx: SqlExecutor) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      const txExec: SqlExecutor = {
+        async query<R = any>(sql: string, params?: any[]): Promise<QueryResult<R>> {
+          const res = await client.query(sql, params);
+          return { rows: res.rows as R[], rowCount: res.rowCount };
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const result = await fn(txExec);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // ignore rollback error on broken socket
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
   };
 }
 
@@ -162,13 +187,20 @@ export async function withTransaction<T>(
   exec: SqlExecutor,
   fn: (tx: SqlExecutor) => Promise<T>
 ): Promise<T> {
+  if (typeof exec.runInTransaction === 'function') {
+    return exec.runInTransaction(fn);
+  }
   await exec.query('BEGIN');
   try {
     const result = await fn(exec);
     await exec.query('COMMIT');
     return result;
   } catch (err) {
-    await exec.query('ROLLBACK');
+    try {
+      await exec.query('ROLLBACK');
+    } catch {
+      // ignore rollback error
+    }
     throw err;
   }
 }

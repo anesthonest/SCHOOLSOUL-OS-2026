@@ -24,6 +24,13 @@ import type {
   PaymentLifecycleStatus,
 } from './paymentTypes';
 import { readServerDB, writeServerDB } from '../db/store';
+import {
+  PaymentContractError,
+  isIsolatedPaymentTestMode,
+  parseExplicitLedgerScope,
+  resolveTrustedLedgerScope,
+  type PaymentLedgerScope,
+} from './paymentErrorContract';
 
 export type MtnMoMoEnvironment = 'sandbox' | 'production';
 
@@ -42,6 +49,8 @@ export interface MtnMoMoInternalRecord {
   id: string;
   schoolId: string;
   invoiceId: string;
+  ledgerScope?: PaymentLedgerScope;
+  ledgerScopeException?: string;
   merchantReference: string; // X-Reference-Id UUID
   providerReference?: string; // MTN financialTransactionId
   amount: number;
@@ -69,6 +78,7 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
   private config: MtnMoMoConfig;
   private paymentRecords: Map<string, MtnMoMoInternalRecord> = new Map();
   private idempotencyRegistry: Set<string> = new Set();
+  private idempotencyIndex: Map<string, MtnMoMoInternalRecord> = new Map();
   private cachedToken: { token: string; expiresAt: number } | null = null;
 
   constructor() {
@@ -126,6 +136,7 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
             id: rec.id,
             schoolId: rec.schoolId || 'sch-default',
             invoiceId: rec.invoiceId || 'inv-unknown',
+            ledgerScope: parseExplicitLedgerScope(rec.ledgerScope) || undefined,
             merchantReference: rec.merchantReference,
             providerReference: rec.providerReference,
             amount: rec.amount,
@@ -327,43 +338,82 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
       customerEmail,
       description,
       idempotencyKey,
+      ledgerScope: reqLedgerScope,
+      metadata,
     } = request;
+
+    const dbSnap = readServerDB();
+    const resolvedScope = resolveTrustedLedgerScope(dbSnap, {
+      schoolId,
+      invoiceId,
+      ledgerScope: reqLedgerScope ?? metadata?.ledgerScope,
+      paymentType: metadata?.paymentType,
+      marketOrderId: metadata?.marketOrderId,
+      subscriptionId: request.subscriptionId,
+      studentId: metadata?.studentId,
+      metadata,
+    });
+    if (!resolvedScope.ok || !resolvedScope.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        resolvedScope.reason || 'Valid explicit ledgerScope is required (SCHOOL_FEES, SCHOOL_MARKET, or SAAS_SUBSCRIPTION).',
+        'MTN_MOMO',
+        400,
+        false
+      );
+    }
 
     // 1. Validate Amount
     if (!this.validateAmount(amount)) {
-      throw new Error(`Invalid payment amount: ${amount} ${currency}. Minimum is UGX 500, maximum is UGX 50,000,000.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Invalid payment amount: ${amount} ${currency}. Minimum is UGX 500, maximum is UGX 50,000,000.`,
+        'MTN_MOMO',
+        400,
+        false
+      );
     }
 
     // 2. Validate Currency
     if (!this.validateCurrency(currency)) {
-      throw new Error(`Currency '${currency}' is not supported by MTN MoMo Uganda. Must be UGX.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Currency '${currency}' is not supported by MTN MoMo Uganda.`,
+        'MTN_MOMO',
+        400,
+        false
+      );
     }
 
     // 3. Validate & Parse Phone
     const phoneInfo = this.normalizeUgandanPhone(customerPhone || '');
     if (!phoneInfo.isValid) {
-      throw new Error(phoneInfo.error || 'Invalid MTN phone number.');
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        phoneInfo.error || 'Invalid MTN phone number.',
+        'MTN_MOMO',
+        400,
+        false
+      );
     }
 
-    // 4. Idempotency Check
+    // 4. Idempotency Check (real lookup by idempotency key)
     const effectiveIdempotencyKey = idempotencyKey || `mtn-idem-${invoiceId}-${amount}`;
-    if (this.idempotencyRegistry.has(effectiveIdempotencyKey)) {
-      const existing = this.paymentRecords.get(effectiveIdempotencyKey);
-      if (existing) {
-        return {
-          success: true,
-          transactionId: existing.id,
-          merchantReference: existing.merchantReference,
-          providerReference: existing.providerReference,
-          status: existing.status,
-          amount: existing.amount,
-          currency: existing.currency,
-          provider: 'MTN_MOMO',
-          instructions: existing.instructions,
-          isIdempotentReplay: true,
-          signatureSha256: existing.signatureSha256,
-        };
-      }
+    const existingByIdem = this.idempotencyIndex.get(effectiveIdempotencyKey);
+    if (existingByIdem) {
+      return {
+        success: true,
+        transactionId: existingByIdem.id,
+        merchantReference: existingByIdem.merchantReference,
+        providerReference: existingByIdem.providerReference,
+        status: existingByIdem.status,
+        amount: existingByIdem.amount,
+        currency: existingByIdem.currency,
+        provider: 'MTN_MOMO',
+        instructions: existingByIdem.instructions,
+        isIdempotentReplay: true,
+        signatureSha256: existingByIdem.signatureSha256,
+      };
     }
 
     // 5. Generate unique transaction references
@@ -379,6 +429,7 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
       id: transactionId,
       schoolId: schoolId || 'sch-default',
       invoiceId: invoiceId || 'inv-unknown',
+      ledgerScope: resolvedScope.ledgerScope,
       merchantReference,
       providerReference: transactionUuid,
       amount,
@@ -445,9 +496,27 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
         internalRecord.failureReason = apiErr.message;
       }
     } else {
-      // Sandbox / Test Mode without live gateway credentials
+      if (!isIsolatedPaymentTestMode()) {
+        if (!this.config.paymentsEnabled) {
+          throw new PaymentContractError(
+            'PAYMENTS_DISABLED',
+            'MTN Mobile Money live payments are disabled (PAYMENTS_ENABLED=false). No transaction was initiated.',
+            'MTN_MOMO',
+            403,
+            false
+          );
+        }
+        throw new PaymentContractError(
+          'PROVIDER_NOT_CONFIGURED',
+          'MTN Mobile Money credentials are not configured. Set MTN_MOMO_API_USER, MTN_MOMO_API_KEY, and MTN_MOMO_SUBSCRIPTION_KEY.',
+          'MTN_MOMO',
+          503,
+          false
+        );
+      }
+      // Isolated test mode only (never reachable in production or normal runtime)
       internalRecord.status = 'PENDING';
-      internalRecord.instructions = `[SANDBOX MODE] Payment prompt registered for ${phoneInfo.formattedDisplay}. Waiting for authoritative server verification.`;
+      internalRecord.instructions = `[TEST_MODE] Payment prompt registered for ${phoneInfo.formattedDisplay}. Awaiting isolated test verification.`;
     }
 
     // Persist Record
@@ -455,6 +524,7 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
     this.paymentRecords.set(transactionUuid, internalRecord);
     this.paymentRecords.set(internalRecord.id, internalRecord);
     this.idempotencyRegistry.add(effectiveIdempotencyKey);
+    this.idempotencyIndex.set(effectiveIdempotencyKey, internalRecord);
     this.persistToStore(internalRecord);
 
     return {
@@ -682,13 +752,35 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
   public async handleWebhook(headers: Record<string, string | string[] | undefined>, body: any): Promise<UnifiedWebhookResult> {
     const externalId = body?.externalId;
     const financialTxId = body?.financialTransactionId;
-    const status = body?.status;
+    const status = String(body?.status || '').toUpperCase();
+
+    const webhookSecret = (process.env.MTN_MOMO_WEBHOOK_SECRET || '').trim();
+    const rawSig = String(headers['x-mtn-signature'] || headers['x-webhook-signature'] || headers['x-callback-signature'] || '').trim();
+    if (!webhookSecret || !rawSig) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        signatureValid: false,
+        message: 'MTN MoMo webhook rejected: webhook secret or signature header is missing.',
+      };
+    }
+    const expectedHmac = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(body || {})).digest('hex');
+    const sigBuf = Buffer.from(rawSig);
+    const expBuf = Buffer.from(expectedHmac);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        signatureValid: false,
+        message: 'MTN MoMo webhook rejected: invalid signature.',
+      };
+    }
 
     if (!externalId) {
       return {
         handled: false,
         status: 'FAILED',
-        signatureValid: false,
+        signatureValid: true,
         message: 'Missing externalId in MTN MoMo webhook payload',
       };
     }
@@ -698,16 +790,95 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
       return {
         handled: false,
         status: 'FAILED',
-        signatureValid: false,
+        signatureValid: true,
         message: `Unknown transaction externalId: ${externalId}`,
       };
     }
+
+    // Duplicate callback / replay protection
+    if (record.status === 'SUCCESS' || record.status === 'COMPLETED') {
+      return {
+        handled: true,
+        isDuplicate: true,
+        status: record.status,
+        merchantReference: record.merchantReference,
+        providerReference: record.providerReference,
+        amount: record.amount,
+        currency: record.currency,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        message: 'Duplicate MTN MoMo callback ignored; transaction already settled.',
+      };
+    }
+
+    // Reject amount or currency tampering
+    if (body?.amount !== undefined && Number(body.amount) !== Number(record.amount)) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        message: 'MTN MoMo webhook rejected: amount mismatch against internal record.',
+      };
+    }
+    if (body?.currency !== undefined && String(body.currency).toUpperCase() !== record.currency.toUpperCase()) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        message: 'MTN MoMo webhook rejected: currency mismatch against internal record.',
+      };
+    }
+
+    // Cross-tenant reference guard
+    if (body?.schoolId && String(body.schoolId).trim() !== String(record.schoolId).trim()) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        exceptionCode: 'CROSS_TENANT_REFERENCE',
+        message: 'MTN MoMo webhook rejected: schoolId does not match transaction owner.',
+      };
+    }
+
+    // Strict ledger scope verification (never silently default missing/conflicting scope)
+    const dbSnap = readServerDB();
+    const scopeCheck = resolveTrustedLedgerScope(dbSnap, {
+      schoolId: record.schoolId,
+      invoiceId: record.invoiceId,
+      ledgerScope: record.ledgerScope,
+      webhookLedgerScope: body?.ledgerScope ?? body?.metadata?.ledgerScope,
+    });
+    if (!scopeCheck.ok || !scopeCheck.ledgerScope) {
+      record.ledgerScopeException = scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE';
+      record.failureReason = scopeCheck.reason;
+      record.updatedAt = new Date().toISOString();
+      this.persistToStore(record);
+      return {
+        handled: false,
+        status: 'PENDING',
+        merchantReference: record.merchantReference,
+        providerReference: financialTxId || record.providerReference,
+        amount: record.amount,
+        currency: record.currency,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        invoiceId: record.invoiceId,
+        exceptionCode: scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE',
+        message: `MTN MoMo webhook held for reconciliation: ${scopeCheck.reason}`,
+      };
+    }
+    record.ledgerScope = scopeCheck.ledgerScope;
+    record.ledgerScopeException = undefined;
 
     if (status === 'SUCCESSFUL') {
       record.status = 'SUCCESS';
       record.completedAt = new Date().toISOString();
       record.providerReference = financialTxId || record.providerReference;
-      record.receiptNumber = `REC-MTN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+      record.receiptNumber = record.receiptNumber || `REC-MTN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
       this.persistToStore(record);
 
       return {
@@ -719,13 +890,19 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
         currency: record.currency,
         signatureValid: true,
         schoolId: record.schoolId,
-        message: 'MTN MoMo payment successfully verified via webhook notification.',
+        invoiceId: record.invoiceId,
+        ledgerScope: record.ledgerScope,
+        message: 'MTN MoMo payment verified via signed webhook notification.',
       };
     }
 
+    record.status = status === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+    record.failedAt = new Date().toISOString();
+    this.persistToStore(record);
+
     return {
       handled: true,
-      status: 'FAILED',
+      status: record.status,
       merchantReference: record.merchantReference,
       providerReference: record.providerReference,
       amount: record.amount,
@@ -750,6 +927,8 @@ export class MtnMoMoPaymentProvider implements PaymentProvider {
         id: record.id,
         schoolId: record.schoolId,
         invoiceId: record.invoiceId,
+        ...(record.ledgerScope ? { ledgerScope: record.ledgerScope } : {}),
+        ...(record.ledgerScopeException ? { ledgerScopeException: record.ledgerScopeException } : {}),
         merchantReference: record.merchantReference,
         providerReference: record.providerReference,
         amount: record.amount,

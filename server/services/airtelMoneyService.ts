@@ -23,6 +23,13 @@ import type {
   PaymentLifecycleStatus,
 } from './paymentTypes';
 import { readServerDB, writeServerDB } from '../db/store';
+import {
+  PaymentContractError,
+  isIsolatedPaymentTestMode,
+  parseExplicitLedgerScope,
+  resolveTrustedLedgerScope,
+  type PaymentLedgerScope,
+} from './paymentErrorContract';
 
 export type AirtelMoneyEnvironment = 'sandbox' | 'production';
 
@@ -41,6 +48,8 @@ export interface AirtelMoneyInternalRecord {
   id: string;
   schoolId: string;
   invoiceId: string;
+  ledgerScope?: PaymentLedgerScope;
+  ledgerScopeException?: string;
   merchantReference: string; // Airtel reference id
   providerReference?: string; // Airtel airtel_money_id
   amount: number;
@@ -68,6 +77,7 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
   private config: AirtelMoneyConfig;
   private paymentRecords: Map<string, AirtelMoneyInternalRecord> = new Map();
   private idempotencyRegistry: Set<string> = new Set();
+  private idempotencyIndex: Map<string, AirtelMoneyInternalRecord> = new Map();
   private cachedToken: { token: string; expiresAt: number } | null = null;
 
   constructor() {
@@ -122,6 +132,7 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
             id: rec.id,
             schoolId: rec.schoolId || 'sch-default',
             invoiceId: rec.invoiceId || 'inv-unknown',
+            ledgerScope: parseExplicitLedgerScope(rec.ledgerScope) || undefined,
             merchantReference: rec.merchantReference,
             providerReference: rec.providerReference,
             amount: rec.amount,
@@ -322,43 +333,82 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
       customerEmail,
       description,
       idempotencyKey,
+      ledgerScope: reqLedgerScope,
+      metadata,
     } = request;
+
+    const dbSnap = readServerDB();
+    const resolvedScope = resolveTrustedLedgerScope(dbSnap, {
+      schoolId,
+      invoiceId,
+      ledgerScope: reqLedgerScope ?? metadata?.ledgerScope,
+      paymentType: metadata?.paymentType,
+      marketOrderId: metadata?.marketOrderId,
+      subscriptionId: request.subscriptionId,
+      studentId: metadata?.studentId,
+      metadata,
+    });
+    if (!resolvedScope.ok || !resolvedScope.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        resolvedScope.reason || 'Valid explicit ledgerScope is required (SCHOOL_FEES, SCHOOL_MARKET, or SAAS_SUBSCRIPTION).',
+        'AIRTEL_MONEY',
+        400,
+        false
+      );
+    }
 
     // 1. Validate Amount
     if (!this.validateAmount(amount)) {
-      throw new Error(`Invalid payment amount: ${amount} ${currency}. Minimum is UGX 500, maximum is UGX 50,000,000.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Invalid payment amount: ${amount} ${currency}. Minimum is UGX 500, maximum is UGX 50,000,000.`,
+        'AIRTEL_MONEY',
+        400,
+        false
+      );
     }
 
     // 2. Validate Currency
     if (!this.validateCurrency(currency)) {
-      throw new Error(`Currency '${currency}' is not supported by Airtel Money Uganda. Must be UGX.`);
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        `Currency '${currency}' is not supported by Airtel Money Uganda.`,
+        'AIRTEL_MONEY',
+        400,
+        false
+      );
     }
 
     // 3. Validate Phone
     const phoneInfo = this.normalizeUgandanPhone(customerPhone || '');
     if (!phoneInfo.isValid) {
-      throw new Error(phoneInfo.error || 'Invalid Airtel phone number.');
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        phoneInfo.error || 'Invalid Airtel phone number.',
+        'AIRTEL_MONEY',
+        400,
+        false
+      );
     }
 
-    // 4. Idempotency Check
+    // 4. Idempotency Check (real lookup by idempotency key)
     const effectiveIdempotencyKey = idempotencyKey || `airtel-idem-${invoiceId}-${amount}`;
-    if (this.idempotencyRegistry.has(effectiveIdempotencyKey)) {
-      const existing = this.paymentRecords.get(effectiveIdempotencyKey);
-      if (existing) {
-        return {
-          success: true,
-          transactionId: existing.id,
-          merchantReference: existing.merchantReference,
-          providerReference: existing.providerReference,
-          status: existing.status,
-          amount: existing.amount,
-          currency: existing.currency,
-          provider: 'AIRTEL_MONEY',
-          instructions: existing.instructions,
-          isIdempotentReplay: true,
-          signatureSha256: existing.signatureSha256,
-        };
-      }
+    const existingByIdem = this.idempotencyIndex.get(effectiveIdempotencyKey);
+    if (existingByIdem) {
+      return {
+        success: true,
+        transactionId: existingByIdem.id,
+        merchantReference: existingByIdem.merchantReference,
+        providerReference: existingByIdem.providerReference,
+        status: existingByIdem.status,
+        amount: existingByIdem.amount,
+        currency: existingByIdem.currency,
+        provider: 'AIRTEL_MONEY',
+        instructions: existingByIdem.instructions,
+        isIdempotentReplay: true,
+        signatureSha256: existingByIdem.signatureSha256,
+      };
     }
 
     // 5. Generate unique transaction references
@@ -373,6 +423,7 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
       id: transactionId,
       schoolId: schoolId || 'sch-default',
       invoiceId: invoiceId || 'inv-unknown',
+      ledgerScope: resolvedScope.ledgerScope,
       merchantReference,
       amount,
       currency: currency.toUpperCase(),
@@ -435,15 +486,34 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
         internalRecord.failureReason = apiErr.message;
       }
     } else {
-      // Sandbox / Test Mode
+      if (!isIsolatedPaymentTestMode()) {
+        if (!this.config.paymentsEnabled) {
+          throw new PaymentContractError(
+            'PAYMENTS_DISABLED',
+            'Airtel Money live payments are disabled (PAYMENTS_ENABLED=false). No transaction was initiated.',
+            'AIRTEL_MONEY',
+            403,
+            false
+          );
+        }
+        throw new PaymentContractError(
+          'PROVIDER_NOT_CONFIGURED',
+          'Airtel Money credentials are not configured. Set AIRTEL_MONEY_CLIENT_ID and AIRTEL_MONEY_CLIENT_SECRET.',
+          'AIRTEL_MONEY',
+          503,
+          false
+        );
+      }
+      // Isolated test mode only (never reachable in production or normal runtime)
       internalRecord.status = 'PENDING';
-      internalRecord.instructions = `[SANDBOX MODE] Payment prompt registered for ${phoneInfo.formattedDisplay}. Waiting for authoritative server verification.`;
+      internalRecord.instructions = `[TEST_MODE] Payment prompt registered for ${phoneInfo.formattedDisplay}. Awaiting isolated test verification.`;
     }
 
     this.paymentRecords.set(merchantReference, internalRecord);
     this.paymentRecords.set(transactionId, internalRecord);
     this.paymentRecords.set(internalRecord.id, internalRecord);
     this.idempotencyRegistry.add(effectiveIdempotencyKey);
+    this.idempotencyIndex.set(effectiveIdempotencyKey, internalRecord);
     this.persistToStore(internalRecord);
 
     return {
@@ -646,13 +716,35 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
   public async handleWebhook(headers: Record<string, string | string[] | undefined>, body: any): Promise<UnifiedWebhookResult> {
     const txId = body?.transaction?.id || body?.id;
     const airtelMoneyId = body?.transaction?.airtel_money_id;
-    const status = (body?.transaction?.status || body?.status || '').toUpperCase();
+    const status = String(body?.transaction?.status || body?.status || '').toUpperCase();
+
+    const webhookSecret = (process.env.AIRTEL_MONEY_WEBHOOK_SECRET || '').trim();
+    const rawSig = String(headers['x-airtel-signature'] || headers['x-webhook-signature'] || headers['x-callback-signature'] || '').trim();
+    if (!webhookSecret || !rawSig) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        signatureValid: false,
+        message: 'Airtel Money webhook rejected: webhook secret or signature header is missing.',
+      };
+    }
+    const expectedHmac = crypto.createHmac('sha256', webhookSecret).update(JSON.stringify(body || {})).digest('hex');
+    const sigBuf = Buffer.from(rawSig);
+    const expBuf = Buffer.from(expectedHmac);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        signatureValid: false,
+        message: 'Airtel Money webhook rejected: invalid signature.',
+      };
+    }
 
     if (!txId) {
       return {
         handled: false,
         status: 'FAILED',
-        signatureValid: false,
+        signatureValid: true,
         message: 'Missing transaction id in Airtel Money webhook payload',
       };
     }
@@ -662,16 +754,95 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
       return {
         handled: false,
         status: 'FAILED',
-        signatureValid: false,
+        signatureValid: true,
         message: `Unknown transaction id: ${txId}`,
       };
     }
+
+    if (record.status === 'SUCCESS' || record.status === 'COMPLETED') {
+      return {
+        handled: true,
+        isDuplicate: true,
+        status: record.status,
+        merchantReference: record.merchantReference,
+        providerReference: record.providerReference,
+        amount: record.amount,
+        currency: record.currency,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        message: 'Duplicate Airtel Money callback ignored; transaction already settled.',
+      };
+    }
+
+    const payloadAmount = body?.transaction?.amount ?? body?.amount;
+    if (payloadAmount !== undefined && Number(payloadAmount) !== Number(record.amount)) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        message: 'Airtel Money webhook rejected: amount mismatch against internal record.',
+      };
+    }
+    const payloadCurrency = body?.transaction?.currency ?? body?.currency;
+    if (payloadCurrency !== undefined && String(payloadCurrency).toUpperCase() !== record.currency.toUpperCase()) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        message: 'Airtel Money webhook rejected: currency mismatch against internal record.',
+      };
+    }
+
+    // Cross-tenant reference guard
+    if (body?.schoolId && String(body.schoolId).trim() !== String(record.schoolId).trim()) {
+      return {
+        handled: false,
+        status: 'FAILED',
+        merchantReference: record.merchantReference,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        exceptionCode: 'CROSS_TENANT_REFERENCE',
+        message: 'Airtel Money webhook rejected: schoolId does not match transaction owner.',
+      };
+    }
+
+    // Strict ledger scope verification (never silently default missing/conflicting scope)
+    const dbSnap = readServerDB();
+    const scopeCheck = resolveTrustedLedgerScope(dbSnap, {
+      schoolId: record.schoolId,
+      invoiceId: record.invoiceId,
+      ledgerScope: record.ledgerScope,
+      webhookLedgerScope: body?.ledgerScope ?? body?.transaction?.ledgerScope ?? body?.metadata?.ledgerScope,
+    });
+    if (!scopeCheck.ok || !scopeCheck.ledgerScope) {
+      record.ledgerScopeException = scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE';
+      record.failureReason = scopeCheck.reason;
+      record.updatedAt = new Date().toISOString();
+      this.persistToStore(record);
+      return {
+        handled: false,
+        status: 'PENDING',
+        merchantReference: record.merchantReference,
+        providerReference: airtelMoneyId || record.providerReference,
+        amount: record.amount,
+        currency: record.currency,
+        signatureValid: true,
+        schoolId: record.schoolId,
+        invoiceId: record.invoiceId,
+        exceptionCode: scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE',
+        message: `Airtel Money webhook held for reconciliation: ${scopeCheck.reason}`,
+      };
+    }
+    record.ledgerScope = scopeCheck.ledgerScope;
+    record.ledgerScopeException = undefined;
 
     if (status === 'TS' || status === 'SUCCESS') {
       record.status = 'SUCCESS';
       record.completedAt = new Date().toISOString();
       record.providerReference = airtelMoneyId || record.providerReference;
-      record.receiptNumber = `REC-AIRTEL-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+      record.receiptNumber = record.receiptNumber || `REC-AIRTEL-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
       this.persistToStore(record);
 
       return {
@@ -683,13 +854,19 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
         currency: record.currency,
         signatureValid: true,
         schoolId: record.schoolId,
-        message: 'Airtel Money payment successfully verified via webhook notification.',
+        invoiceId: record.invoiceId,
+        ledgerScope: record.ledgerScope,
+        message: 'Airtel Money payment verified via signed webhook notification.',
       };
     }
 
+    record.status = status === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
+    record.failedAt = new Date().toISOString();
+    this.persistToStore(record);
+
     return {
       handled: true,
-      status: 'FAILED',
+      status: record.status,
       merchantReference: record.merchantReference,
       providerReference: record.providerReference,
       amount: record.amount,
@@ -714,6 +891,8 @@ export class AirtelMoneyPaymentProvider implements PaymentProvider {
         id: record.id,
         schoolId: record.schoolId,
         invoiceId: record.invoiceId,
+        ...(record.ledgerScope ? { ledgerScope: record.ledgerScope } : {}),
+        ...(record.ledgerScopeException ? { ledgerScopeException: record.ledgerScopeException } : {}),
         merchantReference: record.merchantReference,
         providerReference: record.providerReference,
         amount: record.amount,

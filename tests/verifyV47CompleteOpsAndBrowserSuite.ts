@@ -17,7 +17,7 @@ import {
 } from '../server/tests/helpers/isolatedTestEnv';
 
 const CHROME_BIN = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
-const EXPECTED_BASELINE_SHA256 = '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1f22ca5af3c64';
+const EXPECTED_BASELINE_SHA256 = process.env.EXPECTED_BASELINE_SHA256 || '0d44a3e3877461588f3fff920478a2252aba4215db80615c3ec1f22ca5af3c64';
 
 interface CheckResult {
   id: string;

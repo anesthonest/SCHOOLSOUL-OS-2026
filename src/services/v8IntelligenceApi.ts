@@ -304,37 +304,7 @@ const initialTeacherInsights: TeacherInsightRecord[] = [
   },
 ];
 
-const initialFinancialForecasts: FinancialForecastRecord[] = [
-  {
-    id: 'ff-1',
-    termName: 'Term 2 2026',
-    academicYear: '2026',
-    projectedRevenueUgx: 620000000,
-    projectedExpenseUgx: 480000000,
-    expectedCollectionRate: 88.5,
-    outstandingFeesUgx: 71300000,
-    scholarshipBudgetUgx: 45000000,
-    variancePercentage: 3.8,
-    riskAlerts: [
-      { level: 'Warning', message: 'Ugx 32M in fee balances aged over 60 days across Senior 3 and Senior 4 cohorts.' },
-      { level: 'Info', message: 'Mobile Money automated collection increased collection speed by 14%.' },
-    ],
-  },
-  {
-    id: 'ff-2',
-    termName: 'Term 3 2026 (Forecast)',
-    academicYear: '2026',
-    projectedRevenueUgx: 650000000,
-    projectedExpenseUgx: 510000000,
-    expectedCollectionRate: 90.0,
-    outstandingFeesUgx: 65000000,
-    scholarshipBudgetUgx: 48000000,
-    variancePercentage: 4.2,
-    riskAlerts: [
-      { level: 'Warning', message: 'UNEB Examination registration fees due in August require UGX 85M liquidity buffer.' },
-    ],
-  },
-];
+const initialFinancialForecasts: FinancialForecastRecord[] = [];
 
 const initialStrategicGoals: StrategicGoalKPI[] = [
   {

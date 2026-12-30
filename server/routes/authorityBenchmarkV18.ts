@@ -12,8 +12,10 @@ import {
   resolveTenantSchoolId,
 } from '../middleware/authMiddleware';
 
+import { requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+
 const router = Router();
-router.use(['/authority', '/interop', '/benchmarking'], requireAuth);
+router.use(['/authority', '/interop', '/benchmarking'], requirePgOrAllowDevJson('authority-benchmark-v18'), requireAuth);
 
 const MIN_PEER_GROUP_THRESHOLD = 3;
 

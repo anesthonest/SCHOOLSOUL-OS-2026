@@ -1,13 +1,26 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { readServerDB, writeServerDB } from '../db/store';
-import { rateLimiter, requireAuth, requireRoles } from '../middleware/authMiddleware';
+import { rateLimiter, requireAuth, requireRoles, resolveTenantSchoolId, type AuthenticatedRequest } from '../middleware/authMiddleware';
 import { cloudBackupProvider } from '../services/cloudStorageService';
 import { getS3OffsiteConfig } from '../services/s3BackupAdapter';
 import { resolveOperationalPgExecutor } from '../db/relational/operationalAdapter';
 import { v306CoreBridgeRepo, requirePgOrAllowDevJson } from '../db/relational/v306Repositories';
+import {
+  createEncryptedLosslessBackup,
+  decryptAndVerifyEncryptedBackup,
+  runIsolatedDisasterRecoveryDrill,
+  type EncryptedBackupEnvelope,
+} from '../services/encryptedRecovery';
+import {
+  buildBackupInventoryEntry,
+  evaluateBackupRetentionPreview,
+  getOffsiteBackupConfiguration,
+  recordBackupFailureAlert,
+} from '../services/backupOperationsService';
 
 const router = Router();
 router.use(requirePgOrAllowDevJson('backup'));
@@ -142,8 +155,9 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
     // Mirror to cloud backup provider if available
     await cloudBackupProvider.uploadVerifiedBackup(backupId, fullBackupData, sha256Checksum).catch(() => {});
 
-    // Save in backup history
+    // Save in backup history (honestly marks restoreTested: false until isolated drill executes)
     if (!db.backupHistory) db.backupHistory = [];
+    const offsiteStatus = getOffsiteBackupConfiguration();
     db.backupHistory.unshift({
       backupId,
       version: '28.0.0',
@@ -151,6 +165,10 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
       createdAt: exportedAt,
       sha256Checksum,
       verified: true,
+      encrypted: false,
+      restoreTested: false,
+      restoreTestedAt: null,
+      storageTier: offsiteStatus.status === 'CONFIGURED_NOT_VERIFIED' ? 'OFFSITE_PENDING_VERIFICATION' : 'LOCAL_ONLY',
       keyCount,
       recordsCount: (db.students?.length || 0) + (db.users?.length || 0) + (db.paymentRecords?.length || 0),
     });
@@ -158,12 +176,13 @@ router.get('/export', rateLimiter(20, 60000), requireAuth, requireRoles('Adminis
     // Log backup event AFTER serializing export payload so auditLogs reference isn't mutated post-checksum
     db.auditLogs.unshift({
       id: 'audit-' + Date.now(),
+      schoolId: resolveTenantSchoolId(req as AuthenticatedRequest, db),
       timestamp: exportedAt,
       userId: (req as any).user?.id || 'admin',
       username: (req as any).user?.username || 'SystemAdmin',
       userRole: (req as any).user?.role || 'Administrator',
       action: 'BACKUP_CREATED',
-      details: `Lossless V28 backup exported [${backupId}] (${keyCount} collections/keys, ${db.users.length} users, ${db.students.length} students, SHA-256: ${sha256Checksum.slice(0, 12)}...)`,
+      details: `Lossless V28 backup exported [${backupId}] (${keyCount} collections/keys, ${db.users.length} users, ${db.students.length} students, SHA-256: ${sha256Checksum.slice(0, 12)}..., restoreTested=false)`,
     });
     writeServerDB(db);
 
@@ -232,6 +251,14 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
       });
     }
 
+    if (verification.missingProtectedTenants.length > 0) {
+      return res.status(422).json({
+        error: `Backup rejected: missing protected institution(s): ${verification.missingProtectedTenants.join(', ')}.`,
+        code: 'MISSING_PROTECTED_TENANTS',
+        missingProtectedTenants: verification.missingProtectedTenants,
+      });
+    }
+
     // 2. Tenant Isolation Check
     if (
       currentDb.schoolProfile?.id &&
@@ -275,6 +302,7 @@ router.post('/restore', rateLimiter(10, 60000), requireAuth, requireRoles('Admin
 
     newDb.auditLogs.unshift({
       id: 'audit-' + Date.now(),
+      schoolId: newDb.schoolProfile?.id || 'system',
       timestamp: new Date().toISOString(),
       userId: (req as any).user?.id || 'admin',
       username: operatorUsername || (req as any).user?.username || 'Admin',
@@ -363,12 +391,277 @@ router.post('/test-restore', rateLimiter(20, 60000), requireAuth, requireRoles('
 // V15 GET /api/backup/recovery-history — View verified backup exports & non-destructive recovery test logs
 router.get('/recovery-history', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (_req, res) => {
   const db = readServerDB();
+  const offsite = getOffsiteBackupConfiguration();
+  const scheduleConfig = db.settings?.backupSchedule || {
+    frequency: 'Daily',
+    retentionDays: 30,
+    maxRetainedNonProtected: 14,
+    rpoMinutes: 1440,
+    rtoMinutes: 240,
+    verifyChecksum: true,
+    encryptionRequired: true,
+  };
   res.json({
     success: true,
+    offsiteStorage: offsite,
     backupHistory: (db.backupHistory || []).slice(0, 30),
     recoveryTests: (db.v15DisasterRecoveryTests || []).slice(0, 30),
-    scheduleConfig: db.settings?.backupSchedule || { frequency: 'Daily', retentionDays: 30, verifyChecksum: true },
+    failureAlerts: (Array.isArray((db as any).backupFailureAlerts) ? (db as any).backupFailureAlerts : []).slice(0, 20),
+    scheduleConfig,
+    retentionPreview: evaluateBackupRetentionPreview(
+      (db.backupHistory || []).map((b: any) => ({
+        backupId: b.backupId,
+        createdAt: b.createdAt,
+        plaintextSha256: b.sha256Checksum || '',
+        keyCount: b.keyCount || 0,
+        encryptedApproxBytes: b.encryptedApproxBytes || 0,
+        isProtectedBaseline: Boolean(b.isProtectedBaseline),
+        storageTier: b.storageTier || 'LOCAL_ONLY',
+      })),
+      Number(scheduleConfig.maxRetainedNonProtected || 14)
+    ),
   });
+});
+
+// V50 GET/PUT /api/backup/schedule — Backup schedule, retention, RPO & RTO policy
+router.get('/schedule', requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (_req, res) => {
+  const db = readServerDB();
+  const scheduleConfig = db.settings?.backupSchedule || {
+    frequency: 'Daily',
+    retentionDays: 30,
+    maxRetainedNonProtected: 14,
+    rpoMinutes: 1440,
+    rtoMinutes: 240,
+    verifyChecksum: true,
+    encryptionRequired: true,
+    automatedSchedulerActive: false,
+  };
+  res.json({
+    success: true,
+    scheduleConfig,
+    offsiteStorage: getOffsiteBackupConfiguration(),
+    note: 'External cloud backup & automated cron scheduling require managed infrastructure provisioning.',
+  });
+});
+
+router.put('/schedule', rateLimiter(20, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (req: AuthenticatedRequest, res) => {
+  const allowedFrequencies = new Set(['Hourly', 'Daily', 'Weekly']);
+  const frequency = String(req.body?.frequency || 'Daily');
+  if (!allowedFrequencies.has(frequency)) {
+    return res.status(400).json({ success: false, error: 'frequency must be Hourly, Daily, or Weekly.' });
+  }
+  const retentionDays = Math.max(7, Math.min(3650, Math.round(Number(req.body?.retentionDays ?? 30))));
+  const maxRetainedNonProtected = Math.max(3, Math.min(365, Math.round(Number(req.body?.maxRetainedNonProtected ?? 14))));
+  const rpoMinutes = Math.max(15, Math.min(10080, Math.round(Number(req.body?.rpoMinutes ?? 1440))));
+  const rtoMinutes = Math.max(15, Math.min(10080, Math.round(Number(req.body?.rtoMinutes ?? 240))));
+
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  if (!db.settings) db.settings = {};
+  const now = new Date().toISOString();
+  db.settings.backupSchedule = {
+    frequency,
+    retentionDays,
+    maxRetainedNonProtected,
+    rpoMinutes,
+    rtoMinutes,
+    verifyChecksum: req.body?.verifyChecksum !== false,
+    encryptionRequired: req.body?.encryptionRequired !== false,
+    automatedSchedulerActive: false,
+    updatedAt: now,
+    updatedBy: req.user?.id || 'admin',
+  };
+  if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+  db.auditLogs.unshift({
+    id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    schoolId,
+    timestamp: now,
+    userId: req.user?.id || 'admin',
+    username: req.user?.username || 'Admin',
+    userRole: req.user?.role || 'Administrator',
+    action: 'BACKUP_POLICY_UPDATED',
+    details: `Backup policy updated: freq=${frequency}, retentionDays=${retentionDays}, maxRetained=${maxRetainedNonProtected}, RPO=${rpoMinutes}m, RTO=${rtoMinutes}m.`,
+  });
+  writeServerDB(db);
+  res.json({ success: true, scheduleConfig: db.settings.backupSchedule });
+});
+
+// V50 POST /api/backup/encrypted-create — Create & verify AES-256-GCM encrypted backup envelope
+router.post('/encrypted-create', rateLimiter(10, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (req: AuthenticatedRequest, res) => {
+  const encryptionKey = (process.env.BACKUP_ENCRYPTION_KEY || '').trim();
+  if (encryptionKey.length < 32) {
+    return res.status(503).json({
+      success: false,
+      code: 'ENCRYPTION_KEY_NOT_CONFIGURED',
+      error: 'BACKUP_ENCRYPTION_KEY (minimum 32 chars) is not configured. Encrypted backup refused without a real key.',
+    });
+  }
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  try {
+    const envelope = createEncryptedLosslessBackup(db, encryptionKey, {
+      isProtectedBaseline: req.body?.isProtectedBaseline === true,
+    });
+    // Immediately verify decrypt + SHA-256 before reporting success
+    const verified = decryptAndVerifyEncryptedBackup(envelope, encryptionKey);
+    const inventoryEntry = buildBackupInventoryEntry(envelope);
+    const now = new Date().toISOString();
+
+    if (!Array.isArray(db.backupHistory)) db.backupHistory = [];
+    db.backupHistory.unshift({
+      ...inventoryEntry,
+      sha256Checksum: envelope.plaintextSha256,
+      verified: verified.integrity.checksumValid,
+      encrypted: true,
+      algorithm: envelope.algorithm,
+      restoreTested: false,
+      restoreTestedAt: null,
+      version: '28.0.0',
+      schemaVersion: '2026.28.0',
+    });
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'ENCRYPTED_BACKUP_CREATED',
+      details: `Encrypted backup ${envelope.backupId} created & decrypt-verified (SHA-256: ${envelope.plaintextSha256.slice(0, 12)}..., tier=${inventoryEntry.storageTier}, restoreTested=false).`,
+    });
+    writeServerDB(db);
+
+    res.status(201).json({
+      success: true,
+      metadata: {
+        ...inventoryEntry,
+        integrityVerified: verified.integrity.checksumValid,
+        restoreTested: false,
+        offsiteStatus: getOffsiteBackupConfiguration().status,
+      },
+      envelope,
+    });
+  } catch (err: any) {
+    recordBackupFailureAlert(db, 'ENCRYPT', err.message || 'Encrypted backup failed');
+    writeServerDB(db);
+    res.status(500).json({ success: false, error: err.message || 'Encrypted backup failed.' });
+  }
+});
+
+// V50 POST /api/backup/drill-isolated — Execute non-destructive restore drill strictly outside live data/
+router.post('/drill-isolated', rateLimiter(10, 60000), requireAuth, requireRoles('Administrator', 'School Owner', 'Head Teacher', 'Headteacher', 'ICT Officer', 'ICT Administrator'), (req: AuthenticatedRequest, res) => {
+  const encryptionKey = (process.env.BACKUP_ENCRYPTION_KEY || '').trim();
+  const envelope = req.body?.envelope as EncryptedBackupEnvelope | undefined;
+  if (encryptionKey.length < 32) {
+    return res.status(503).json({
+      success: false,
+      code: 'ENCRYPTION_KEY_NOT_CONFIGURED',
+      error: 'BACKUP_ENCRYPTION_KEY (minimum 32 chars) is required for encrypted restore drills.',
+    });
+  }
+  if (!envelope || envelope.format !== 'SCHOOLSOUL_ENC_BACKUP_V1') {
+    return res.status(400).json({ success: false, error: 'Valid SCHOOLSOUL_ENC_BACKUP_V1 envelope is required.' });
+  }
+
+  const db = readServerDB();
+  const schoolId = resolveTenantSchoolId(req, db);
+  const liveDataDir = path.join(process.cwd(), 'data', 'schoolsoul_db.json');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'schoolsoul-dr-drill-'));
+
+  try {
+    const expectedCounts = req.body?.expectedCounts && typeof req.body.expectedCounts === 'object'
+      ? req.body.expectedCounts
+      : {};
+    const drill = runIsolatedDisasterRecoveryDrill(envelope, encryptionKey, expectedCounts, tmpDir, liveDataDir);
+
+    // Inspect audit-chain integrity inside the isolated restored DB snapshot
+    const restoredPath = path.join(tmpDir, 'schoolsoul_db.json');
+    let isolatedAuditChainIntact = true;
+    try {
+      const restoredObj = JSON.parse(fs.readFileSync(restoredPath, 'utf-8'));
+      const chained = (Array.isArray(restoredObj.auditLogs) ? restoredObj.auditLogs : [])
+        .filter((l: any) => typeof l?.entryHash === 'string')
+        .reverse();
+      for (let i = 1; i < chained.length; i++) {
+        if (chained[i].prevHash !== chained[i - 1].entryHash) {
+          isolatedAuditChainIntact = false;
+          break;
+        }
+      }
+    } catch {
+      isolatedAuditChainIntact = false;
+    }
+
+    const stages = {
+      prepared: true,
+      attempted: true,
+      completed: true,
+      independentlyValidated:
+        drill.status === 'VERIFIED' &&
+        drill.plaintextSha256Matched &&
+        drill.protectedTenantsIntact &&
+        isolatedAuditChainIntact,
+    };
+    const lifecycleStage = stages.independentlyValidated
+      ? 'INDEPENDENTLY_VALIDATED'
+      : drill.status === 'VERIFIED'
+        ? 'COMPLETED'
+        : 'ATTEMPTED';
+
+    const enrichedDrill = {
+      ...drill,
+      lifecycleStage,
+      stages,
+      isolatedAuditChainIntact,
+    };
+
+    if (!Array.isArray(db.v15DisasterRecoveryTests)) db.v15DisasterRecoveryTests = [];
+    db.v15DisasterRecoveryTests.unshift(enrichedDrill);
+    if (Array.isArray(db.backupHistory)) {
+      const hIdx = db.backupHistory.findIndex((b: any) => b.backupId === envelope.backupId);
+      if (hIdx >= 0) {
+        db.backupHistory[hIdx].restoreTested = enrichedDrill.stages.independentlyValidated;
+        db.backupHistory[hIdx].restoreTestedAt = drill.executedAt;
+        db.backupHistory[hIdx].drillStatus = drill.status;
+        db.backupHistory[hIdx].drillLifecycleStage = lifecycleStage;
+      }
+    }
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId,
+      timestamp: drill.executedAt,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Admin',
+      userRole: req.user?.role || 'Administrator',
+      action: 'ISOLATED_RESTORE_DRILL',
+      details: `Isolated restore drill ${drill.drillId} for ${envelope.backupId}: stage=${lifecycleStage}, status=${drill.status}, shaMatched=${drill.plaintextSha256Matched}, protectedIntact=${drill.protectedTenantsIntact}, auditChainIntact=${isolatedAuditChainIntact}. Live DB untouched.`,
+    });
+    writeServerDB(db);
+
+    res.status(drill.status === 'VERIFIED' ? 200 : 422).json({
+      success: drill.status === 'VERIFIED',
+      liveDatabaseUntouched: true,
+      lifecycleStage,
+      stages,
+      drill: enrichedDrill,
+    });
+  } catch (err: any) {
+    recordBackupFailureAlert(db, 'ISOLATED_RESTORE', err.message || 'Isolated restore drill failed');
+    writeServerDB(db);
+    res.status(422).json({
+      success: false,
+      liveDatabaseUntouched: true,
+      error: err.message || 'Isolated restore drill failed integrity verification.',
+    });
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
 });
 
 export default router;

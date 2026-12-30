@@ -1,12 +1,20 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireAuth, requireRoles, requireSchoolTenant, type AuthenticatedRequest } from '../middleware/authMiddleware';
+import { requireAuth, requireRoles, requireSchoolTenant, resolveTenantSchoolId, type AuthenticatedRequest } from '../middleware/authMiddleware';
 import { pesapalProvider, type InternalPaymentRecord } from '../services/pesapalService';
 import { mtnMoMoProvider } from '../services/mtnMoMoService';
 import { airtelMoneyProvider } from '../services/airtelMoneyService';
 import { bankPaymentProvider } from '../services/bankPaymentService';
 import { flutterwaveProvider } from '../services/flutterwaveService';
 import { paymentRoutingService } from '../services/paymentRoutingService';
+import {
+  isIsolatedPaymentTestMode,
+  mapPaymentErrorToHttp,
+  parseExplicitLedgerScope,
+  PaymentContractError,
+  resolveTrustedLedgerScope,
+  type PaymentLedgerScope,
+} from '../services/paymentErrorContract';
 import type { PaymentGatewayType } from '../services/paymentTypes';
 import { readServerDB, writeServerDB } from '../db/store';
 
@@ -254,6 +262,7 @@ export function recordAuthoritativeSettlement(params: {
   billingCycle?: string;
   studentCapacity?: number;
   planTier?: string;
+  ledgerScope?: PaymentLedgerScope;
   metadata?: Record<string, any>;
 }) {
   const now = new Date().toISOString();
@@ -267,12 +276,84 @@ export function recordAuthoritativeSettlement(params: {
     return { receipt: existingReceipt, invoice: invoicesRegistry.get(params.invoiceId), isDuplicate: true };
   }
 
+  let db: any = null;
+  try {
+    db = readServerDB();
+  } catch {
+    db = null;
+  }
+
+  const scopeCheck = resolveTrustedLedgerScope(db, {
+    schoolId: params.schoolId,
+    invoiceId: params.invoiceId,
+    ledgerScope: params.ledgerScope ?? params.metadata?.ledgerScope,
+    paymentType: params.metadata?.paymentType,
+    marketOrderId: params.metadata?.marketOrderId,
+    studentId: params.metadata?.studentId,
+    metadata: params.metadata,
+  });
+
+  // Never settle a payment with missing, invalid, or conflicting ledger scope
+  if (!scopeCheck.ok || !scopeCheck.ledgerScope) {
+    try {
+      if (db) {
+        if (!Array.isArray(db.paymentRecords)) db.paymentRecords = [];
+        if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+        const existingRecIdx = db.paymentRecords.findIndex((r: any) => r.merchantReference === params.merchantReference);
+        const holdRecord = {
+          schoolId: params.schoolId,
+          invoiceId: params.invoiceId,
+          merchantReference: params.merchantReference,
+          providerReference: params.providerReference,
+          provider: params.provider,
+          paymentMethod: params.paymentMethod,
+          amount: params.amount,
+          currency: params.currency,
+          status: 'PENDING_VERIFICATION',
+          ledgerScopeException: scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE',
+          failureReason: scopeCheck.reason,
+          requiresManualReview: true,
+          updatedAt: now,
+        };
+        if (existingRecIdx >= 0) {
+          db.paymentRecords[existingRecIdx] = { ...db.paymentRecords[existingRecIdx], ...holdRecord };
+        } else {
+          db.paymentRecords.unshift({ id: `pay-hold-${Date.now()}`, createdAt: now, ...holdRecord });
+        }
+        db.auditLogs.unshift({
+          id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          schoolId: params.schoolId,
+          timestamp: now,
+          userId: 'system-payment-engine',
+          username: 'PAYMENT_ENGINE',
+          userRole: 'System Root',
+          action: 'PAYMENT_HELD_LEDGER_EXCEPTION' as any,
+          details: `Settlement blocked for ref=${params.merchantReference} (${scopeCheck.exceptionCode}): ${scopeCheck.reason}`,
+        });
+        writeServerDB(db);
+      }
+    } catch (dbErr) {
+      console.warn('[Billing] Error recording held settlement exception:', dbErr);
+    }
+    return {
+      receipt: null,
+      invoice: null,
+      isDuplicate: false,
+      heldForReconciliation: true,
+      exceptionCode: scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE',
+      reason: scopeCheck.reason,
+    };
+  }
+
+  const verifiedLedger = scopeCheck.ledgerScope;
+
   const receipt = {
     receiptNumber: receiptNum,
     transactionId: params.merchantReference,
     merchantReference: params.merchantReference,
     providerReference: params.providerReference,
     schoolId: params.schoolId,
+    ledgerScope: verifiedLedger,
     invoiceId: params.invoiceId,
     invoiceNumber: params.invoiceNumber || `INV-${params.schoolId.slice(0, 6).toUpperCase()}-${Date.now().toString().slice(-4)}`,
     amount: params.amount,
@@ -286,32 +367,46 @@ export function recordAuthoritativeSettlement(params: {
 
   receiptsRegistry.set(receiptNum, receipt);
 
-  // Update in-memory invoice if present
+  // Update in-memory invoice ONLY if ledger scopes match
   let inv = invoicesRegistry.get(params.invoiceId);
   if (!inv && params.invoiceNumber) {
     inv = invoicesRegistry.get(params.invoiceNumber);
   }
   if (inv) {
+    const invLedger = parseExplicitLedgerScope(inv.ledgerScope);
+    if (invLedger && invLedger !== verifiedLedger) {
+      return {
+        receipt: null,
+        invoice: inv,
+        isDuplicate: false,
+        heldForReconciliation: true,
+        exceptionCode: 'CROSS_LEDGER_SETTLEMENT_BLOCKED',
+        reason: `Blocked cross-ledger settlement: payment=${verifiedLedger}, invoice=${invLedger}.`,
+      };
+    }
     inv.status = 'Paid';
     inv.paidAt = now;
     inv.receiptNumber = receiptNum;
     inv.settledVia = params.paymentMethod;
     inv.provider = params.provider;
+    inv.ledgerScope = verifiedLedger;
   }
 
   // Update server DB state
   try {
-    const db = readServerDB();
+    if (!db) db = readServerDB();
     if (!db.paymentRecords) db.paymentRecords = [];
     if (!db.financialTransactions) db.financialTransactions = [];
     if (!db.auditLogs) db.auditLogs = [];
 
-    // Check if already in db.paymentRecords
     const existingRecIdx = db.paymentRecords.findIndex((r: any) => r.merchantReference === params.merchantReference);
     const paymentRecord = {
       id: `pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       schoolId: params.schoolId,
-      ledgerScope: 'SAAS_SUBSCRIPTION',
+      ledgerScope: verifiedLedger,
+      ledgerScopeSource: scopeCheck.source,
+      ledgerScopeException: undefined,
+      requiresManualReview: false,
       invoiceId: params.invoiceId,
       invoiceNumber: params.invoiceNumber || (inv ? inv.invoiceNumber : 'INV-PAID'),
       merchantReference: params.merchantReference,
@@ -335,24 +430,32 @@ export function recordAuthoritativeSettlement(params: {
       db.paymentRecords.unshift(paymentRecord);
     }
 
-    // Record in financial transactions ledger (strictly SaaS scope)
+    const categoryLabel =
+      verifiedLedger === 'SAAS_SUBSCRIPTION'
+        ? 'SaaS Platform Subscription'
+        : verifiedLedger === 'SCHOOL_MARKET'
+        ? 'School Market & Canteen'
+        : 'School Fees Collection';
+
+    // Record in financial transactions ledger using verified ledgerScope ONLY
     db.financialTransactions.unshift({
       id: `txn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       schoolId: params.schoolId,
-      ledgerScope: 'SAAS_SUBSCRIPTION',
+      ledgerScope: verifiedLedger,
       type: 'INCOME',
-      category: 'SaaS Platform Subscription',
+      category: categoryLabel,
       amount: params.amount,
       currency: params.currency,
       paymentMethod: params.paymentMethod,
       reference: receiptNum,
-      description: `SaaS Subscription Payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod} (${params.provider})`,
+      description: `${categoryLabel} payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod} (${params.provider})`,
       date: now.split('T')[0],
       createdAt: now,
     });
 
-    // Update School Profile subscription status to ACTIVE ONLY if this payment belongs to the active root profile
+    // Update School Profile subscription status ONLY for SAAS_SUBSCRIPTION settlements
     if (
+      verifiedLedger === 'SAAS_SUBSCRIPTION' &&
       db.schoolProfile &&
       (!db.schoolProfile.id || db.schoolProfile.id === params.schoolId)
     ) {
@@ -361,15 +464,16 @@ export function recordAuthoritativeSettlement(params: {
       (db.schoolProfile as any).updatedAt = now;
     }
 
-    // Add Audit Log
+    // Add tenant-scoped Audit Log
     db.auditLogs.unshift({
-      id: `audit-${Date.now()}`,
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId: params.schoolId,
       timestamp: now,
       userId: 'system-payment-engine',
       username: 'PAYMENT_ENGINE',
       userRole: 'System Root',
       action: 'PAYMENT_SETTLED' as any,
-      details: `Payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod}. Receipt: ${receiptNum}. Merchant Ref: ${params.merchantReference}`,
+      details: `[${verifiedLedger}] Payment of ${params.currency} ${params.amount} verified via ${params.paymentMethod}. Receipt: ${receiptNum}. Merchant Ref: ${params.merchantReference}`,
     });
 
     writeServerDB(db);
@@ -377,7 +481,7 @@ export function recordAuthoritativeSettlement(params: {
     console.warn('[Billing] Error updating DB store on settlement:', dbErr);
   }
 
-  return { receipt, invoice: inv, isDuplicate: false };
+  return { receipt, invoice: inv, isDuplicate: false, ledgerScope: verifiedLedger };
 }
 
 /**
@@ -864,34 +968,371 @@ router.post(
   requireAuth,
   requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
   (req: AuthenticatedRequest, res) => {
-    const schoolId = req.user?.schoolId || 'sch-default';
     const db = readServerDB();
-    const scoped = (db.paymentRecords || []).filter(
-      (p: any) => !p.schoolId || p.schoolId === schoolId
+    const schoolId = resolveTenantSchoolId(req, db);
+    const requestedScopeRaw = req.body?.ledgerScope ? parseExplicitLedgerScope(String(req.body.ledgerScope)) : null;
+    if (req.body?.ledgerScope && !requestedScopeRaw) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_LEDGER_SCOPE',
+        error: `Invalid ledgerScope '${String(req.body.ledgerScope)}'. Allowed: SCHOOL_FEES, SCHOOL_MARKET, SAAS_SUBSCRIPTION.`,
+      });
+    }
+
+    const scopedAll = (db.paymentRecords || []).filter(
+      (p: any) => p.schoolId === schoolId || (!p.schoolId && schoolId === db.schoolProfile?.id)
     );
-    const settled = scoped.filter((p: any) =>
-      ['COMPLETED', 'VERIFIED_PAID', 'SETTLED', 'PAID'].includes(String(p.status || '').toUpperCase())
-    );
-    const pending = scoped.filter((p: any) =>
-      ['PENDING', 'PENDING_VERIFICATION', 'PROCESSING'].includes(String(p.status || '').toUpperCase())
-    );
+
+    const byLedger: Record<
+      'SCHOOL_FEES' | 'SCHOOL_MARKET' | 'SAAS_SUBSCRIPTION' | 'UNCLASSIFIED_EXCEPTION',
+      { count: number; settledAmount: number; pendingCount: number; exceptionCount: number }
+    > = {
+      SCHOOL_FEES: { count: 0, settledAmount: 0, pendingCount: 0, exceptionCount: 0 },
+      SCHOOL_MARKET: { count: 0, settledAmount: 0, pendingCount: 0, exceptionCount: 0 },
+      SAAS_SUBSCRIPTION: { count: 0, settledAmount: 0, pendingCount: 0, exceptionCount: 0 },
+      UNCLASSIFIED_EXCEPTION: { count: 0, settledAmount: 0, pendingCount: 0, exceptionCount: 0 },
+    };
+
+    const refCounts = new Map<string, number>();
+    const settled: any[] = [];
+    const pending: any[] = [];
+    const delayedPending: any[] = [];
+    const reversed: any[] = [];
+    const refunded: any[] = [];
+    const partialPayments: any[] = [];
+    const overpayments: any[] = [];
+    const ledgerScopeExceptions: any[] = [];
+    const unmatchedQueue: any[] = [];
+    const amountOrCurrencyMismatches: any[] = [];
+    const resolvedExceptions: string[] = [];
+    const nowMs = Date.now();
+    const DELAY_THRESHOLD_MS = 24 * 60 * 60 * 1000;
+
+    // Filter using strict scope resolution (never defaults missing/invalid to SCHOOL_FEES)
+    const classified = scopedAll.map((p: any) => ({
+      record: p,
+      scopeRes: resolveTrustedLedgerScope(db, {
+        schoolId: p.schoolId || schoolId,
+        invoiceId: p.invoiceId,
+        studentId: p.studentId,
+        subscriptionId: p.subscriptionId,
+        marketOrderId: p.marketOrderId,
+        ledgerScope: p.ledgerScope,
+        paymentType: p.paymentType,
+        metadata: p.metadata,
+      }),
+    }));
+
+    const scoped = requestedScopeRaw
+      ? classified.filter((c) => c.scopeRes.ok && c.scopeRes.ledgerScope === requestedScopeRaw)
+      : classified;
+
+    for (const { record: p, scopeRes } of scoped) {
+      const ledgerKey = scopeRes.ok && scopeRes.ledgerScope ? scopeRes.ledgerScope : 'UNCLASSIFIED_EXCEPTION';
+      const st = String(p.status || '').toUpperCase();
+      const amt = Number(p.amountPaidUGX ?? p.amount ?? 0);
+      byLedger[ledgerKey].count += 1;
+
+      if (p.reconciliationResolvedAt) {
+        resolvedExceptions.push(p.id);
+      }
+
+      if (!scopeRes.ok || !scopeRes.ledgerScope) {
+        byLedger.UNCLASSIFIED_EXCEPTION.exceptionCount += 1;
+        const exc = {
+          id: p.id,
+          merchantReference: p.merchantReference || p.transactionReference || null,
+          invoiceId: p.invoiceId || null,
+          rawLedgerScope: p.ledgerScope ?? null,
+          exceptionCode: scopeRes.exceptionCode || 'MISSING_LEDGER_SCOPE',
+          reason: scopeRes.reason || 'Manual ledger scope classification required.',
+          amount: amt,
+          currency: p.currency || 'UGX',
+          requiresManualReview: true,
+        };
+        ledgerScopeExceptions.push(exc);
+        unmatchedQueue.push({
+          ...exc,
+          ledgerScope: 'UNCLASSIFIED_EXCEPTION',
+        });
+      }
+
+      const refKey = String(p.providerReference || p.merchantReference || p.transactionReference || '').trim();
+      if (refKey) refCounts.set(refKey, (refCounts.get(refKey) || 0) + 1);
+
+      if (['COMPLETED', 'VERIFIED_PAID', 'SETTLED', 'PAID', 'SUCCESS'].includes(st)) {
+        settled.push(p);
+        byLedger[ledgerKey].settledAmount += amt;
+        if (!p.receiptNumber && !p.receiptId) {
+          unmatchedQueue.push({
+            id: p.id,
+            merchantReference: p.merchantReference || p.transactionReference || null,
+            ledgerScope: ledgerKey,
+            reason: 'MISSING_RECEIPT',
+            amount: amt,
+            currency: p.currency || 'UGX',
+          });
+        }
+      } else if (['PENDING', 'PENDING_VERIFICATION', 'PROCESSING', 'INITIATED'].includes(st)) {
+        pending.push(p);
+        byLedger[ledgerKey].pendingCount += 1;
+        const createdMs = p.createdAt ? new Date(p.createdAt).getTime() : NaN;
+        if (!Number.isNaN(createdMs) && nowMs - createdMs > DELAY_THRESHOLD_MS) {
+          delayedPending.push(p.id);
+        }
+      } else if (st === 'REVERSED') {
+        reversed.push(p.id);
+      } else if (st === 'REFUNDED') {
+        refunded.push(p.id);
+      }
+
+      if (p.expectedAmount !== undefined && Number(p.expectedAmount) !== amt) {
+        const expAmt = Number(p.expectedAmount);
+        if (amt > 0 && amt < expAmt) {
+          partialPayments.push({ id: p.id, expected: expAmt, paid: amt, balanceDue: expAmt - amt, ledgerScope: ledgerKey });
+        } else if (amt > expAmt) {
+          overpayments.push({ id: p.id, expected: expAmt, paid: amt, overpaymentAmount: amt - expAmt, ledgerScope: ledgerKey });
+        }
+        amountOrCurrencyMismatches.push({
+          id: p.id,
+          type: 'AMOUNT_MISMATCH',
+          expected: expAmt,
+          actual: amt,
+          ledgerScope: ledgerKey,
+        });
+      }
+      if (p.expectedCurrency && p.currency && String(p.expectedCurrency).toUpperCase() !== String(p.currency).toUpperCase()) {
+        amountOrCurrencyMismatches.push({
+          id: p.id,
+          type: 'CURRENCY_MISMATCH',
+          expected: String(p.expectedCurrency).toUpperCase(),
+          actual: String(p.currency).toUpperCase(),
+          ledgerScope: ledgerKey,
+        });
+      }
+    }
+
+    // Optional external bank / mobile-money statement line matching
+    const providerStatements: Array<any> = Array.isArray(req.body?.providerStatements) ? req.body.providerStatements : [];
+    const matchedStatements: any[] = [];
+    const unmatchedStatements: any[] = [];
+    for (const stmt of providerStatements) {
+      const ref = String(stmt?.reference || stmt?.providerReference || stmt?.merchantReference || '').trim();
+      const stmtAmt = Number(stmt?.amount ?? NaN);
+      const stmtCur = String(stmt?.currency || 'UGX').toUpperCase();
+      const match = scopedAll.find((p: any) =>
+        ref && (p.providerReference === ref || p.merchantReference === ref || p.transactionReference === ref)
+      );
+      if (!match) {
+        unmatchedStatements.push({ ...stmt, reason: 'NO_INTERNAL_MATCH' });
+      } else {
+        const internalAmt = Number(match.amountPaidUGX ?? match.amount ?? 0);
+        const internalCur = String(match.currency || 'UGX').toUpperCase();
+        if (Number.isFinite(stmtAmt) && (Math.abs(stmtAmt - internalAmt) > 0.01 || stmtCur !== internalCur)) {
+          unmatchedStatements.push({
+            ...stmt,
+            matchedPaymentId: match.id,
+            reason: 'STATEMENT_AMOUNT_OR_CURRENCY_MISMATCH',
+            internalAmount: internalAmt,
+            internalCurrency: internalCur,
+          });
+        } else {
+          matchedStatements.push({ reference: ref, paymentId: match.id, amount: internalAmt, currency: internalCur });
+        }
+      }
+    }
+
+    const duplicateReferences = Array.from(refCounts.entries())
+      .filter(([, count]) => count > 1)
+      .map(([reference, count]) => ({ reference, count }));
+
     const receipted = settled.filter((p: any) => Boolean(p.receiptNumber || p.receiptId));
-    const mismatchCount = settled.length - receipted.length;
+    const mismatchCount =
+      settled.length -
+      receipted.length +
+      amountOrCurrencyMismatches.length +
+      duplicateReferences.length +
+      ledgerScopeExceptions.length +
+      unmatchedStatements.length;
+
+    const reconEntry = {
+      id: `recon-${Date.now()}`,
+      schoolId,
+      ledgerScope: requestedScopeRaw || 'ALL_SEPARATED',
+      reconciledAt: new Date().toISOString(),
+      reconciledByUserId: req.user?.id || 'system',
+      reconciledByRole: req.user?.role || 'Authorized Officer',
+      mismatchCount,
+      duplicateCount: duplicateReferences.length,
+      delayedPendingCount: delayedPending.length,
+      ledgerScopeExceptionCount: ledgerScopeExceptions.length,
+      partialPaymentsCount: partialPayments.length,
+      overpaymentsCount: overpayments.length,
+      unmatchedStatementsCount: unmatchedStatements.length,
+      status: mismatchCount === 0 ? 'INTERNAL_LEDGER_CLEAN' : 'RECONCILIATION_REQUIRED',
+    };
+    if (!Array.isArray((db as any).paymentReconciliationAudit)) (db as any).paymentReconciliationAudit = [];
+    (db as any).paymentReconciliationAudit.unshift(reconEntry);
+    writeServerDB(db);
 
     res.json({
       status: 'success',
       schoolId,
-      reconciledAt: new Date().toISOString(),
-      externalGatewayReconciled: false,
+      ledgerScope: requestedScopeRaw || 'ALL_SEPARATED',
+      reconciledAt: reconEntry.reconciledAt,
+      externalGatewayReconciled: providerStatements.length > 0 && unmatchedStatements.length === 0,
+      byLedger,
       summary: {
         totalAudited: scoped.length,
         matchedCount: receipted.length,
         pendingVerificationCount: pending.length,
+        delayedPendingCount: delayedPending.length,
+        reversedCount: reversed.length,
+        refundedCount: refunded.length,
+        partialPaymentsCount: partialPayments.length,
+        overpaymentsCount: overpayments.length,
+        ledgerScopeExceptionCount: ledgerScopeExceptions.length,
+        duplicateReferencesCount: duplicateReferences.length,
+        amountOrCurrencyMismatchCount: amountOrCurrencyMismatches.length,
+        matchedStatementsCount: matchedStatements.length,
+        unmatchedStatementsCount: unmatchedStatements.length,
+        resolvedExceptionsCount: resolvedExceptions.length,
         mismatchCount,
-        unmatchedExternalCount: null,
-        status: mismatchCount === 0 ? 'INTERNAL_LEDGER_CLEAN' : 'INTERNAL_RECONCILIATION_REQUIRED',
+        unmatchedExternalCount: providerStatements.length > 0 ? unmatchedStatements.length : null,
+        status: reconEntry.status,
       },
+      ledgerScopeExceptions,
+      partialPayments,
+      overpayments,
+      duplicateReferences,
+      amountOrCurrencyMismatches,
+      matchedStatements,
+      unmatchedStatements,
+      unmatchedQueue,
     });
+  }
+);
+
+/**
+ * 10b. GET /api/billing/reconciliation/history
+ * Tenant-scoped audit history of reconciliation runs and manual exception reviews
+ */
+router.get(
+  '/reconciliation/history',
+  requireAuth,
+  requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
+  (req: AuthenticatedRequest, res) => {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const runs = (Array.isArray((db as any).paymentReconciliationAudit) ? (db as any).paymentReconciliationAudit : [])
+      .filter((r: any) => r.schoolId === schoolId)
+      .slice(0, 100);
+    const reviews = (Array.isArray((db as any).reconciliationExceptionReviews) ? (db as any).reconciliationExceptionReviews : [])
+      .filter((r: any) => r.schoolId === schoolId)
+      .slice(0, 100);
+    res.json({ success: true, schoolId, runs, reviews });
+  }
+);
+
+/**
+ * 10c. POST /api/billing/reconciliation/exceptions/:id/resolve
+ * Manual review & controlled resolution/ledger-scope assignment (preserves original refs)
+ */
+router.post(
+  '/reconciliation/exceptions/:id/resolve',
+  requireAuth,
+  requireRoles('Administrator', 'Headteacher', 'School Owner', 'Bursar'),
+  (req: AuthenticatedRequest, res) => {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
+    const paymentId = String(req.params.id || '').trim();
+    const note = String(req.body?.note || '').trim();
+    const action = String(req.body?.action || 'APPROVE_REVIEW').toUpperCase();
+    const assignedScopeRaw = req.body?.assignedLedgerScope;
+
+    if (!note || note.length < 5) {
+      return res.status(400).json({ success: false, error: 'A review note (at least 5 characters) is required for audit compliance.' });
+    }
+
+    const idx = (db.paymentRecords || []).findIndex(
+      (p: any) => p.id === paymentId && p.schoolId === schoolId
+    );
+    if (idx < 0) {
+      return res.status(404).json({ success: false, error: 'Payment record not found in this institution.' });
+    }
+
+    const existing = db.paymentRecords[idx];
+    const now = new Date().toISOString();
+    let updatedScope = existing.ledgerScope;
+
+    if (action === 'ASSIGN_LEDGER_SCOPE') {
+      const parsed = parseExplicitLedgerScope(assignedScopeRaw);
+      if (!parsed) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_LEDGER_SCOPE',
+          error: 'assignedLedgerScope must be SCHOOL_FEES, SCHOOL_MARKET, or SAAS_SUBSCRIPTION.',
+        });
+      }
+      // Preserve historical original scope/reference before updating
+      existing.previousLedgerScope = existing.previousLedgerScope ?? existing.ledgerScope ?? null;
+      updatedScope = parsed;
+      existing.ledgerScope = parsed;
+      existing.ledgerScopeException = undefined;
+      existing.requiresManualReview = false;
+    } else if (action === 'MARK_RECONCILED') {
+      const scopeCheck = resolveTrustedLedgerScope(db, {
+        schoolId,
+        invoiceId: existing.invoiceId,
+        ledgerScope: existing.ledgerScope,
+      });
+      if (!scopeCheck.ok) {
+        return res.status(409).json({
+          success: false,
+          code: scopeCheck.exceptionCode || 'MISSING_LEDGER_SCOPE',
+          error: 'Cannot mark record reconciled while ledgerScope is missing, invalid, or conflicting. Assign a verified ledgerScope first.',
+        });
+      }
+      existing.requiresManualReview = false;
+    }
+
+    existing.reconciliationResolvedAt = now;
+    existing.reconciliationResolvedBy = req.user?.id || 'admin';
+    existing.reconciliationNote = note;
+    existing.updatedAt = now;
+    db.paymentRecords[idx] = existing;
+
+    const review = {
+      id: `rrev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId,
+      paymentId: existing.id,
+      merchantReference: existing.merchantReference || null,
+      action,
+      previousLedgerScope: existing.previousLedgerScope ?? null,
+      assignedLedgerScope: updatedScope ?? null,
+      note,
+      reviewedByUserId: req.user?.id || 'admin',
+      reviewedByName: req.user?.fullName || req.user?.username || 'Authorized Officer',
+      reviewedByRole: req.user?.role || 'Administrator',
+      reviewedAt: now,
+    };
+    if (!Array.isArray((db as any).reconciliationExceptionReviews)) (db as any).reconciliationExceptionReviews = [];
+    (db as any).reconciliationExceptionReviews.unshift(review);
+
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      schoolId,
+      timestamp: now,
+      userId: req.user?.id || 'admin',
+      username: req.user?.username || 'Authorized Officer',
+      userRole: req.user?.role || 'Administrator',
+      action: 'RECONCILIATION_EXCEPTION_REVIEWED' as any,
+      details: `Payment ${existing.id} (${action}) reviewed by ${review.reviewedByName}. Scope=${updatedScope ?? 'UNRESOLVED'}. Note: ${note}`,
+    });
+
+    writeServerDB(db);
+    res.json({ success: true, review, payment: existing });
   }
 );
 
@@ -1083,32 +1524,37 @@ router.get('/pesapal/ipn-list', requireAuth, requireRoles('Administrator', 'Scho
  * Calculates exact price, creates internal invoice & payment record,
  * and submits request to Pesapal API 3.0.
  */
-router.post('/pesapal/order', async (req, res) => {
+router.post('/pesapal/order', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
-      schoolId = 'sch-default',
-      schoolName = "St. Mary's College Kisubi",
+      schoolName = db.schoolProfile?.schoolName || 'SchoolSoul Institution',
       billingCycle = 'Annual',
       planTier = 'Standard',
       currency = 'UGX',
       countryCode = 'UG',
-      customerEmail = 'admin@schoolsoul.com',
+      customerEmail = (req.user as { email?: string } | undefined)?.email || 'billing@schoolsoul.com',
       customerPhone = '+256700000000',
-      customerName = 'School Administrator',
+      customerName = req.user?.fullName || 'School Administrator',
       paymentMethod = 'MTN_MOBILE_MONEY',
-    } = req.body;
+    } = req.body || {};
+
+    if (!['Annual', 'Monthly'].includes(String(billingCycle))) {
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'billingCycle must be Annual or Monthly.', 'PESAPAL', 400);
+    }
 
     // 1. Authoritative Server-Side Price Calculation (NO client price trust)
     const countryRule = AUTHORITATIVE_PRICING_CONFIG.countryPricingMatrix.find(
-      (c) => c.countryCode.toUpperCase() === countryCode.toUpperCase()
+      (c) => c.countryCode.toUpperCase() === String(countryCode).toUpperCase()
     ) || AUTHORITATIVE_PRICING_CONFIG.countryPricingMatrix[0];
 
     let authoritativeAmount = billingCycle === 'Annual' ? countryRule.annualPrice : countryRule.monthlyPrice;
     let authoritativeCurrency = countryRule.currency;
 
-    if (currency.toUpperCase() === 'USD') {
-      authoritativeAmount = billingCycle === 'Annual' 
-        ? AUTHORITATIVE_PRICING_CONFIG.pricing.annualPriceUSD 
+    if (String(currency).toUpperCase() === 'USD') {
+      authoritativeAmount = billingCycle === 'Annual'
+        ? AUTHORITATIVE_PRICING_CONFIG.pricing.annualPriceUSD
         : AUTHORITATIVE_PRICING_CONFIG.pricing.monthlyPriceUSD;
       authoritativeCurrency = 'USD';
     }
@@ -1117,7 +1563,7 @@ router.post('/pesapal/order', async (req, res) => {
     const invoiceNumber = `INV-SS-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     const subscriptionId = `sub-${schoolId}`;
 
-    // 2. Submit to Pesapal API 3.0
+    // 2. Submit to Pesapal API 3.0 (fails closed with 403/503 if disabled/unconfigured)
     const orderResult = await pesapalProvider.submitOrder({
       schoolId,
       schoolName,
@@ -1135,7 +1581,7 @@ router.post('/pesapal/order', async (req, res) => {
       paymentMethod,
     });
 
-    // 3. Register invoice internally
+    // 3. Register invoice internally strictly under SAAS_SUBSCRIPTION
     const newInvoice = {
       id: invoiceId,
       invoiceNumber,
@@ -1145,6 +1591,7 @@ router.post('/pesapal/order', async (req, res) => {
       billingCycle,
       currency: authoritativeCurrency,
       totalAmountUGX: authoritativeAmount,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       status: 'Pending',
       merchantReference: orderResult.merchantReference,
       pesapalTrackingId: orderResult.orderTrackingId,
@@ -1152,21 +1599,21 @@ router.post('/pesapal/order', async (req, res) => {
     };
     invoicesRegistry.set(invoiceId, newInvoice);
 
-    res.json({
-      status: 'success',
+    res.status(202).json({
+      success: true,
+      status: 'PAYMENT_PENDING',
       orderTrackingId: orderResult.orderTrackingId,
       merchantReference: orderResult.merchantReference,
       redirectUrl: orderResult.redirectUrl,
       invoice: newInvoice,
       amount: authoritativeAmount,
       currency: authoritativeCurrency,
-      message: 'Pesapal order registered. Please redirect user to redirectUrl for secure checkout.',
+      ledgerScope: 'SAAS_SUBSCRIPTION',
+      message: 'Pesapal order registered. Redirect payer to redirectUrl; payment confirmation requires verified server status check.',
     });
   } catch (err: any) {
-    res.status(500).json({
-      status: 'error',
-      message: err.message || 'Failed to submit Pesapal order',
-    });
+    const mapped = mapPaymentErrorToHttp(err, 'PESAPAL');
+    res.status(mapped.status).json(mapped.body);
   }
 });
 
@@ -1357,31 +1804,51 @@ router.get('/mtn/health', async (req, res) => {
  * POST /api/billing/mtn/initiate & /api/billing/mtn/order
  * Authoritatively initiate MTN Mobile Money payment request (*165# USSD prompt)
  */
-const handleMtnInitiate = async (req: express.Request, res: express.Response) => {
+const handleMtnInitiate = async (req: AuthenticatedRequest, res: express.Response) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
-      schoolId = 'sch-default',
       invoiceId = `inv-${Date.now()}`,
       amount,
       currency = 'UGX',
       phone,
-      customerName = 'School Subscriber',
-      customerEmail = '',
+      customerName = req.user?.fullName || 'School Subscriber',
+      customerEmail = (req.user as { email?: string } | undefined)?.email || '',
       description = 'SchoolSoul MTN MoMo Payment',
       idempotencyKey,
-    } = req.body;
+    } = req.body || {};
 
     if (!amount || Number(amount) <= 0) {
-      return res.status(400).json({ status: 'error', error: 'Payment amount must be greater than zero.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Payment amount must be greater than zero.', 'MTN_MOMO', 400);
     }
 
     if (!phone) {
-      return res.status(400).json({ status: 'error', error: 'Customer MTN mobile number is required.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Customer MTN mobile number is required.', 'MTN_MOMO', 400);
+    }
+
+    const ledgerRes = resolveTrustedLedgerScope(db, {
+      schoolId,
+      invoiceId,
+      ledgerScope: req.body?.ledgerScope,
+      paymentType: req.body?.paymentType,
+      marketOrderId: req.body?.marketOrderId,
+      studentId: req.body?.studentId,
+      subscriptionId: req.body?.subscriptionId,
+    });
+    if (!ledgerRes.ok || !ledgerRes.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        ledgerRes.reason || 'Valid explicit ledgerScope is required (SCHOOL_FEES, SCHOOL_MARKET, or SAAS_SUBSCRIPTION).',
+        'MTN_MOMO',
+        400
+      );
     }
 
     const paymentRes = await mtnMoMoProvider.createPayment({
       schoolId,
       invoiceId,
+      ledgerScope: ledgerRes.ledgerScope,
       amount: Number(amount),
       currency: (currency || 'UGX').toUpperCase(),
       countryCode: 'UG',
@@ -1392,21 +1859,20 @@ const handleMtnInitiate = async (req: express.Request, res: express.Response) =>
       idempotencyKey,
     });
 
-    res.status(paymentRes.isIdempotentReplay ? 200 : 201).json({
-      status: 'success',
+    res.status(paymentRes.isIdempotentReplay ? 200 : 202).json({
+      success: true,
+      status: paymentRes.status === 'FAILED' ? 'PAYMENT_FAILED' : 'PAYMENT_PENDING',
       transaction: paymentRes,
-      message: `Payment initiated. Waiting for MTN Mobile Money confirmation on your phone (*165#)...`,
+      message: 'Payment initiated. Waiting for verified MTN Mobile Money confirmation.',
     });
   } catch (err: any) {
-    res.status(400).json({
-      status: 'error',
-      message: err.message || 'Failed to initiate MTN Mobile Money payment.',
-    });
+    const mapped = mapPaymentErrorToHttp(err, 'MTN_MOMO');
+    res.status(mapped.status).json(mapped.body);
   }
 };
 
-router.post('/mtn/initiate', handleMtnInitiate);
-router.post('/mtn/order', handleMtnInitiate);
+router.post('/mtn/initiate', requireAuth, handleMtnInitiate);
+router.post('/mtn/order', requireAuth, handleMtnInitiate);
 
 /**
  * POST /api/billing/mtn/verify
@@ -1465,9 +1931,17 @@ router.post('/mtn/webhook', async (req, res) => {
   try {
     const result = await mtnMoMoProvider.handleWebhook(req.headers, req.body);
     if (result.handled && result.status === 'SUCCESS' && result.merchantReference) {
+      if (!result.ledgerScope || !result.schoolId) {
+        return res.status(200).json({
+          status: 'held_for_reconciliation',
+          code: 'MISSING_LEDGER_SCOPE',
+          result,
+        });
+      }
       recordAuthoritativeSettlement({
-        schoolId: result.schoolId || 'sch-default',
-        invoiceId: `inv-${result.merchantReference}`,
+        schoolId: result.schoolId,
+        invoiceId: result.invoiceId || `inv-${result.merchantReference}`,
+        ledgerScope: result.ledgerScope,
         amount: result.amount || 0,
         currency: result.currency || 'UGX',
         provider: 'MTN_MOMO',
@@ -1476,7 +1950,7 @@ router.post('/mtn/webhook', async (req, res) => {
         providerReference: result.providerReference || '',
       });
     }
-    res.status(200).json({ status: 'received', result });
+    res.status(200).json({ status: result.handled ? 'received' : 'rejected_or_held', result });
   } catch (err: any) {
     res.status(200).json({ status: 'logged', error: err.message });
   }
@@ -1486,12 +1960,20 @@ router.post('/mtn/webhook', async (req, res) => {
  * POST /api/billing/mtn/sandbox-test
  * Complete end-to-end sandbox simulation test for MTN Mobile Money
  */
-router.post('/mtn/sandbox-test', async (req, res) => {
+router.post('/mtn/sandbox-test', requireAuth, async (req, res) => {
+  if (!isIsolatedPaymentTestMode()) {
+    const mapped = mapPaymentErrorToHttp(
+      new PaymentContractError('PAYMENTS_DISABLED', 'Simulated sandbox settlement is disabled outside isolated test mode.', 'MTN_MOMO', 403),
+      'MTN_MOMO'
+    );
+    return res.status(mapped.status).json(mapped.body);
+  }
   try {
     const { schoolId = 'sch-default', amount = 295000, phone = '0772123456' } = req.body;
     const initRes = await mtnMoMoProvider.createPayment({
       schoolId,
       invoiceId: `inv-test-${Date.now()}`,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       amount: Number(amount),
       currency: 'UGX',
       countryCode: 'UG',
@@ -1505,6 +1987,7 @@ router.post('/mtn/sandbox-test', async (req, res) => {
     const settlement = recordAuthoritativeSettlement({
       schoolId,
       invoiceId: `inv-test-${Date.now()}`,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       amount: verifyRes.amount,
       currency: verifyRes.currency,
       provider: 'MTN_MOMO',
@@ -1553,31 +2036,51 @@ router.get('/airtel/health', async (req, res) => {
  * POST /api/billing/airtel/initiate & /api/billing/airtel/order
  * Authoritatively initiate Airtel Money payment request (*185# USSD prompt)
  */
-const handleAirtelInitiate = async (req: express.Request, res: express.Response) => {
+const handleAirtelInitiate = async (req: AuthenticatedRequest, res: express.Response) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
-      schoolId = 'sch-default',
       invoiceId = `inv-${Date.now()}`,
       amount,
       currency = 'UGX',
       phone,
-      customerName = 'School Subscriber',
-      customerEmail = '',
+      customerName = req.user?.fullName || 'School Subscriber',
+      customerEmail = (req.user as { email?: string } | undefined)?.email || '',
       description = 'SchoolSoul Airtel Money Payment',
       idempotencyKey,
-    } = req.body;
+    } = req.body || {};
 
     if (!amount || Number(amount) <= 0) {
-      return res.status(400).json({ status: 'error', error: 'Payment amount must be greater than zero.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Payment amount must be greater than zero.', 'AIRTEL_MONEY', 400);
     }
 
     if (!phone) {
-      return res.status(400).json({ status: 'error', error: 'Customer Airtel mobile number is required.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Customer Airtel mobile number is required.', 'AIRTEL_MONEY', 400);
+    }
+
+    const ledgerRes = resolveTrustedLedgerScope(db, {
+      schoolId,
+      invoiceId,
+      ledgerScope: req.body?.ledgerScope,
+      paymentType: req.body?.paymentType,
+      marketOrderId: req.body?.marketOrderId,
+      studentId: req.body?.studentId,
+      subscriptionId: req.body?.subscriptionId,
+    });
+    if (!ledgerRes.ok || !ledgerRes.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        ledgerRes.reason || 'Valid explicit ledgerScope is required (SCHOOL_FEES, SCHOOL_MARKET, or SAAS_SUBSCRIPTION).',
+        'AIRTEL_MONEY',
+        400
+      );
     }
 
     const paymentRes = await airtelMoneyProvider.createPayment({
       schoolId,
       invoiceId,
+      ledgerScope: ledgerRes.ledgerScope,
       amount: Number(amount),
       currency: (currency || 'UGX').toUpperCase(),
       countryCode: 'UG',
@@ -1588,21 +2091,20 @@ const handleAirtelInitiate = async (req: express.Request, res: express.Response)
       idempotencyKey,
     });
 
-    res.status(paymentRes.isIdempotentReplay ? 200 : 201).json({
-      status: 'success',
+    res.status(paymentRes.isIdempotentReplay ? 200 : 202).json({
+      success: true,
+      status: paymentRes.status === 'FAILED' ? 'PAYMENT_FAILED' : 'PAYMENT_PENDING',
       transaction: paymentRes,
-      message: `Payment initiated. Waiting for Airtel Money confirmation on your phone (*185#)...`,
+      message: 'Payment initiated. Waiting for verified Airtel Money confirmation.',
     });
   } catch (err: any) {
-    res.status(400).json({
-      status: 'error',
-      message: err.message || 'Failed to initiate Airtel Money payment.',
-    });
+    const mapped = mapPaymentErrorToHttp(err, 'AIRTEL_MONEY');
+    res.status(mapped.status).json(mapped.body);
   }
 };
 
-router.post('/airtel/initiate', handleAirtelInitiate);
-router.post('/airtel/order', handleAirtelInitiate);
+router.post('/airtel/initiate', requireAuth, handleAirtelInitiate);
+router.post('/airtel/order', requireAuth, handleAirtelInitiate);
 
 /**
  * POST /api/billing/airtel/verify
@@ -1661,9 +2163,17 @@ router.post('/airtel/webhook', async (req, res) => {
   try {
     const result = await airtelMoneyProvider.handleWebhook(req.headers, req.body);
     if (result.handled && result.status === 'SUCCESS' && result.merchantReference) {
+      if (!result.ledgerScope || !result.schoolId) {
+        return res.status(200).json({
+          status: 'held_for_reconciliation',
+          code: 'MISSING_LEDGER_SCOPE',
+          result,
+        });
+      }
       recordAuthoritativeSettlement({
-        schoolId: result.schoolId || 'sch-default',
-        invoiceId: `inv-${result.merchantReference}`,
+        schoolId: result.schoolId,
+        invoiceId: result.invoiceId || `inv-${result.merchantReference}`,
+        ledgerScope: result.ledgerScope,
         amount: result.amount || 0,
         currency: result.currency || 'UGX',
         provider: 'AIRTEL_MONEY',
@@ -1672,7 +2182,7 @@ router.post('/airtel/webhook', async (req, res) => {
         providerReference: result.providerReference || '',
       });
     }
-    res.status(200).json({ status: 'received', result });
+    res.status(200).json({ status: result.handled ? 'received' : 'rejected_or_held', result });
   } catch (err: any) {
     res.status(200).json({ status: 'logged', error: err.message });
   }
@@ -1682,12 +2192,20 @@ router.post('/airtel/webhook', async (req, res) => {
  * POST /api/billing/airtel/sandbox-test
  * Complete end-to-end sandbox simulation test for Airtel Money
  */
-router.post('/airtel/sandbox-test', async (req, res) => {
+router.post('/airtel/sandbox-test', requireAuth, async (req, res) => {
+  if (!isIsolatedPaymentTestMode()) {
+    const mapped = mapPaymentErrorToHttp(
+      new PaymentContractError('PAYMENTS_DISABLED', 'Simulated sandbox settlement is disabled outside isolated test mode.', 'AIRTEL_MONEY', 403),
+      'AIRTEL_MONEY'
+    );
+    return res.status(mapped.status).json(mapped.body);
+  }
   try {
     const { schoolId = 'sch-default', amount = 295000, phone = '0702123456' } = req.body;
     const initRes = await airtelMoneyProvider.createPayment({
       schoolId,
       invoiceId: `inv-test-${Date.now()}`,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       amount: Number(amount),
       currency: 'UGX',
       countryCode: 'UG',
@@ -1701,6 +2219,7 @@ router.post('/airtel/sandbox-test', async (req, res) => {
     const settlement = recordAuthoritativeSettlement({
       schoolId,
       invoiceId: `inv-test-${Date.now()}`,
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       amount: verifyRes.amount,
       currency: verifyRes.currency,
       provider: 'AIRTEL_MONEY',
@@ -1754,50 +2273,68 @@ router.get('/bank/details', (req, res) => {
  * POST /api/billing/bank/initiate
  * Initiate a bank transfer payment tracking reference (Status: PENDING)
  */
-router.post('/bank/initiate', async (req, res) => {
+router.post('/bank/initiate', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
       amount,
       currency = 'UGX',
       depositorName,
       depositorContact,
-      schoolId = 'sch-default',
-      schoolName = 'SchoolSoul Institution',
+      schoolName = db.schoolProfile?.schoolName || 'SchoolSoul Institution',
       purpose = 'SUBSCRIPTION_RENEWAL',
       invoiceId = `inv-bank-${Date.now()}`,
-      studentId,
-      studentName,
-    } = req.body;
+      idempotencyKey,
+    } = req.body || {};
 
     const parsedAmount = Number(amount);
     if (!parsedAmount || parsedAmount <= 0) {
-      return res.status(400).json({ status: 'error', error: 'Payment amount must be greater than zero.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Payment amount must be greater than zero.', 'BANK_TRANSFER', 400);
+    }
+
+    const bankScopeRes = resolveTrustedLedgerScope(db, {
+      schoolId,
+      invoiceId,
+      ledgerScope: req.body?.ledgerScope ?? (String(purpose).toUpperCase().includes('FEE') ? 'SCHOOL_FEES' : String(purpose).toUpperCase().includes('MARKET') ? 'SCHOOL_MARKET' : 'SAAS_SUBSCRIPTION'),
+    });
+    if (!bankScopeRes.ok || !bankScopeRes.ledgerScope) {
+      throw new PaymentContractError(
+        'INVALID_PAYMENT_REQUEST',
+        bankScopeRes.reason || 'Valid ledgerScope is required for bank transfer.',
+        'BANK_TRANSFER',
+        400
+      );
     }
 
     const initRes = await bankPaymentProvider.createPayment({
       schoolId,
       schoolName,
       invoiceId,
+      ledgerScope: bankScopeRes.ledgerScope,
       amount: parsedAmount,
       currency,
-      customerName: depositorName || 'Institutional Depositor',
+      customerName: depositorName || req.user?.fullName || 'Institutional Depositor',
       customerPhone: depositorContact,
       description: `${purpose}: ${schoolName}`,
+      idempotencyKey,
     });
 
-    res.json({
+    res.status(initRes.isIdempotentReplay ? 200 : 202).json({
       success: true,
-      status: 'PENDING',
+      status: 'PAYMENT_PENDING',
       paymentRef: initRes.merchantReference,
       transactionId: initRes.transactionId,
       amount: parsedAmount,
       currency,
+      isIdempotentReplay: Boolean(initRes.isIdempotentReplay),
       instructions:
-        'Please transfer funds to the institutional bank account and submit your deposit slip reference.',
-      message: 'Bank payment reference initiated. Awaiting deposit slip submission.',
+        'Please transfer funds to the institutional bank account and submit your deposit slip reference for bursar verification.',
+      message: 'Bank payment reference initiated. Awaiting deposit slip submission and authoritative verification.',
     });
   } catch (err: any) {
-    res.status(500).json({ status: 'error', message: err.message });
+    const mapped = mapPaymentErrorToHttp(err, 'BANK_TRANSFER');
+    res.status(mapped.status).json(mapped.body);
   }
 });
 
@@ -1907,28 +2444,29 @@ router.get(
  * POST /api/billing/fees/initiate
  * Parent / Student Fee Payment Initiation with MTN MoMo, Airtel Money, or Pesapal
  */
-router.post('/fees/initiate', async (req, res) => {
+router.post('/fees/initiate', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
       studentId,
       studentName,
       admissionNumber,
-      schoolId = 'sch-default',
       amount,
       currency = 'UGX',
       phone,
       paymentMethod = 'MTN Mobile Money',
-      parentName = 'Parent/Guardian',
-      parentEmail = '',
+      parentName = req.user?.fullName || 'Parent/Guardian',
+      parentEmail = (req.user as { email?: string } | undefined)?.email || '',
       idempotencyKey,
-    } = req.body;
+    } = req.body || {};
 
     if (!amount || Number(amount) <= 0) {
-      return res.status(400).json({ status: 'error', error: 'Payment amount must be greater than zero.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Payment amount must be greater than zero.', paymentMethod, 400);
     }
 
     if (!phone) {
-      return res.status(400).json({ status: 'error', error: 'Payer mobile number is required.' });
+      throw new PaymentContractError('INVALID_PAYMENT_REQUEST', 'Payer mobile number is required.', paymentMethod, 400);
     }
 
     const parsedAmount = Number(amount);
@@ -1939,6 +2477,8 @@ router.post('/fees/initiate', async (req, res) => {
       preferredGateway = 'MTN_MOMO';
     } else if (effectiveMethod.toLowerCase().includes('airtel')) {
       preferredGateway = 'AIRTEL_MONEY';
+    } else if (effectiveMethod.toLowerCase().includes('bank')) {
+      preferredGateway = 'BANK_TRANSFER';
     } else {
       preferredGateway = 'PESAPAL';
     }
@@ -1949,6 +2489,7 @@ router.post('/fees/initiate', async (req, res) => {
     const paymentRes = await provider.createPayment({
       schoolId,
       invoiceId: feeInvoiceId,
+      ledgerScope: 'SCHOOL_FEES',
       amount: parsedAmount,
       currency: (currency || 'UGX').toUpperCase(),
       countryCode: 'UG',
@@ -1956,31 +2497,32 @@ router.post('/fees/initiate', async (req, res) => {
       customerName: `${studentName || 'Student'} (${admissionNumber || studentId || 'N/A'}) - Paid by ${parentName}`,
       customerEmail: parentEmail,
       description: `School Fees Payment for ${studentName || 'Student'} (${admissionNumber || studentId || 'N/A'})`,
-      idempotencyKey: idempotencyKey || `fee-${studentId}-${parsedAmount}-${phone}`,
+      idempotencyKey: idempotencyKey || `fee-${schoolId}-${studentId}-${parsedAmount}-${phone}`,
       metadata: {
         studentId,
         studentName,
         admissionNumber,
         parentName,
         paymentType: 'SCHOOL_FEES',
+        ledgerScope: 'SCHOOL_FEES',
       },
     });
 
-    res.status(201).json({
-      status: 'success',
+    res.status(paymentRes.isIdempotentReplay ? 200 : 202).json({
+      success: true,
+      status: paymentRes.status === 'FAILED' ? 'PAYMENT_FAILED' : 'PAYMENT_PENDING',
+      ledgerScope: 'SCHOOL_FEES',
       transaction: paymentRes,
       paymentMethod: effectiveMethod,
       provider: preferredGateway,
       studentId,
       amount: parsedAmount,
       currency,
-      message: `Fee payment initiated. Waiting for ${effectiveMethod} confirmation on ${phone}...`,
+      message: `Fee payment initiated. Waiting for verified ${effectiveMethod} confirmation.`,
     });
   } catch (err: any) {
-    res.status(400).json({
-      status: 'error',
-      message: err.message || 'Failed to initiate school fees payment.',
-    });
+    const mapped = mapPaymentErrorToHttp(err, req.body?.paymentMethod || 'PESAPAL');
+    res.status(mapped.status).json(mapped.body);
   }
 });
 
@@ -2007,8 +2549,8 @@ router.post('/fees/verify', async (req, res) => {
     const provider = paymentRoutingService.getProvider(preferredGateway);
     let verification = await provider.verifyPayment(merchantReference, providerReference);
 
-    // If in test/sandbox environment and payment record is pending, simulate settlement
-    if (!verification.verified && verification.status === 'PENDING') {
+    // Never simulate settlement outside explicit isolated test mode
+    if (!verification.verified && verification.status === 'PENDING' && isIsolatedPaymentTestMode()) {
       if (preferredGateway === 'MTN_MOMO') {
         verification = mtnMoMoProvider.simulateSuccessfulSettlement(merchantReference);
       } else if (preferredGateway === 'AIRTEL_MONEY') {
@@ -2174,33 +2716,34 @@ router.get('/gateways/available', async (req, res) => {
  * 24. POST /api/billing/checkout/initiate
  * Unified Multi-Gateway Checkout Endpoint with Automatic Failover
  */
-router.post('/checkout/initiate', async (req, res) => {
+router.post('/checkout/initiate', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
+    const db = readServerDB();
+    const schoolId = resolveTenantSchoolId(req, db);
     const {
-      schoolId = 'sch-default',
-      schoolName = "St. Mary's College Kisubi",
+      schoolName = db.schoolProfile?.schoolName || 'SchoolSoul Institution',
       billingCycle = 'Annual',
       planTier = 'Standard',
       currency = 'UGX',
       countryCode = 'UG',
-      customerEmail = 'admin@schoolsoul.com',
+      customerEmail = (req.user as { email?: string } | undefined)?.email || 'billing@schoolsoul.com',
       customerPhone = '+256700000000',
-      customerName = 'School Administrator',
+      customerName = req.user?.fullName || 'School Administrator',
       preferredGateway,
       paymentMethod,
-    } = req.body;
+    } = req.body || {};
 
     // 1. Authoritative Server-Side Price Calculation
     const countryRule = AUTHORITATIVE_PRICING_CONFIG.countryPricingMatrix.find(
-      (c) => c.countryCode.toUpperCase() === countryCode.toUpperCase()
+      (c) => c.countryCode.toUpperCase() === String(countryCode).toUpperCase()
     ) || AUTHORITATIVE_PRICING_CONFIG.countryPricingMatrix[0];
 
     let authoritativeAmount = billingCycle === 'Annual' ? countryRule.annualPrice : countryRule.monthlyPrice;
     let authoritativeCurrency = countryRule.currency;
 
-    if (currency.toUpperCase() === 'USD') {
-      authoritativeAmount = billingCycle === 'Annual' 
-        ? AUTHORITATIVE_PRICING_CONFIG.pricing.annualPriceUSD 
+    if (String(currency).toUpperCase() === 'USD') {
+      authoritativeAmount = billingCycle === 'Annual'
+        ? AUTHORITATIVE_PRICING_CONFIG.pricing.annualPriceUSD
         : AUTHORITATIVE_PRICING_CONFIG.pricing.monthlyPriceUSD;
       authoritativeCurrency = 'USD';
     }
@@ -2226,13 +2769,16 @@ router.post('/checkout/initiate', async (req, res) => {
           invoiceNumber,
           planTier,
           billingCycle,
+          ledgerScope: 'SAAS_SUBSCRIPTION',
         },
       },
       preferredGateway as PaymentGatewayType
     );
 
-    res.json({
-      status: 'success',
+    res.status(202).json({
+      success: true,
+      status: 'PAYMENT_PENDING',
+      ledgerScope: 'SAAS_SUBSCRIPTION',
       checkout: checkoutResponse,
       invoice: {
         id: invoiceId,
@@ -2241,14 +2787,13 @@ router.post('/checkout/initiate', async (req, res) => {
         schoolName,
         amount: authoritativeAmount,
         currency: authoritativeCurrency,
+        ledgerScope: 'SAAS_SUBSCRIPTION',
       },
-      message: 'Checkout initialized successfully. Please redirect the user to the gateway checkout link.',
+      message: 'Checkout initialized. Payment confirmation requires verified server status check.',
     });
   } catch (err: any) {
-    res.status(500).json({
-      status: 'error',
-      message: err.message || 'Failed to initiate unified checkout',
-    });
+    const mapped = mapPaymentErrorToHttp(err, req.body?.preferredGateway || 'PESAPAL');
+    res.status(mapped.status).json(mapped.body);
   }
 });
 
@@ -2275,22 +2820,36 @@ router.get('/flutterwave/health', async (req, res) => {
  * 26. POST /api/billing/flutterwave/order
  * Direct Flutterwave Order Creation Endpoint (Disabled in Production)
  */
-router.post('/flutterwave/order', async (req, res) => {
-  res.status(400).json({
-    status: 'error',
-    message: 'Flutterwave payment gateway is disabled in production. Please use Pesapal 3.0.',
-  });
+router.post('/flutterwave/order', async (_req, res) => {
+  const mapped = mapPaymentErrorToHttp(
+    new PaymentContractError(
+      'PAYMENTS_DISABLED',
+      'Flutterwave payment gateway is disabled (PAYMENTS_ENABLED=false / inactive gateway).',
+      'FLUTTERWAVE',
+      403,
+      false
+    ),
+    'FLUTTERWAVE'
+  );
+  res.status(mapped.status).json(mapped.body);
 });
 
 /**
  * 27. POST /api/billing/flutterwave/verify
  * Direct Flutterwave Verification Endpoint (Disabled in Production)
  */
-router.post('/flutterwave/verify', async (req, res) => {
-  res.status(400).json({
-    status: 'error',
-    message: 'Flutterwave payment gateway is disabled in production. Please use Pesapal 3.0.',
-  });
+router.post('/flutterwave/verify', async (_req, res) => {
+  const mapped = mapPaymentErrorToHttp(
+    new PaymentContractError(
+      'PAYMENTS_DISABLED',
+      'Flutterwave verification is disabled while the gateway is inactive.',
+      'FLUTTERWAVE',
+      403,
+      false
+    ),
+    'FLUTTERWAVE'
+  );
+  res.status(mapped.status).json(mapped.body);
 });
 
 /**

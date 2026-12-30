@@ -122,6 +122,19 @@ export function minimizePromptContext(raw: string): { sanitized: string; redacte
     return '[REDACTED_ID]';
   });
 
+  // Redact explicit credentials / API keys / passwords / payment card hints
+  text = text.replace(
+    /\b(password|passwd|secret|api[_-]?key|bearer|authorization|consumer[_-]?secret|pin|cvv)\s*[:=]\s*[^\s,;]+/gi,
+    (_m, label) => {
+      redactedCount++;
+      return `${label}=[REDACTED_SECRET]`;
+    }
+  );
+  text = text.replace(/\b(?:\d[ -]*?){13,16}\b/g, () => {
+    redactedCount++;
+    return '[REDACTED_CARD]';
+  });
+
   return { sanitized: text, redactedCount };
 }
 

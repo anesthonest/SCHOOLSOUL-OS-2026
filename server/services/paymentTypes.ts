@@ -45,6 +45,7 @@ export interface UnifiedPaymentRequest {
   paymentMethod?: string;
   paymentMethodId?: string;
   callbackUrl?: string;
+  ledgerScope?: 'SCHOOL_FEES' | 'SCHOOL_MARKET' | 'SAAS_SUBSCRIPTION';
   metadata?: Record<string, any>;
 }
 
@@ -62,6 +63,7 @@ export interface UnifiedPaymentResponse {
   isIdempotentReplay?: boolean;
   signatureSha256?: string;
   errorMessage?: string;
+  ledgerScope?: 'SCHOOL_FEES' | 'SCHOOL_MARKET' | 'SAAS_SUBSCRIPTION';
   rawResponse?: any;
 }
 
@@ -94,6 +96,9 @@ export interface UnifiedWebhookResult {
   isDuplicate?: boolean;
   signatureValid: boolean;
   schoolId?: string;
+  invoiceId?: string;
+  ledgerScope?: 'SCHOOL_FEES' | 'SCHOOL_MARKET' | 'SAAS_SUBSCRIPTION';
+  exceptionCode?: string;
   message?: string;
   eventType?: string;
 }
